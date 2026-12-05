@@ -1,0 +1,330 @@
+// ガントの本体：表（課題の列）＋時間軸上のバー。画面に入る行と範囲だけ描く（仮想化）
+import { memo, useMemo, useState, type ReactNode } from 'react'
+import { type Day, toDay, fmtMD } from '../lib/date.ts'
+import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
+import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
+import type { Row } from '../lib/tree.ts'
+import type { Issue, Priority } from '../lib/types.ts'
+import { diffCell, type ColId } from '../lib/columns.ts'
+import type { Edge, Kind } from '../lib/shift.ts'
+
+/** 行の高さ（モックと同じ） */
+export const RH = 32
+export const GH = 30
+/** 行の外側に余分に描く量(px) */
+const OVERSCAN = 240
+
+/** 状態の色（背景・文字）。Backlog側の状態色に合わせる想定 */
+const STATUS: Record<string, [string, string]> = {
+  未対応: ['#FCE8E7', '#B23A36'],
+  処理中: ['#E4EEFD', '#2B5FB8'],
+  処理済み: ['#FDF1DC', '#94600F'],
+  完了: ['#E3F4EA', '#21794D']
+}
+
+/** スペースで追加した状態は、Backlogの状態の色を薄く敷いて文字をその色にする */
+function statusStyle(is: Issue): { background: string; color: string } {
+  const c = STATUS[is.status]
+  if (c) return { background: c[0], color: c[1] }
+  const col = /^#[0-9a-f]{6}$/i.test(is.statusColor ?? '') ? is.statusColor! : '#6B6A66'
+  // 明るい色でも読めるよう、文字は同じ色を暗くする（標準の4つと同じ「薄い地に濃い字」）
+  return { background: col + '22', color: `color-mix(in srgb, ${col} 60%, #000)` }
+}
+
+/** 表の列。check（チェック欄）と name（件名）は常に出す */
+export interface Col { id: ColId | 'check' | 'name'; label: string; width: number }
+
+/** ドラッグ中の移動先（課題キー → 新しい予定の期間） */
+export interface DragPreview { edge: Edge; items: Map<string, { kind: Kind; start: Day; end: Day }> }
+
+/** 優先度は色ではなく濃さで表す（赤は遅れの意味に取っておく） */
+const PRIO: Record<Priority, React.CSSProperties> = { 高: { color: 'var(--tx)', fontWeight: 600 }, 中: { color: 'var(--tx2)' }, 低: { color: 'var(--tx3)' } }
+
+interface Props {
+  rows: Row[]
+  cols: Col[]
+  tableW: number
+  axis: Range
+  zoom: Zoom
+  today: Day
+  /** スクロール位置と見えている大きさ（時間軸部分の幅） */
+  view: { left: number; top: number; width: number; height: number }
+  overlay: boolean
+  showForecast: boolean
+  names: Map<string, string>
+  /** マイルストーンIDから名前 */
+  msNames: Map<number, string>
+  selected: ReadonlySet<string>
+  onToggleSelect: (key: string) => void
+  onToggleCollapse: (id: string) => void
+  /** ドラッグ中なら移動先 */
+  drag: DragPreview | null
+  /** 保存できなかった課題（行を赤く示す） */
+  failed?: ReadonlySet<string>
+  /** 予定バーを押した（edge：中央なら move、両端なら start / end） */
+  onBarDown: (e: React.PointerEvent, issue: Issue, edge: Edge) => void
+}
+
+/** 渡すものが変わらなければ描き直さない（ドラッグ中、カーソル横の表示だけ動くとき） */
+export const GanttBody = memo(function GanttBody(p: Props) {
+  const { rows, cols, tableW, axis, zoom, today, view } = p
+  const ppd = PPD[zoom]
+  const tw = (axis.end - axis.start + 1) * ppd
+  const x = (d: Day) => (d - axis.start) * ppd
+  const w = (s: Day, e: Day) => (e - s + 1) * ppd
+
+  // 行の位置
+  const layout = useMemo(() => {
+    let y = 0
+    const tops: number[] = []
+    const at = new Map<string, number>()
+    for (const r of rows) {
+      tops.push(y)
+      if (r.kind === 'issue') at.set(r.issue.key, y)
+      y += r.kind === 'ms' ? GH : RH
+    }
+    return { tops, height: y, at }
+  }, [rows])
+
+  // 見えている範囲（縦は行、横は日）
+  const y0 = view.top - 44 - OVERSCAN, y1 = view.top + view.height + OVERSCAN
+  const x0 = view.left - OVERSCAN, x1 = view.left + view.width + OVERSCAN
+  const offs = useMemo(() => offCols(axis, zoom), [axis, zoom])
+  const msDues = rows.flatMap(r => (r.kind === 'ms' && r.milestone?.due ? [toDay(r.milestone.due)] : []))
+
+  const [hoverRow, setHoverRow] = useState<string | null>(null)
+  const [tip, setTip] = useState<{ issue: Issue; x: number; y: number } | null>(null)
+
+  // 先行→後続の矢印（両方が表示されているときだけ）。行・軸が変わったときだけ計算する
+  const depPaths = useMemo(() => {
+    const out: { key: string; d: string; hot: boolean; y0: number; y1: number }[] = []
+    const byKey = new Map<string, Issue>()
+    for (const r of rows) if (r.kind === 'issue') byKey.set(r.issue.key, r.issue)
+    for (const succ of byKey.values()) {
+      const sp = planSpan(succ)
+      if (!sp) continue
+      for (const k of succ.predecessors) {
+        const pred = byKey.get(k)
+        const pp = pred && planSpan(pred)
+        if (!pp) continue
+        // 重ね表示では予定の枠の上辺を避けて、行の中ほどから出入りする
+        const dy = p.overlay ? 16 : 10
+        const ax = tableW + x(pp.end) + ppd, ay = layout.at.get(k)! + dy
+        const bx = tableW + x(sp.start), by = layout.at.get(succ.key)! + dy
+        // 先行課題の期限が後続の開始と重なる（越える）なら強調
+        out.push({ key: `${k}>${succ.key}`, d: `M${ax} ${ay} h6 V${by - 16} H${bx - 8} V${by} H${bx - 2}`, hot: pp.end >= sp.start, y0: Math.min(ay, by - 16), y1: Math.max(ay, by) })
+      }
+    }
+    return out
+    // x は axis・ppd から決まる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, layout, axis, ppd, tableW, p.overlay])
+  // 見えている縦範囲に掛かる矢印だけ描く
+  const deps = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1).map(a => (
+    <path key={a.key} d={a.d} fill="none" stroke={a.hot ? '#D9534F' : '#8A97AD'} strokeWidth={1.3} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />
+  ))
+
+  const rowEls: ReactNode[] = []
+  rows.forEach((r, i) => {
+    const top = layout.tops[i], h = r.kind === 'ms' ? GH : RH
+    if (top + h < y0 || top > y1) return
+    if (r.kind === 'ms') {
+      const due = r.milestone?.due ? toDay(r.milestone.due) : null
+      rowEls.push(
+        <div key={r.id} className="rw grp" style={{ top, width: tableW + tw }}>
+          <div className="cols">
+            <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
+              <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
+            </div>
+            <div className="c name" style={{ width: cols.slice(1).reduce((a, c) => a + c.width, 0) }}>
+              {r.milestone ? (
+                <>
+                  <span style={{ color: 'var(--ms)' }}>◆</span>&nbsp; {r.milestone.name}
+                  <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; {due === null ? '期日なし' : `期日 ${fmtMD(due)}`}</span>
+                </>
+              ) : (
+                <>
+                  <span style={{ color: 'var(--line2)' }}>◇</span>&nbsp; <span style={{ color: 'var(--tx2)' }}>マイルストーンなし</span>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="tl" style={{ width: tw }}>
+            {due !== null && <div className="dia" style={{ left: x(due) + ppd / 2 - 5 }} />}
+          </div>
+        </div>
+      )
+      return
+    }
+    const is = r.issue
+    const sel = p.selected.has(is.key)
+    const ps = planSpan(is), ac = actualSpan(is, today)
+    const fc = p.showForecast ? forecast(is, today) : null
+    const parent = r.sum
+    // 親の括弧は重ね表示でも括弧のまま。実績は括弧の下に置く（括弧と重ならないように）
+    const ov = p.overlay && !parent
+    const onBar = (e: React.MouseEvent) => setTip({ issue: is, x: e.clientX, y: top })
+    const bars: ReactNode[] = []
+    if (ps) {
+      const cls = parent ? 'b p par' : p.overlay ? 'b po' : 'b p'
+      bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+    }
+    if (ac) {
+      const cls = `b ${ov ? 'ao' : 'a'} ${ac.late ? 'late' : ''} ${ac.running ? 'run' : ''}`
+      bars.push(<div key="a" className={cls} style={{ left: x(ac.start), width: w(ac.start, ac.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+    }
+    if (fc?.draw) {
+      bars.push(<div key="f" className={`fc ${ov ? 'ov' : ''}`} style={{ left: x(fc.draw.start), width: w(fc.draw.start, fc.draw.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+    }
+    if (ps) {
+      // つかむ範囲：予定の期間 × 行の高さ（細いバーでもつかめるように）。両端はつまみ（開始・期限だけ変える）
+      const W = w(ps.start, ps.end)
+      bars.push(
+        <div
+          key="h"
+          className="hit"
+          style={{ left: x(ps.start), width: W }}
+          onPointerDown={e => {
+            // 押したらツールチップは閉じる（離した後に動かす前の日付が残らないように）
+            setTip(null)
+            p.onBarDown(e, is, ((e.target as HTMLElement).dataset.edge as Edge | undefined) ?? 'move')
+          }}
+          onMouseEnter={onBar}
+          onMouseLeave={() => setTip(null)}
+        >
+          {is.start && is.due && W >= 16 && (
+            <>
+              <i className="hdl l" data-edge="start" />
+              <i className="hdl r" data-edge="end" />
+            </>
+          )}
+        </div>
+      )
+      // ドラッグ中：元の位置を点線、移動先を半透明のゴースト。端のドラッグでは予定バーそのものを伸び縮みさせて見せる
+      const pv = p.drag?.items.get(is.key)
+      if (pv) {
+        if (pv.kind === 'main' && p.drag!.edge !== 'move') {
+          const box = p.overlay ? { from: { top: 6, height: 20 }, rsz: { top: 7, height: 18 } } : { from: { top: 5, height: 9 }, rsz: { top: 6, height: 9 } }
+          bars.push(<div key="gf" className="from" style={{ left: x(ps.start), width: W, ...box.from }} />)
+          bars.push(<div key="gr" className={`rsz ${p.drag!.edge === 'start' ? 'l' : ''}`} style={{ left: x(pv.start), width: w(pv.start, pv.end), ...box.rsz }}><i /></div>)
+        } else {
+          bars.push(<div key="gf" className="from" style={{ left: x(ps.start), width: W, top: 5 }} />)
+          bars.push(<div key="gg" className={`ghost ${pv.kind === 'succ' ? 'succ' : ''}`} style={{ left: x(pv.start), width: w(pv.start, pv.end), top: 5 }} />)
+        }
+      }
+    }
+    const name = (
+      <>
+        {r.depth === 1 && <span style={{ display: 'inline-block', width: 16 }} />}
+        {r.childCount > 0 && (
+          <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', marginRight: 3 }} onClick={() => p.onToggleCollapse(is.key)} />
+        )}
+        <span>{is.summary}</span>
+        {r.collapsed && <span style={{ color: 'var(--tx3)' }}> · 子{r.childCount}件</span>}
+      </>
+    )
+    // 予定（上段）と実績（下段）の2行。実績が予定より遅ければ赤
+    const two = (top: string, bottom: string, bad: boolean) => (
+      <span className="two">
+        <span>{top}</span>
+        <span className={bad ? 'bad' : ''}>{bottom || '\u00a0'}</span>
+      </span>
+    )
+    const cell = (id: Col['id']): ReactNode => {
+      switch (id) {
+        case 'check': return <span className="ck" onClick={() => p.onToggleSelect(is.key)} />
+        case 'key': return <span className="key">{is.key}</span>
+        case 'name': return name
+        case 'assignee': return is.assignee ? <span className="nm" title={is.assignee}>{p.names.get(is.assignee)}</span> : null
+        case 'status': return <span className="st" style={statusStyle(is)}>{is.status}</span>
+        case 'hours': return two(r.est === null ? '' : (r.sum ? 'Σ' : '') + r.est, r.act === null ? '' : String(r.act), r.act !== null && r.est !== null && r.act > r.est)
+        case 'start': return ps ? two(fmtMD(ps.start), ac ? fmtMD(ac.start) : '', !!ac && ac.start > ps.start) : null
+        case 'end': return ps ? two(fmtMD(ps.end), ac && !ac.running ? fmtMD(ac.end) : '', !!ac && !ac.running && ac.end > ps.end) : null
+        case 'diff': {
+          const d = diffCell(is, today)
+          return <span style={d.tone === 'late' ? { color: 'var(--late)' } : d.tone === 'muted' ? { color: 'var(--tx3)' } : undefined}>{d.text}</span>
+        }
+        case 'milestone': {
+          const n = is.milestoneId === null ? '' : p.msNames.get(is.milestoneId)
+          return <span style={{ color: 'var(--tx2)' }} title={n}>{n}</span>
+        }
+        case 'type': return <span style={{ color: 'var(--tx2)' }}>{is.issueType}</span>
+        case 'category': return <span style={{ color: 'var(--tx2)' }}>{is.categories.join(', ')}</span>
+        case 'priority': return is.priority && <span style={PRIO[is.priority]}>{is.priority}</span>
+      }
+    }
+    rowEls.push(
+      <div
+        key={is.key}
+        className={`rw ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''}`}
+        style={{ top, width: tableW + tw }}
+        onMouseEnter={() => setHoverRow(is.key)}
+        onMouseLeave={() => setHoverRow(null)}
+      >
+        <div className="cols">
+          {cols.map(c => (
+            <div key={c.id} className="c" style={{ width: c.width, ...(c.id === 'check' ? { textAlign: 'center' } : {}) }}>
+              {cell(c.id)}
+            </div>
+          ))}
+        </div>
+        <div className="tl" style={{ width: tw }}>{bars}</div>
+      </div>
+    )
+  })
+
+  return (
+    <div className="gbody" style={{ width: Math.floor(tableW + tw), height: layout.height }}>
+      {/* 土日・祝日・マイルストーン期日の縦線（行の背景の上、バーの下） */}
+      <div className="bglayer" style={{ left: tableW, width: tw }}>
+        {offs.filter(o => o.x + o.w >= x0 && o.x <= x1).map(o => (
+          <div key={o.x} className={o.holiday ? 'holcol' : 'wkcol'} style={{ left: o.x, width: o.w }} />
+        ))}
+        {msDues.map((d, i) => <div key={i} className="msline" style={{ left: x(d) + ppd / 2 }} />)}
+      </div>
+      {rowEls}
+      <svg className="dep" width="10" height="10">
+        <defs>
+          <marker id="ah" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#8A97AD" /></marker>
+          <marker id="ahot" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#D9534F" /></marker>
+        </defs>
+        {deps}
+      </svg>
+      {today >= axis.start && today <= axis.end && <div className="today" style={{ left: tableW + x(today) + ppd / 2 }} />}
+      {tip && !p.drag && <Tooltip {...tip} today={today} showForecast={p.showForecast} view={view} tableW={tableW} />}
+    </div>
+  )
+})
+
+/** バーのツールチップ（予定・実績・終了の差・見込み） */
+function Tooltip({ issue: is, x, y, today, showForecast, view, tableW }: { issue: Issue; x: number; y: number; today: Day; showForecast: boolean; view: Props['view']; tableW: number }) {
+  const ps = planSpan(is), ac = actualSpan(is, today), fc = showForecast ? forecast(is, today) : null
+  const span = (s: Day, e: Day) => `${fmtMD(s)} 〜 ${fmtMD(e)}（${bizDays(s, e)}営業日）`
+  const diff = (n: number) => (n > 0 ? `予定より +${n}営業日` : n < 0 ? `予定より ${n}営業日` : '予定どおり')
+  // マウス位置の少し左・行の下に出す。画面の下端に近ければ行の上に出す
+  const box = document.querySelector('.gscroll')?.getBoundingClientRect()
+  const left = Math.max(view.left + tableW + 8, x - (box?.left ?? 0) + view.left - 20)
+  const below = y + RH + 4
+  const top = below + 110 > view.top + view.height - 44 ? y - 104 : below
+  return (
+    <div className="tip" style={{ left, top, pointerEvents: 'none' }}>
+      <b>{is.key} {is.summary}</b>
+      <br />
+      <span className="k">予定</span>&nbsp; {ps ? span(ps.start, ps.end) : '未設定'}
+      <br />
+      <span className="k">実績</span>&nbsp; {ac ? (ac.running ? `${fmtMD(ac.start)} 〜（進行中）` : span(ac.start, ac.end)) : '未着手'}
+      {ac && !ac.running && ps && (
+        <>
+          <br />
+          <span className="k">終了</span>&nbsp; <span className={slip(ps.end, ac.end) > 0 ? 'r' : ''}>{diff(slip(ps.end, ac.end))}</span>
+        </>
+      )}
+      {fc && ps && (
+        <>
+          <br />
+          <span className="k">見込み</span>&nbsp; {fmtMD(fc.end)} 終了 <span className={slip(ps.end, fc.end) > 0 ? 'r' : ''}>（{diff(slip(ps.end, fc.end))}）</span>
+        </>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,108 @@
+// メインプロセス：ウィンドウの生成と、Backlogとの通信の窓口（画面からはIPCで呼ぶ）
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { join } from 'node:path'
+import { addSpace, api, listSpaces, removeSpace } from './backlog'
+import { fontData, openFile, saveFile, showFile } from './files'
+
+// --demo で起動すると、Backlogにつながずデモデータで動かす（配布物の見た目の確認用）
+const DEMO = process.argv.includes('--demo') || process.env.BPM_DEMO === '1'
+
+const DEV_URL = process.env.ELECTRON_RENDERER_URL
+
+function createWindow(): void {
+  const win = new BrowserWindow({
+    width: 1600,
+    height: 1000,
+    minWidth: 1100,
+    minHeight: 680,
+    useContentSize: true,
+    show: false,
+    title: 'Backlog PM',
+    backgroundColor: '#F7F7F5',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: true,
+      additionalArguments: DEMO ? ['--bpm-demo'] : []
+    }
+  })
+  win.once('ready-to-show', () => win.show())
+
+  // アプリ内からの外部リンク（Backlogで開く等）は既定のブラウザで開く。httpsのみ
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url)
+    return { action: 'deny' }
+  })
+  // アプリのウィンドウ自体は別のページへ移動させない（リンクは既定のブラウザへ）
+  win.webContents.on('will-navigate', (e, url) => {
+    if (DEV_URL && url.startsWith(DEV_URL)) return
+    e.preventDefault()
+    openExternal(url)
+  })
+
+  // 開発時だけ F12（開発ツール）と Ctrl+R（再読み込み）を使えるようにする
+  if (DEV_URL) {
+    win.webContents.on('before-input-event', (_e, input) => {
+      if (input.type !== 'keyDown') return
+      if (input.key === 'F12') win.webContents.toggleDevTools()
+      if ((process.platform === 'darwin' ? input.meta : input.control) && input.key.toLowerCase() === 'r') win.webContents.reload()
+    })
+    win.loadURL(`${DEV_URL}?app=1`)
+  } else {
+    win.loadFile(join(__dirname, '../renderer/index.html'), { query: { app: '1' } })
+  }
+}
+
+function openExternal(url: string): void {
+  try {
+    if (new URL(url).protocol === 'https:') shell.openExternal(url)
+  } catch {
+    // URLとして解釈できないものは開かない
+  }
+}
+
+// 画面からの呼び出し。APIキーはメインプロセスの中だけで扱う
+ipcMain.handle('bpm:spaces', () => listSpaces())
+ipcMain.handle('bpm:addSpace', (_e, url: string, key: string) => addSpace(String(url), String(key)))
+ipcMain.handle('bpm:removeSpace', (_e, origin: string) => removeSpace(String(origin)))
+// 出力（保存先はユーザーが選ぶ。開く・表示はこのアプリで保存したファイルだけ）
+ipcMain.handle('bpm:saveFile', (e, name: string, kind: string, data: unknown) =>
+  (kind === 'html' || kind === 'xlsx') && (typeof data === 'string' || data instanceof Uint8Array)
+    ? saveFile(BrowserWindow.fromWebContents(e.sender), String(name), kind, data)
+    : null)
+ipcMain.handle('bpm:openFile', (_e, path: string) => openFile(String(path)))
+ipcMain.handle('bpm:showFile', (_e, path: string) => showFile(String(path)))
+ipcMain.handle('bpm:fontData', (_e, urls: unknown) =>
+  fontData(Array.isArray(urls) ? urls.map(String) : [], join(__dirname, '../renderer'), DEV_URL))
+ipcMain.handle('bpm:api', (_e, origin: string, method, path: string, query, form) => {
+  // 画面から書き込めるのは課題の日付だけ（画面側に不具合があっても他を書き換えないように）
+  if (method === 'PATCH') {
+    const ok = /^\/api\/v2\/issues\/[A-Z0-9_]+-\d+$/.test(String(path)) && form && typeof form === 'object'
+      && Object.entries(form).every(([k, v]) => (k === 'startDate' || k === 'dueDate') && typeof v === 'string')
+    if (!ok) return { ok: false, error: { kind: 'input', message: '書き込めない内容です' } }
+  }
+  return api(String(origin), method === 'PATCH' ? 'PATCH' : 'GET', String(path), query && typeof query === 'object' ? query : {}, method === 'PATCH' ? form : undefined)
+})
+
+// Windowsは標準のタイトルバーのみ使い、ファイル／編集などのメニューバーは出さない。
+// Macはメニューが無いとCommand+C／V／Q等が効かないため、最小限のメニュー（アプリ・編集・ウインドウ）だけ置く
+Menu.setApplicationMenu(process.platform === 'darwin'
+  ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+  : null)
+
+// 二重起動は既存のウィンドウを前面に出すだけにする（同じ設定ファイルを取り合わないように）
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const w = BrowserWindow.getAllWindows()[0]
+    if (w) {
+      if (w.isMinimized()) w.restore()
+      w.focus()
+    }
+  })
+  app.whenReady().then(createWindow)
+  // Macは赤いボタンで閉じてもアプリは残し、Dockから開き直せるようにする（Macの作法）
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow() })
+}

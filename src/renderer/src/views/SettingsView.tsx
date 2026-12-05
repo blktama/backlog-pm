@@ -1,0 +1,228 @@
+// 設定：スペース（APIキー）・表示するプロジェクト・カスタム属性の対応付け（モック settings）。変えるとすぐ保存する
+import { Fragment, useState, type FormEvent } from 'react'
+import { DEMO, removeSpace, settingsChanged, useData } from '../store/data.ts'
+import { useSettings, type PickedProject } from '../store/settings.ts'
+import { FIELD_SPEC, errorText, type FieldMap } from '../lib/backlog.ts'
+import { useConnect } from './SetupView.tsx'
+import type { Space } from '../../../shared/bridge.ts'
+
+/** 入力されたURLからホスト名だけ取り出す（APIキーの発行ページを開くため） */
+function hostOf(url: string): string | null {
+  const m = url.trim().replace(/^https?:\/\//i, '').match(/^([a-z0-9][a-z0-9-]*\.(backlog\.jp|backlog\.com|backlogtool\.com))(\/|$)/i)
+  return m ? m[1].toLowerCase() : null
+}
+
+/** スペースのURLとAPIキーの入力欄。fixedUrl があればURLは変えない（APIキーの変更） */
+export function SpaceForm({ submitLabel, wide, fixedUrl, onDone, onCancel }: { submitLabel: string; wide?: boolean; fixedUrl?: string; onDone?: () => void; onCancel?: () => void }) {
+  const [url, setUrl] = useState(fixedUrl ?? '')
+  const [key, setKey] = useState('')
+  const [show, setShow] = useState(false)
+  const { busy, err, connect, touched } = useConnect()
+  const host = hostOf(url)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy || DEMO) return
+    if (await connect(url, key)) onDone?.()
+  }
+  return (
+    <form onSubmit={submit}>
+      {/* 接続を確かめているあいだは入力を止める */}
+      <fieldset className="plain" disabled={busy}>
+        {!fixedUrl && (
+          <>
+            <label htmlFor="sp-url">スペースのURL</label>
+            <div className={`inp ${err?.field === 'url' ? 'bad' : ''}`}>
+              {!/^https?:\/\//i.test(url) && <span className="pre">https://</span>}
+              <input id="sp-url" value={url} onChange={e => { setUrl(e.target.value); touched('url') }} placeholder="example.backlog.jp" autoFocus spellCheck={false}
+                aria-invalid={err?.field === 'url'} aria-describedby={err ? 'sp-err' : undefined} />
+            </div>
+          </>
+        )}
+        <label htmlFor="sp-key">
+          APIキー
+          <button type="button" className="linklike" disabled={!host} title={host ? `${host} の個人設定（API）を開く` : '先にスペースのURLを入れてください'}
+            onClick={() => window.open(`https://${host}/EditApiSettings.action`)}>
+            APIキーの発行方法
+          </button>
+        </label>
+        <div className={`inp ${err?.field === 'key' ? 'bad' : ''}`}>
+          <input id="sp-key" type={show ? 'text' : 'password'} value={key} onChange={e => { setKey(e.target.value); touched('key') }} autoFocus={!!fixedUrl} spellCheck={false} autoComplete="off"
+            aria-invalid={err?.field === 'key'} aria-describedby={err ? 'sp-err' : undefined} />
+          <i className={`ti ti-eye${show ? '-off' : ''}`} role="button" tabIndex={0} aria-label={show ? 'APIキーを隠す' : 'APIキーを表示する'} title={show ? '隠す' : '表示する'}
+            onClick={() => setShow(!show)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setShow(!show))} />
+        </div>
+        {err && <div className="formerr" id="sp-err" role="alert">{err.text}</div>}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="submit" className={`btn pri ${wide ? 'wide' : ''}`} style={wide ? { flex: 1 } : undefined} disabled={busy || DEMO || !key.trim() || (!fixedUrl && !url.trim())} title={DEMO ? 'デモでは接続できません' : undefined}>
+            {busy && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+            {busy ? '接続しています…' : submitLabel}
+          </button>
+          {onCancel && <button type="button" className="btn" onClick={onCancel}>やめる</button>}
+        </div>
+      </fieldset>
+    </form>
+  )
+}
+
+export function SettingsView() {
+  const { spaces, spaceProjects, projects, users, load } = useData()
+  const settings = useSettings()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+
+  const togglePick = (s: Space, p: PickedProject) => {
+    const all = spaceProjects[s.origin]?.list ?? []
+    const cur = settings.picked[s.origin] ?? all
+    const on = cur.some(x => x.id === p.id)
+    // 並びはスペースの一覧の順にそろえる
+    const next = all.filter(x => (x.id === p.id ? !on : cur.some(c => c.id === x.id)))
+    settings.setPicked(s.origin, next)
+    settingsChanged()
+  }
+  const setField = (s: Space, projectKey: string, projectId: number, field: keyof FieldMap, v: string) => {
+    settings.setMap(s.origin, projectId, field, v === '' ? null : Number(v))
+    settingsChanged(projectKey)
+  }
+  const remove = async (s: Space) => {
+    // デモでは外せない（見た目はモックどおりにボタンを有効のまま出す）
+    if (DEMO) return
+    if (!confirm(`${s.host} の接続を外しますか？\nこのPCに保存したAPIキーを消します（Backlog側のキーは残ります）。`)) return
+    await removeSpace(s.origin)
+  }
+
+  // 対応付けで「なし」になっている属性の注意
+  const warns = projects.flatMap(p => {
+    const m = load[p.key]?.map
+    if (!m) return []
+    const miss = FIELD_SPEC.filter(f => m[f.id] === null)
+    if (!miss.length) return []
+    const what = miss.map(f => `「${f.name}」`).join('')
+    const effect = [miss.some(f => f.id !== 'predecessors') && '実績のバー', miss.some(f => f.id === 'predecessors') && '先行・後続の矢印'].filter(Boolean).join('と')
+    return [{ p, text: `${p.name}に${what}の属性がありません。${effect}は表示も編集もできません。` }]
+  })
+
+  return (
+    <main className="main">
+      <div className="top"><div className="crumb">設定</div></div>
+      <div className="set">
+        <section>
+          <h4>スペース</h4>
+          {spaces.map(s => {
+            const sp = spaceProjects[s.origin]
+            return (
+              <Fragment key={s.origin}>
+                <div className="sp1">
+                  <span className="av">{s.host.slice(0, 1)}</span>
+                  <div>
+                    <b>{s.host}</b>
+                    <small>
+                      APIキーの持ち主：{s.userName}　
+                      {sp?.error
+                        ? <><span className="okd" style={{ background: 'var(--late)' }} /><span className="msg" title={errorText(sp.error)}>{errorText(sp.error)}</span></>
+                        : <><span className="okd" />接続できています</>}
+                    </small>
+                  </div>
+                  <button type="button" className="btn" onClick={() => setEditing(editing === s.origin ? null : s.origin)}>APIキーを変更</button>
+                  <button type="button" className="btn icon" title={DEMO ? 'デモでは外せません' : 'このスペースの接続を外す'} onClick={() => remove(s)}><i className="ti ti-trash" /></button>
+                </div>
+                {editing === s.origin && (
+                  <div className="spadd">
+                    <SpaceForm submitLabel="変更する" fixedUrl={s.origin} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />
+                  </div>
+                )}
+              </Fragment>
+            )
+          })}
+          {adding ? (
+            <div className="spadd">
+              <SpaceForm submitLabel="接続する" onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
+            </div>
+          ) : (
+            <button type="button" className="addl linklike" style={{ color: 'var(--tx2)' }} onClick={() => setAdding(true)}><i className="ti ti-plus" />スペースを追加</button>
+          )}
+        </section>
+
+        <section>
+          <h4>表示するプロジェクト</h4>
+          <p className="s">チェックしたプロジェクトが左のメニューとメンバー画面に出ます。自分が参加しているものだけが一覧にあります。</p>
+          {spaces.map(s => {
+            const all = spaceProjects[s.origin]?.list ?? []
+            return (
+              <Fragment key={s.origin}>
+                {spaces.length > 1 && <p className="s" style={{ margin: '12px 0 6px', color: 'var(--tx)' }}>{s.host}</p>}
+                <div className="pjl">
+                  {all.map(p => {
+                    const shown = projects.find(x => x.host === s.host && x.id === p.id)
+                    const n = users[p.key]?.length
+                    return (
+                      <label key={p.id} className="o">
+                        <input type="checkbox" checked={!!shown} onChange={() => togglePick(s, p)} />
+                        <span className={`ck ${shown ? 'on' : ''}`} />
+                        <span className="dot" style={{ background: shown?.color ?? '#B9B7B0' }} />
+                        {p.name}
+                        <em>{p.key}</em>
+                        {n != null && <small>{n}人</small>}
+                      </label>
+                    )
+                  })}
+                  {!all.length && <div className="o" style={{ color: 'var(--tx3)' }}>参加しているプロジェクトがありません</div>}
+                </div>
+              </Fragment>
+            )
+          })}
+        </section>
+
+        <section>
+          <h4>カスタム属性の対応付け</h4>
+          <p className="s">実績と先行課題をしまう属性です。同じ名前の属性があれば自動で選びます。</p>
+          <table className="map">
+            <thead>
+              <tr><th>プロジェクト</th>{FIELD_SPEC.map(f => <th key={f.id}>{f.label}</th>)}</tr>
+            </thead>
+            <tbody>
+              {projects.map(p => {
+                const ld = load[p.key], s = spaces.find(x => x.host === p.host)
+                const fields = ld?.fields, map = ld?.map
+                return (
+                  <tr key={p.key}>
+                    <td><span className="dot" style={{ background: p.color }} />{p.name}</td>
+                    {!fields || !map ? (
+                      // 読み込み中・失敗は3列ぶんを1つにまとめる
+                      <td colSpan={FIELD_SPEC.length} style={{ color: 'var(--tx3)' }}>
+                        {ld?.state === 'error' ? <>読み込めませんでした<button type="button" className="linklike" style={{ marginLeft: 10 }} onClick={() => settingsChanged(p.key)}>再試行</button></> : '読み込み中…'}
+                      </td>
+                    ) : FIELD_SPEC.map(f => {
+                      const v = map[f.id]
+                      return (
+                        <td key={f.id}>
+                          <select className={`dd ${v === null ? 'bad' : ''}`} value={v ?? ''} aria-label={`${p.name}の${f.name}`} onChange={e => s && p.id != null && setField(s, p.key, p.id, f.id, e.target.value)}>
+                            <option value="">なし</option>
+                            {fields.filter(x => x.typeId === f.typeId).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                          </select>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {warns.map(w => (
+            <div key={w.p.key} className="warn">
+              <i className="ti ti-alert-triangle" />
+              <span>
+                {w.text}
+                {w.p.host && w.p.id != null && (
+                  <button type="button" className="linklike" onClick={() => window.open(`https://${w.p.host}/EditProject.action?project.id=${w.p.id}`)}>
+                    Backlogのプロジェクト設定を開く<i className="ti ti-external-link" />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+        </section>
+        <p className="ver">Backlog PM {__APP_VERSION__}　·　設定は変えるとすぐ保存されます</p>
+      </div>
+    </main>
+  )
+}

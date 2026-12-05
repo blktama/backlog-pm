@@ -1,0 +1,71 @@
+// 画面全体の枠（左メニュー＋選択中の画面）。Backlogにまだつないでいなければ接続の画面
+import { useEffect } from 'react'
+import { Sidebar } from './components/Sidebar.tsx'
+import { Blank } from './components/states.tsx'
+import { GanttView } from './views/GanttView.tsx'
+import { MembersView } from './views/MembersView.tsx'
+import { SettingsView } from './views/SettingsView.tsx'
+import { SetupView } from './views/SetupView.tsx'
+import { useUi } from './store/ui.ts'
+import { refresh, reloadIfNewDay, useData } from './store/data.ts'
+import { BROKEN, modKey } from './store/mode.ts'
+
+export function App() {
+  const { screen, rail, toggleRail, setScreen } = useUi()
+  const ready = useData(s => s.ready)
+  const noSpace = useData(s => s.spaces.length === 0)
+  const projects = useData(s => s.projects)
+
+  // Ctrl+B（MacはCommand+B）：左メニューをたたむ／開く
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (modKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        toggleRail()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [toggleRail])
+
+  // 再取得：起動時・画面を切り替えたとき・ウィンドウが前面に戻ったとき（前回以降に更新された課題だけ）
+  useEffect(() => {
+    void refresh('diff')
+  }, [screen.kind, screen.kind === 'gantt' ? screen.projectKey : ''])
+  useEffect(() => {
+    const onFocus = () => {
+      // 開いたまま日付が変わっていれば、今日の線や遅れの判定を新しくするため読み込み直す
+      reloadIfNewDay()
+      void refresh('diff')
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
+  if (BROKEN)
+    return (
+      <div className="app"><main className="main">
+        <Blank icon="alert-triangle" tone="bad" title="アプリを起動できませんでした">アプリのファイルが壊れている可能性があります。入れ直してください。</Blank>
+      </main></div>
+    )
+  if (!ready) return <div className={`app ${rail ? 'rail' : ''}`}><Sidebar /><main className="main" /></div>
+  if (noSpace) return <div className="app"><Sidebar setup /><SetupView /></div>
+
+  // 保存していたプロジェクトが対象から外れていたら先頭のプロジェクトを開く
+  const projectKey = screen.kind === 'gantt' && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
+  return (
+    <div className={`app ${rail ? 'rail' : ''}`}>
+      <Sidebar />
+      {screen.kind === 'settings' ? <SettingsView />
+        : screen.kind === 'members' ? <MembersView />
+        : projectKey ? <GanttView key={projectKey} projectKey={projectKey} />
+        : (
+          <main className="main">
+            <Blank icon="folder-off" title="表示するプロジェクトがありません" action={{ icon: 'settings', label: '設定を開く', pri: true, onClick: () => setScreen({ kind: 'settings' }) }}>
+              設定で、左のメニューに出すプロジェクトを選んでください。
+            </Blank>
+          </main>
+        )}
+    </div>
+  )
+}

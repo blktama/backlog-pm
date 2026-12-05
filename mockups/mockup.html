@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Backlog PM モックアップ</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo"></span><span class="lbl">Backlog PM</span><i class="ti ti-layout-sidebar-left-collapse fold-side" title="メニューをたたむ（Ctrl+B）"></i></div>
+    <div class="sec" style="padding-top:4px">プロジェクト</div>
+    <nav class="nav">
+      <a data-s="gantt"><span class="dot" style="background:#7FB4FF"></span>基幹刷新<em>KAN</em></a>
+      <a><span class="dot" style="background:#7DDBB1"></span>販売管理<em>SAL</em></a>
+      <a><span class="dot" style="background:#E9B872"></span>モバイル対応<em>MOB</em></a>
+      <a><span class="dot" style="background:#C39BF5"></span>人事評価<em>HRE</em></a>
+    </nav>
+    <div class="sec">プロジェクト横断</div>
+    <nav class="nav">
+      <a data-s="members"><i class="ti ti-users"></i>メンバー</a>
+    </nav>
+    <div class="sec">保存した表示</div>
+    <nav class="nav sub">
+      <a><i class="ti ti-pin"></i>自分の担当</a>
+      <a class="cur"><i class="ti ti-pin"></i>設計フェーズ</a>
+      <a><i class="ti ti-pin"></i>未着手のみ</a>
+    </nav>
+    <div class="grow"></div>
+    <div class="me"><span class="av">青</span><div><b>青木</b><small>example.backlog.jp</small></div><i class="ti ti-moon"></i><i class="ti ti-settings"></i></div>
+  </aside>
+  <main class="main" id="main"></main>
+</div>
+<script src="mockup.js"></script>
+</body>
+</html>

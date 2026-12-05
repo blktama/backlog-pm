@@ -1,0 +1,82 @@
+// 行の組み立て（ツリー・フィルタ・ソート）のテスト
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { toDay } from './date.ts'
+import { buildRows, NO_FILTERS, type Filters, type Row } from './tree.ts'
+import { DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
+
+// デモデータのうち、モックと見比べる基幹刷新（KAN）だけ
+const DEMO_ISSUES = ALL_ISSUES.filter(i => i.projectKey === 'KAN')
+const DEMO_MILESTONES = ALL_MS.filter(m => m.projectKey === 'KAN')
+
+const today = toDay(DEMO_TODAY)
+const opt = { flat: false, collapsed: new Set<string>(), today, me: '青木' }
+const keys = (rows: Row[]) => rows.map(r => (r.kind === 'ms' ? `[${r.milestone?.name ?? 'なし'}]` : (r.depth ? '  ' : '') + r.issue.key + (r.dim ? '(薄)' : '')))
+
+// モックと同じ条件：4人・完了以外＋今週完了・完了予定日の昇順
+const MOCK: Filters = {
+  assignees: ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣'],
+  statuses: ['未対応', '処理中', '処理済み'],
+  doneThisWeek: true,
+  sort: { key: 'due', asc: true }
+}
+
+test('モックの条件：過去に完了した要件定義は出ず、今週完了のKAN-11は出る', () => {
+  const r = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, MOCK, { ...opt, collapsed: new Set(['KAN-30']) }))
+  assert.deepEqual(r.slice(0, 6), ['[基本設計完了]', 'KAN-14', 'KAN-10', '  KAN-11', '  KAN-12', '  KAN-13'])
+  assert.ok(!r.includes('[要件定義完了]'))
+  assert.deepEqual(r.slice(6, 12), ['[詳細設計完了]', 'KAN-20', '  KAN-21', '  KAN-22', '  KAN-23', 'KAN-24'])
+  // たたんだ親の子は出さない
+  assert.deepEqual(r.slice(12, 15), ['[実装完了]', 'KAN-30', 'KAN-31'])
+})
+
+test('たたんだ親は子の件数を持つ', () => {
+  const rows = buildRows(DEMO_ISSUES, DEMO_MILESTONES, MOCK, { ...opt, collapsed: new Set(['KAN-30']) })
+  const p = rows.find(r => r.kind === 'issue' && r.issue.key === 'KAN-30')
+  assert.ok(p && p.kind === 'issue' && p.collapsed && p.childCount === 4)
+})
+
+test('親の工数は子の合計', () => {
+  const rows = buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, opt)
+  const p = rows.find(r => r.kind === 'issue' && r.issue.key === 'KAN-20')
+  assert.ok(p && p.kind === 'issue')
+  assert.equal(p.est, 56)
+  assert.equal(p.sum, true)
+})
+
+test('子だけが条件に合う親は薄く出す', () => {
+  const f: Filters = { ...NO_FILTERS, assignees: ['鈴木 美咲'] }
+  const r = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, f, opt))
+  assert.ok(r.includes('KAN-10(薄)'))
+  assert.ok(r.includes('  KAN-13'))
+  assert.ok(!r.includes('  KAN-11'))
+})
+
+test('マイルストーンの行をたたむと配下を出さない', () => {
+  const r = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, collapsed: new Set(['ms:2']) }))
+  const i = r.indexOf('[基本設計完了]')
+  assert.equal(r[i + 1], '[詳細設計完了]')
+})
+
+test('フラット表示は親子を崩して全課題を並べ替える。日付なしは末尾', () => {
+  const issues = [...DEMO_ISSUES, { ...DEMO_ISSUES[0], key: 'KAN-99', due: null, start: null, parentKey: null }]
+  const r = buildRows(issues, DEMO_MILESTONES, { ...NO_FILTERS, sort: { key: 'due', asc: false } }, { ...opt, flat: true })
+  assert.ok(r.every(x => x.kind === 'issue' && x.depth === 0))
+  assert.equal(r[0].kind === 'issue' && r[0].issue.key, 'KAN-52') // 期限が最も遅い
+  assert.equal(r[r.length - 1].kind === 'issue' && r[r.length - 1].kind === 'issue' && (r[r.length - 1] as { issue: { key: string } }).issue.key, 'KAN-99')
+})
+
+test('担当者の「未割当」「自分」', () => {
+  const issues = [{ ...DEMO_ISSUES[2], key: 'KAN-90', assignee: null, parentKey: null }, { ...DEMO_ISSUES[2], key: 'KAN-91', assignee: '青木', parentKey: null }]
+  const r1 = keys(buildRows(issues, DEMO_MILESTONES, { ...NO_FILTERS, assignees: ['未割当'] }, opt))
+  assert.ok(r1.includes('KAN-90') && !r1.includes('KAN-91'))
+  const r2 = keys(buildRows(issues, DEMO_MILESTONES, { ...NO_FILTERS, assignees: ['自分'] }, opt))
+  assert.ok(r2.includes('KAN-91') && !r2.includes('KAN-90'))
+})
+
+test('マイルストーン未設定の課題は最後のグループ', () => {
+  const issues = [...DEMO_ISSUES, { ...DEMO_ISSUES[0], key: 'KAN-98', milestoneId: null }]
+  const rows = buildRows(issues, DEMO_MILESTONES, NO_FILTERS, opt)
+  const last = rows.filter(r => r.kind === 'ms').pop()
+  assert.ok(last && last.kind === 'ms' && last.milestone === null)
+})

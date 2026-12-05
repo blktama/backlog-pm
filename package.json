@@ -1,0 +1,71 @@
+{
+  "name": "backlog-pm",
+  "productName": "Backlog PM",
+  "version": "0.1.0",
+  "description": "Backlogを正本とするプロジェクトマネジメント補助ツール",
+  "main": "out/main/index.js",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "web": "vite --config vite.web.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --experimental-strip-types src/renderer/src/lib/*.test.ts",
+    "dist:win": "electron-vite build && electron-builder --win",
+    "compare": "electron-vite build && electron scripts/compare.cjs",
+    "dist:mac": "electron-vite build && electron-builder --mac"
+  },
+  "build": {
+    "appId": "jp.local.backlog-pm",
+    "productName": "Backlog PM",
+    "files": [
+      "out/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "BacklogPM-${version}-win-x64.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "BacklogPM-${version}-mac-${arch}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/noto-sans-jp": "^5.3.1",
+    "@holiday-jp/holiday_jp": "^2.5.2",
+    "@tabler/icons-webfont": "^3.31.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "exceljs": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "5.9",
+    "vite": "^8.4.1",
+    "zustand": "^5.1.0"
+  },
+  "dependencies": {}
+}

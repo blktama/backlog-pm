@@ -1,0 +1,136 @@
+// ガントの行の組み立て：マイルストーン → 親課題 → 子課題のツリー、フィルタ、ソート、フラット表示
+import { type Day, toDay, mondayOf } from './date.ts'
+import type { Issue, Milestone, StatusName } from './types.ts'
+
+export type SortKey = 'due' | 'start' | 'actualEnd' | 'key' | 'assignee'
+export const SORT_LABEL: Record<SortKey, string> = { due: '完了予定日', start: '開始日', actualEnd: '実績終了日', key: '課題キー', assignee: '担当者' }
+
+export interface Filters {
+  /** 担当者（フルネーム。'未割当' と '自分' も可）。null＝条件なし */
+  assignees: string[] | null
+  /** 状態。null＝条件なし */
+  statuses: StatusName[] | null
+  /** 状態の条件に加えて「今週完了した課題」も含める */
+  doneThisWeek: boolean
+  sort: { key: SortKey; asc: boolean } | null
+}
+
+export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null }
+
+export type Row =
+  | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
+  | {
+      kind: 'issue'
+      issue: Issue
+      /** 0＝親（または子を持たない課題）、1＝子 */
+      depth: 0 | 1
+      /** 表示対象の子の数（0なら開閉の印を出さない） */
+      childCount: number
+      collapsed: boolean
+      /** 条件に合わないが、子が合うので文脈として薄く出す */
+      dim: boolean
+      /** 親の工数＝子の合計（子がない課題は自分の値） */
+      est: number | null
+      act: number | null
+      sum: boolean
+    }
+
+export interface BuildOptions {
+  flat: boolean
+  /** たたんだ親課題のキーとマイルストーンの行ID（'ms:<id>' / 'ms:none'） */
+  collapsed: ReadonlySet<string>
+  today: Day
+  /** 「自分」のフルネーム */
+  me: string
+}
+
+const NONE = 'ms:none'
+export const msRowId = (m: Milestone | null) => (m ? `ms:${m.id}` : NONE)
+
+/** 条件に合うか（担当者 AND 状態。各条件の中はOR） */
+export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
+  if (f.assignees) {
+    const who = i.assignee ?? '未割当'
+    const ok = f.assignees.some(a => a === who || (a === '自分' && who === me))
+    if (!ok) return false
+  }
+  if (f.statuses) {
+    const mon = mondayOf(today)
+    const doneThisWeek = f.doneThisWeek && i.status === '完了' && !!i.actualEnd && toDay(i.actualEnd) >= mon && toDay(i.actualEnd) <= mon + 6
+    if (!f.statuses.includes(i.status) && !doneThisWeek) return false
+  }
+  return true
+}
+
+/** 課題キーの比較（プロジェクト→番号の数値順） */
+export function compareKey(a: string, b: string): number {
+  const [pa, na] = a.split('-'), [pb, nb] = b.split('-')
+  return pa === pb ? Number(na) - Number(nb) : pa < pb ? -1 : 1
+}
+
+/** 並べ替えの比較。日付・担当者が未設定のものは昇順・降順にかかわらず末尾。同順位はキー順 */
+export function comparator(sort: Filters['sort']): (a: Issue, b: Issue) => number {
+  const key = sort?.key ?? 'start'
+  const dir = sort ? (sort.asc ? 1 : -1) : 1
+  const val = (i: Issue): string | null =>
+    key === 'due' ? i.due : key === 'start' ? i.start : key === 'actualEnd' ? i.actualEnd : key === 'assignee' ? i.assignee : null
+  return (a, b) => {
+    if (key !== 'key') {
+      const va = val(a), vb = val(b)
+      if (va === null && vb !== null) return 1
+      if (vb === null && va !== null) return -1
+      if (va !== null && vb !== null && va !== vb) return (va < vb ? -1 : 1) * dir
+    } else {
+      return compareKey(a.key, b.key) * dir
+    }
+    return compareKey(a.key, b.key)
+  }
+}
+
+const sum = (xs: (number | null)[]): number | null => (xs.some(x => x !== null) ? xs.reduce<number>((s, x) => s + (x ?? 0), 0) : null)
+
+export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, o: BuildOptions): Row[] {
+  const ok = (i: Issue) => matches(i, f, o.today, o.me)
+  const cmp = comparator(f.sort)
+  const keys = new Set(issues.map(i => i.key))
+  const children = new Map<string, Issue[]>()
+  for (const i of issues) if (i.parentKey && keys.has(i.parentKey)) children.set(i.parentKey, [...(children.get(i.parentKey) ?? []), i])
+  const isTop = (i: Issue) => !i.parentKey || !keys.has(i.parentKey)
+  const hours = (i: Issue) => {
+    const kids = children.get(i.key)
+    return kids ? { est: sum(kids.map(k => k.estimatedHours)), act: sum(kids.map(k => k.actualHours)), sum: true } : { est: i.estimatedHours, act: i.actualHours, sum: false }
+  }
+
+  // フラット表示：親子を崩して、条件に合う課題を一列に並べる
+  if (o.flat) {
+    return issues.filter(ok).sort(cmp).map(i => ({ kind: 'issue', issue: i, depth: 0, childCount: 0, collapsed: false, dim: false, ...hours(i) }))
+  }
+
+  // ツリー表示：マイルストーン（期日順、未設定は最後）ごとに親→子
+  const groups: (Milestone | null)[] = [...milestones].sort((a, b) => {
+    // 期日のないマイルストーンは、期日のあるものの後ろ
+    const da = a.due ?? '\uffff', db = b.due ?? '\uffff'
+    return da < db ? -1 : da > db ? 1 : a.id - b.id
+  })
+  groups.push(null)
+  const rows: Row[] = []
+  for (const m of groups) {
+    // 「マイルストーンなし」には、未設定と、対象外のマイルストーンに付いた課題を入れる
+    const inGroup = (i: Issue) => (m ? i.milestoneId === m.id : i.milestoneId === null || !milestones.some(x => x.id === i.milestoneId))
+    const tops = issues.filter(i => isTop(i) && inGroup(i))
+    const block: Row[] = []
+    for (const p of [...tops].sort(cmp)) {
+      const kids = (children.get(p.key) ?? []).filter(ok).sort(cmp)
+      if (!ok(p) && kids.length === 0) continue
+      const collapsed = o.collapsed.has(p.key)
+      block.push({ kind: 'issue', issue: p, depth: 0, childCount: kids.length, collapsed, dim: !ok(p), ...hours(p) })
+      if (!collapsed) for (const k of kids) block.push({ kind: 'issue', issue: k, depth: 1, childCount: 0, collapsed: false, dim: false, ...hours(k) })
+    }
+    if (block.length === 0) continue
+    const id = msRowId(m)
+    const collapsed = o.collapsed.has(id)
+    rows.push({ kind: 'ms', id, milestone: m, collapsed })
+    if (!collapsed) rows.push(...block)
+  }
+  return rows
+}
