@@ -8,6 +8,9 @@ import { DEFAULT_COLUMNS, NAME_MAX, NAME_MIN, NAME_W, type ColId } from '../lib/
 import { DEMO } from './mode.ts'
 import type { ExtraCol } from '../lib/report.ts'
 
+/** 左のメニューの幅（既定・最小・最大） */
+export const SIDE_W = 208, SIDE_MIN = 150, SIDE_MAX = 420
+
 export type Screen = { kind: 'gantt'; projectKey: string } | { kind: 'members' } | { kind: 'settings' }
 
 /** プロジェクトごとのガント表示（起点・ズームは画面ごとに記憶） */
@@ -63,6 +66,9 @@ interface UiState {
   columns: ColId[]
   /** 件名列の幅（表とガントの境目のドラッグで変える） */
   nameWidth: number
+  /** 左のメニューの幅（ドラッグで変える） */
+  sideWidth: number
+  setSideWidth: (w: number) => void
   /** 表をたたんでキーと件名だけにする */
   folded: boolean
   gantt: Record<string, GanttPrefs>
@@ -129,6 +135,8 @@ export const useUi = create<UiState>()(
       filters: DEMO ? DEMO_FILTERS : NO_FILTERS,
       columns: DEFAULT_COLUMNS,
       nameWidth: NAME_W,
+      sideWidth: SIDE_W,
+      setSideWidth: w => set({ sideWidth: Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w))) }),
       folded: false,
       gantt: (DEMO ? { KAN: { ...DEFAULT_GANTT, collapsed: ['KAN-30'] } } : {}) as Record<string, GanttPrefs>,
       members: MEMBERS_PREFS,

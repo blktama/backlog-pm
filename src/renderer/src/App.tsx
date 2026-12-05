@@ -11,7 +11,7 @@ import { refresh, reloadIfNewDay, useData } from './store/data.ts'
 import { BROKEN, modKey } from './store/mode.ts'
 
 export function App() {
-  const { screen, rail, toggleRail, setScreen } = useUi()
+  const { screen, rail, toggleRail, setScreen, sideWidth } = useUi()
   const ready = useData(s => s.ready)
   const noSpace = useData(s => s.spaces.length === 0)
   const projects = useData(s => s.projects)
@@ -54,15 +54,15 @@ export function App() {
   // 保存していたプロジェクトが対象から外れていたら先頭のプロジェクトを開く
   const projectKey = screen.kind === 'gantt' && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
   return (
-    <div className={`app ${rail ? 'rail' : ''}`}>
+    <div className={`app ${rail ? 'rail' : ''}`} style={rail ? undefined : { gridTemplateColumns: `${sideWidth}px 1fr` }}>
       <Sidebar />
       {screen.kind === 'settings' ? <SettingsView />
         : screen.kind === 'members' ? <MembersView />
         : projectKey ? <GanttView key={projectKey} projectKey={projectKey} />
         : (
           <main className="main">
-            <Blank icon="folder-off" title="表示するプロジェクトがありません" action={{ icon: 'settings', label: '設定を開く', pri: true, onClick: () => setScreen({ kind: 'settings' }) }}>
-              設定で、左のメニューに出すプロジェクトを選んでください。
+            <Blank icon="folder-plus" title="プロジェクトを追加してください" action={{ icon: 'settings', label: '設定で選ぶ', onClick: () => setScreen({ kind: 'settings' }) }}>
+              左のメニューの「＋ プロジェクトを追加」から、見たいプロジェクトを選びます。選んだものだけを読み込みます。
             </Blank>
           </main>
         )}

@@ -67,7 +67,7 @@ Anyone who changes issues from the app must be a member of the project. Changes 
 
 ### 2-3. Initial setup in the app
 1. On the setup screen, enter your space URL (for example `xxxx.backlog.com` or `xxxx.backlog.jp`) and the API key.
-2. Choose the projects to show.
+2. Add the projects you want to see with **＋ プロジェクトを追加 (Add project)** in the left menu. Only the projects you add are loaded; adding every project can hit Backlog's API rate limit.
 3. For each project, map the custom fields from step 1-1 to **Actual start / Actual end / Predecessors**.
 
 Tip: launch with `--demo` to try the app with sample data, without connecting to Backlog.

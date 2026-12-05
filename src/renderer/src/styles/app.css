@@ -501,3 +501,22 @@ html.row-drag, html.row-drag *{cursor:grabbing!important}
 .dlg .row .dd{height:30px}
 .rowghost{pointer-events:none}
 .toast.up{bottom:112px}
+/* 左のメニュー：名前だけ1行（長ければ省略）、幅はドラッグで変える */
+.side{position:relative;min-width:0}
+.nav a{min-width:0}
+.nav a .pnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav a em{display:none}
+.app.rail .nav a .pnm, .app.rail .nav a .x{display:none}
+.nav a .x{display:none;margin-left:auto;font-size:13px;color:var(--tx3);border-radius:4px}
+.nav a:hover .x{display:block}
+.nav a .x:hover{color:var(--tx);background:var(--hover)}
+.nav a.addp{color:var(--tx3)}
+.nav a.addp:hover{color:var(--tx)}
+.app.rail .nav a.addp{font-size:0}
+.pop .o .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidesz{position:absolute;top:0;right:-3px;width:6px;height:100%;cursor:col-resize;z-index:5}
+.sidesz:hover, html.side-drag .sidesz{background:linear-gradient(90deg,transparent 2px,var(--accent) 2px,var(--accent) 4px,transparent 4px)}
+html.side-drag, html.side-drag *{cursor:col-resize!important;user-select:none}
+html.side-drag .app{transition:none}
+.pjtag{display:inline-block;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:-3px}
+.brand .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}

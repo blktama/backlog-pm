@@ -37,7 +37,7 @@ A desktop Gantt chart app for [Backlog](https://backlog.com/) (by Nulab) that sh
    - Windows：`BacklogPM-<版>-win-x64.zip` → `Backlog PM.exe`
    - Mac（Apple Silicon）：`BacklogPM-<版>-mac-arm64.zip`／Mac（Intel）：`-mac-x64.zip` → `Backlog PM.app`
    - 署名していないため、初回は警告が出ます（Windowsは「詳細情報 → 実行」、Macは「システム設定 → プライバシーとセキュリティ → このまま開く」）
-4. **初期設定**：スペースのURL（例 `xxxx.backlog.jp`）とAPIキーを入れ、表示するプロジェクトを選び、1で作ったカスタム属性を対応付けます
+4. **初期設定**：スペースのURL（例 `xxxx.backlog.jp`）とAPIキーを入れ、左のメニューから見たいプロジェクトを追加し、1で作ったカスタム属性を対応付けます
 
 `--demo` を付けて起動すると、Backlogにつながずデモデータで試せます。
 
@@ -81,7 +81,7 @@ The full guide is in **[docs/getting-started.en.md](docs/getting-started.en.md)*
    - Windows: `BacklogPM-<version>-win-x64.zip` → run `Backlog PM.exe`
    - macOS (Apple Silicon): `BacklogPM-<version>-mac-arm64.zip`; macOS (Intel): `-mac-x64.zip` → open `Backlog PM.app`
    - The app is not code-signed, so the first launch shows a warning (Windows: *More info → Run anyway*; macOS: *System Settings → Privacy & Security → Open Anyway*).
-4. **Initial setup**: enter your space URL (e.g. `xxxx.backlog.com`) and API key, choose the projects to show, and map the three custom fields from step 1.
+4. **Initial setup**: enter your space URL (e.g. `xxxx.backlog.com`) and API key, add the projects you want to see from the left menu, and map the three custom fields from step 1.
 
 Launch with `--demo` to try it with sample data, without connecting to Backlog.
 

@@ -72,12 +72,13 @@ export function SettingsView() {
 
   const togglePick = (s: Space, p: PickedProject) => {
     const all = spaceProjects[s.origin]?.list ?? []
-    const cur = settings.picked[s.origin] ?? all
+    const cur = settings.picked[s.origin] ?? []
     const on = cur.some(x => x.id === p.id)
     // 並びはスペースの一覧の順にそろえる
     const next = all.filter(x => (x.id === p.id ? !on : cur.some(c => c.id === x.id)))
     settings.setPicked(s.origin, next)
-    settingsChanged()
+    // 変えたプロジェクトだけ読み直す（ほかは読み直さない）
+    settingsChanged(p.key)
   }
   const setField = (s: Space, projectKey: string, projectId: number, field: keyof FieldMap, v: string) => {
     settings.setMap(s.origin, projectId, field, v === '' ? null : Number(v))
@@ -144,7 +145,7 @@ export function SettingsView() {
 
         <section>
           <h4>表示するプロジェクト</h4>
-          <p className="s">チェックしたプロジェクトが左のメニューとメンバー画面に出ます。自分が参加しているものだけが一覧にあります。</p>
+          <p className="s">チェックしたプロジェクトだけを読み込み、左のメニューとメンバー画面に出します（左のメニューの「＋ プロジェクトを追加」からも足せます）。多く選ぶと読み込みに時間がかかり、Backlogのアクセス制限にかかることがあります。</p>
           {spaces.map(s => {
             const all = spaceProjects[s.origin]?.list ?? []
             return (

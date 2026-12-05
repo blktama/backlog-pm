@@ -11,7 +11,7 @@ import { type Day, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../
 import { offCols, type Range } from '../lib/timeline.ts'
 import { actualSpan, planSpan } from '../lib/bars.ts'
 import { heat, level, loadIssues, memberOrder, overlaps, shade, weekLabel, weekStarts, type Metric } from '../lib/load.ts'
-import { shortNames } from '../lib/names.ts'
+import { shortKey, shortNames } from '../lib/names.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { snapshotHtml } from '../lib/snapshot.ts'
@@ -37,6 +37,9 @@ export function MembersView() {
   // 負荷に数える課題と、それを持つ人（ヒートマップとガントで同じ基準）
   const issues = useMemo(() => loadIssues(all, { projects: prefs.projects, statuses: prefs.statuses }), [all, prefs.projects, prefs.statuses])
   const spaceMembers = useData(s => s.members)
+  // プロジェクトはコードでなく名前で出す
+  const pjList = useData(s => s.projects)
+  const pjName = useMemo(() => new Map(pjList.map(p => [p.key, p.name])), [pjList])
   const members = useMemo(() => memberOrder(spaceMembers, issues), [spaceMembers, issues])
   const cells = useMemo(() => heat(issues, members, weeks), [issues, members, weeks])
   const names = useMemo(() => shortNames(members), [members])
@@ -124,8 +127,8 @@ export function MembersView() {
         <div key={i.key} className="rw" style={{ top: y, width: NAME_COL + tw }} title={`${i.key} ${i.summary}`}>
           <div className="cols">
             <div className="c" style={{ width: NAME_COL, paddingLeft: 40 }}>
-              <span className="pjtag">{i.projectKey}</span>
-              <span className="key">{i.key}</span>&nbsp; {i.summary}
+              <span className="pjtag">{pjName.get(i.projectKey) ?? i.projectKey}</span>
+              <span className="key">{shortKey(i.key)}</span>&nbsp; {i.summary}
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
@@ -140,11 +143,11 @@ export function MembersView() {
   return { rows, y }
     // x は axis から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups, prefs.collapsed, focus, names, axis, setMembers])
+  }, [groups, prefs.collapsed, focus, names, axis, setMembers, pjName])
 
   const tipCell = tip && cells.get(tip.member)?.[tip.wi]
   const label = (w: Day) => weekLabel(w)
-  const projectsText = prefs.projects?.join(', ')
+  const projectsText = prefs.projects?.map(k => pjName.get(k) ?? k).join(', ')
   const statusText = prefs.statuses && (prefs.statuses.length === NOT_DONE.length && NOT_DONE.every(s => prefs.statuses!.includes(s)) ? '完了以外' : prefs.statuses.join(', '))
   const setOrigin = (iso: string) => {
     const d = toDay(iso)

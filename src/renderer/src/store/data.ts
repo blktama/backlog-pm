@@ -252,8 +252,9 @@ async function loadSpaces(): Promise<void> {
   const seen = new Set<string>()
   for (const s of spaces) {
     const sp = spaceProjects[s.origin]
-    // 未設定のスペースは参加している全プロジェクト。設定済みでも、取得できたときは名前を新しくし、参加していないものは外す
-    const base = picked[s.origin] ?? sp.list
+    // 出すのは自分で追加したプロジェクトだけ（全部を読むとBacklogのアクセス制限にかかるため）。
+    // 取得できたときは名前を新しくし、参加していないものは外す
+    const base = picked[s.origin] ?? []
     const list = sp.error ? base : base.flatMap(p => sp.list.filter(x => x.id === p.id))
     for (const p of list) {
       // 別のスペースに同じキーのプロジェクトがあれば、先のスペースのものだけ出す
@@ -285,7 +286,11 @@ function start(r: Req): Promise<void> {
     try {
       if (r.mode === 'full' || !get().ready) await loadSpaces()
       const ps = get().projects.filter(p => !r.only || p.key === r.only)
-      await Promise.all(ps.map(p => loadProject(p, r.mode)))
+      // 同時に読むのは3つまで（一度に要求しすぎてアクセス制限にかからないように）
+      const rest = [...ps]
+      await Promise.all(Array.from({ length: Math.min(3, rest.length) }, async () => {
+        for (let p = rest.shift(); p; p = rest.shift()) await loadProject(p, r.mode)
+      }))
     } finally {
       refreshing = null
     }
@@ -328,6 +333,39 @@ export async function removeSpace(origin: string): Promise<void> {
   await window.bpm!.removeSpace(origin)
   useSettings.getState().forget(origin)
   await refresh('full')
+}
+
+/** 左のメニューにプロジェクトを足す（そのプロジェクトだけ読み込む） */
+export function showProject(origin: string, p: PickedProject): void {
+  if (DEMO) {
+    const host = get().spaces.find(s => s.origin === origin)?.host
+    // デモでは課題のない空のプロジェクトとして足す
+    set(s => (s.projects.some(x => x.key === p.key) ? {} : {
+      projects: [...s.projects, { key: p.key, name: p.name, host, color: PROJECT_COLORS[s.projects.length % PROJECT_COLORS.length] }],
+      load: { ...s.load, [p.key]: { state: 'ok', fetchedAt: Date.now(), fields: [], map: resolveMap(undefined, []) } },
+      meta: { ...s.meta, [p.key]: demoMeta(p.key, s.projects.length + 1) }
+    }))
+    return
+  }
+  const st = useSettings.getState()
+  const cur = st.picked[origin] ?? []
+  if (cur.some(x => x.id === p.id)) return
+  st.setPicked(origin, [...cur, p])
+  void refresh('full', p.key)
+}
+
+/** 左のメニューからプロジェクトを外す（ほかのプロジェクトは読み直さない） */
+export function hideProject(key: string): void {
+  if (DEMO) {
+    set(s => ({ projects: s.projects.filter(x => x.key !== key) }))
+    return
+  }
+  const p = get().projects.find(x => x.key === key)
+  const origin = get().spaces.find(s => s.host === p?.host)?.origin
+  if (!p || !origin) return
+  const st = useSettings.getState()
+  st.setPicked(origin, (st.picked[origin] ?? []).filter(x => x.id !== p.id))
+  void refresh('full', key)
 }
 
 /** 表示するプロジェクトを変えた・対応付けを変えた */

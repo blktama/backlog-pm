@@ -31,7 +31,7 @@ export function Minimap({ range, issues, milestones, today, viewStart, viewDays,
   const days = range.end - range.start + 1
   const mppd = w / days
   const spans = useMemo(() => miniSpans(issues, milestones), [issues, milestones])
-  const months = useMemo(() => miniMonths(range), [range])
+  const months = useMemo(() => miniMonths(range, mppd), [range, mppd])
 
   // 枠をつかんで動かす。枠の外を押したらそこを中心に移動してからつかむ（ポインタを捕まえるので離し損ねても残らない）
   const grab = useRef<number | null>(null)

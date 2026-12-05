@@ -1,13 +1,15 @@
 // 左メニュー（プロジェクト一覧・メンバー・保存した表示）。Ctrl+Bでたたむとアイコンだけのレールになる
-import { useUi } from '../store/ui.ts'
-import { useData } from '../store/data.ts'
+import { useState } from 'react'
+import { SIDE_W, useUi } from '../store/ui.ts'
+import { hideProject, showProject, useData } from '../store/data.ts'
+import { Menu } from './Menu.tsx'
 import { keyLabel } from '../store/mode.ts'
 import type { Project } from '../lib/types.ts'
 
 /** setup：まだBacklogにつないでいない（プロジェクトの場所に案内だけ出す） */
 export function Sidebar({ setup }: { setup?: boolean }) {
   const { screen, setScreen, toggleRail, rail, view, views, applyView, removeView } = useUi()
-  const { projects, spaces } = useData()
+  const { projects, spaces, spaceProjects } = useData()
   // 保存した表示は、今のプロジェクト（ガント以外の画面なら先頭のプロジェクト）のガントで開く
   const openView = (name: string) => {
     const key = screen.kind === 'gantt' && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
@@ -16,19 +18,78 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   }
   const cur = (key: string) => screen.kind === 'gantt' && screen.projectKey === key
   const me = spaces[0]
+  // 名前だけを1行で出す（長い名前は省略し、マウスを乗せると全体）。たたんだときはキーの頭4文字
   const item = (p: Project) => (
-    <a key={p.key} className={cur(p.key) ? 'on' : ''} title={rail ? p.name : undefined} onClick={() => setScreen({ kind: 'gantt', projectKey: p.key })}>
+    <a key={p.key} className={cur(p.key) ? 'on' : ''} title={p.name} onClick={() => setScreen({ kind: 'gantt', projectKey: p.key })}>
       <span className="dot" style={{ background: p.color }} />
-      {p.name}
-      <em>{p.key}</em>
+      <span className="pnm">{p.name}</span>
+      <em>{p.key.slice(0, 4)}</em>
+      {!rail && (
+        <i className="ti ti-x x" role="button" aria-label={`${p.name}を左のメニューから外す`} title="左のメニューから外す（Backlogのプロジェクトはそのまま）"
+          onClick={e => { e.stopPropagation(); hideProject(p.key) }} />
+      )}
     </a>
   )
+  // プロジェクトを追加：参加しているプロジェクトのうち、まだ出していないものを選ぶ
+  const [adding, setAdding] = useState<HTMLElement | null>(null)
+  const [q, setQ] = useState('')
+  const addable = spaces.flatMap(s => (spaceProjects[s.origin]?.list ?? [])
+    .filter(p => !projects.some(x => x.host === s.host && (x.id === p.id || x.key === p.key)))
+    .filter(p => `${p.name} ${p.key}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .map(p => ({ s, p })))
+  const add = (
+    <>
+      <a className="addp" title={rail ? 'プロジェクトを追加' : undefined} onClick={e => { setQ(''); setAdding(adding ? null : e.currentTarget) }}>
+        <i className="ti ti-plus" />
+        <span className="pnm">プロジェクトを追加</span>
+      </a>
+      {adding && (() => {
+        const r = adding.getBoundingClientRect()
+        return (
+          <Menu x={r.left} y={r.bottom + 4} width={260} anchor={adding} onClose={() => setAdding(null)} className="pop">
+            <input autoFocus value={q} placeholder="プロジェクトを検索" onChange={e => setQ(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && q.trim() && addable[0]) { showProject(addable[0].s.origin, addable[0].p); setAdding(null) } }} />
+            <div className="scroll">
+              {addable.map(({ s, p }) => (
+                <div key={`${s.origin}|${p.id}`} className="o" role="menuitem" title={p.name}
+                  onClick={() => { showProject(s.origin, p); setAdding(null); setScreen({ kind: 'gantt', projectKey: p.key }) }}>
+                  <span className="pn">{p.name}</span>
+                  {spaces.length > 1 && <em>{s.host}</em>}
+                </div>
+              ))}
+              {!addable.length && <div className="empty">{q.trim() ? '見つかりません' : '追加できるプロジェクトはありません'}</div>}
+            </div>
+          </Menu>
+        )
+      })()}
+    </>
+  )
+  // 右端のドラッグで幅を変える（ダブルクリックで元の幅）
+  const onResize = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const x0 = e.clientX, w0 = useUi.getState().sideWidth
+    document.documentElement.classList.add('side-drag')
+    const move = (ev: PointerEvent) => useUi.getState().setSideWidth(w0 + ev.clientX - x0)
+    const up = () => {
+      document.documentElement.classList.remove('side-drag')
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', up)
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+  }
   const settings = (
     <i className={`ti ti-settings ${screen.kind === 'settings' ? 'on' : ''}`} role="button" tabIndex={0} aria-label="設定" title="設定"
       onClick={() => setScreen({ kind: 'settings' })} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setScreen({ kind: 'settings' }))} />
   )
   return (
     <aside className="side">
+      {!rail && !setup && (
+        <div className="sidesz" title="ドラッグで幅を変える（ダブルクリックで元に戻す）" onPointerDown={onResize} onDoubleClick={() => useUi.getState().setSideWidth(SIDE_W)} />
+      )}
       <div className="brand">
         <span className="logo" />
         <span className="lbl">Backlog PM</span>
@@ -46,11 +107,14 @@ export function Sidebar({ setup }: { setup?: boolean }) {
             <div className="sec" style={i === 0 ? { paddingTop: 4 } : undefined}>{s.host}</div>
             <nav className="nav">{projects.filter(p => p.host === s.host).map(item)}</nav>
           </div>
-        ))
+        )).concat(<nav key="add" className="nav">{add}</nav>)
       ) : (
         <>
           <div className="sec" style={{ paddingTop: 4 }}>プロジェクト</div>
-          <nav className="nav">{projects.map(item)}</nav>
+          <nav className="nav">
+            {projects.map(item)}
+            {add}
+          </nav>
         </>
       )}
       {!setup && (

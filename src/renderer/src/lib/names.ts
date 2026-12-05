@@ -14,3 +14,10 @@ export function shortNames(names: string[]): Map<string, string> {
   }
   return out
 }
+
+/** 課題キーの短い表示。長いキー（例 YAMAGATA_UNIV-123）は番号だけを「…-123」で出す（全体はマウスを乗せると出す） */
+export function shortKey(key: string): string {
+  if (key.length <= 8) return key
+  const n = key.slice(key.lastIndexOf('-') + 1)
+  return `…-${n}`
+}

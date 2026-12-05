@@ -86,9 +86,15 @@ export function miniSpans(issues: Issue[], milestones: Milestone[]): MiniSpan[] 
 }
 
 /** ミニマップの月ラベル（範囲内の各月初） */
-export function miniMonths(r: Range): { day: Day; text: string }[] {
+export function miniMonths(r: Range, pxPerDay = Infinity): { day: Day; text: string }[] {
+  // 月の幅が狭くて重なるときは間引く（2・3・6・12か月おき）。1月は年を出す
+  const step = [1, 2, 3, 6, 12].find(n => n * 30 * pxPerDay >= 36) ?? 12
   const out: { day: Day; text: string }[] = []
-  for (let d = addMonths(r.start, 1); d <= r.end; d = addMonths(d, 1)) out.push({ day: d, text: `${toDate(d).getUTCMonth() + 1}月` })
+  for (let d = addMonths(r.start, 1); d <= r.end; d = addMonths(d, 1)) {
+    const t = toDate(d), m = t.getUTCMonth() + 1
+    if ((m - 1) % step) continue
+    out.push({ day: d, text: m === 1 && step > 1 ? `${t.getUTCFullYear()}年` : `${m}月` })
+  }
   return out
 }
 

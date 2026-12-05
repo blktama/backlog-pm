@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay, toIso } from './date.ts'
-import { fullRange, header, offCols, miniSpans, fitZoom, includeDay, presets } from './timeline.ts'
+import { fullRange, header, offCols, miniSpans, miniMonths, fitZoom, includeDay, presets } from './timeline.ts'
 import { DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
 
 // デモデータのうち、モックと見比べる基幹刷新（KAN）だけ
@@ -72,4 +72,11 @@ test('範囲プリセット', () => {
   assert.equal(presets(toDay('2027-01-01'), ms, p[3].range!)[2].range, null)
   // 2月は第1四半期
   assert.deepEqual(iso(presets(toDay('2027-02-10'), [], p[3].range!)[1].range), ['2027-01-01', '2027-03-31'])
+})
+
+test('ミニマップの月ラベル：狭ければ間引き、1月は年にする', () => {
+  const r = { start: toDay('2026-11-10'), end: toDay('2028-02-10') }
+  assert.equal(miniMonths(r, 2).length, 15)
+  const thin = miniMonths(r, 0.2)
+  assert.deepEqual(thin.map(m => m.text), ['2027年', '7月', '2028年'])
 })

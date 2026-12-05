@@ -1,6 +1,7 @@
 // ガントの本体：表（課題の列）＋時間軸上のバー。画面に入る行と範囲だけ描く（仮想化）
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { type Day, toDay, fmtMD } from '../lib/date.ts'
+import { shortKey } from '../lib/names.ts'
 import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
 import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
 import type { Row } from '../lib/tree.ts'
@@ -255,7 +256,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const cell = (id: Col['id']): ReactNode => {
       switch (id) {
         case 'check': return <span className="ck" onClick={() => p.onToggleSelect(is.key)} />
-        case 'key': return <span className="key">{is.key}</span>
+        case 'key': return <span className="key" title={is.key}>{shortKey(is.key)}</span>
         case 'name': return (
           <>
             {name}
