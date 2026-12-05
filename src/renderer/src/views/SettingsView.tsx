@@ -3,6 +3,7 @@ import { Fragment, useState, type FormEvent } from 'react'
 import { DEMO, removeSpace, settingsChanged, useData } from '../store/data.ts'
 import { useSettings, type PickedProject } from '../store/settings.ts'
 import { FIELD_SPEC, errorText, type FieldMap } from '../lib/backlog.ts'
+import { likeMatch } from '../lib/names.ts'
 import { useConnect } from './SetupView.tsx'
 import type { Space } from '../../../shared/bridge.ts'
 
@@ -69,6 +70,8 @@ export function SettingsView() {
   const settings = useSettings()
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  // 表示するプロジェクトの検索（% は何文字でも）
+  const [pq, setPq] = useState('')
 
   const togglePick = (s: Space, p: PickedProject) => {
     const all = spaceProjects[s.origin]?.list ?? []
@@ -145,14 +148,20 @@ export function SettingsView() {
 
         <section>
           <h4>表示するプロジェクト</h4>
+          <div className="inp pjq">
+            <i className="ti ti-search" />
+            <input value={pq} placeholder="プロジェクト名・キーで検索（例：病院、山形%病院）" aria-label="プロジェクトを検索" onChange={e => setPq(e.target.value)} />
+            {pq && <i className="ti ti-x" role="button" tabIndex={0} aria-label="検索を消す" onClick={() => setPq('')} onKeyDown={e => e.key === 'Enter' && setPq('')} />}
+          </div>
           <p className="s">チェックしたプロジェクトだけを読み込み、左のメニューとメンバー画面に出します（左のメニューの「＋ プロジェクトを追加」からも足せます）。多く選ぶと読み込みに時間がかかり、Backlogのアクセス制限にかかることがあります。</p>
           {spaces.map(s => {
             const all = spaceProjects[s.origin]?.list ?? []
+            const hits = all.filter(p => likeMatch(`${p.name} ${p.key}`, pq))
             return (
               <Fragment key={s.origin}>
                 {spaces.length > 1 && <p className="s" style={{ margin: '12px 0 6px', color: 'var(--tx)' }}>{s.host}</p>}
                 <div className="pjl">
-                  {all.map(p => {
+                  {hits.map(p => {
                     const shown = projects.find(x => x.host === s.host && x.id === p.id)
                     const n = users[p.key]?.length
                     return (
@@ -167,6 +176,7 @@ export function SettingsView() {
                     )
                   })}
                   {!all.length && <div className="o" style={{ color: 'var(--tx3)' }}>参加しているプロジェクトがありません</div>}
+                  {all.length > 0 && !hits.length && <div className="o" style={{ color: 'var(--tx3)' }}>「{pq.trim()}」に当たるプロジェクトはありません</div>}
                 </div>
               </Fragment>
             )

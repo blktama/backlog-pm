@@ -21,3 +21,15 @@ export function shortKey(key: string): string {
   const n = key.slice(key.lastIndexOf('-') + 1)
   return `…-${n}`
 }
+
+/**
+ * 検索語に当たるか。大文字小文字・全角半角は区別しない。
+ * % は「何文字でも」（例：山形%病院 → 山形大学病院）。% がなければ途中に含むかどうか（%語% と同じ）
+ */
+export function likeMatch(text: string, q: string): boolean {
+  const norm = (s: string) => s.normalize('NFKC').toLowerCase()
+  const parts = norm(q.trim()).split('%').map(p => p.trim())
+  if (parts.every(p => !p)) return true
+  const re = new RegExp(parts.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*'))
+  return re.test(norm(text))
+}

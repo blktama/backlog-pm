@@ -520,3 +520,15 @@ html.side-drag, html.side-drag *{cursor:col-resize!important;user-select:none}
 html.side-drag .app{transition:none}
 .pjtag{display:inline-block;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:-3px}
 .brand .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* 表示するプロジェクトの検索 */
+.inp.pjq{max-width:420px;margin:0 0 10px;gap:8px;color:var(--tx3)}
+.inp.pjq input{flex:1;min-width:0;border:0;outline:0;font:inherit;background:none;color:var(--tx)}
+.inp.pjq:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px #2f6feb22}
+.inp.pjq .ti-x{cursor:pointer;border-radius:4px}
+.inp.pjq .ti-x:hover{color:var(--tx);background:var(--hover)}
+.pjl{max-height:420px;overflow:auto}
+/* 左のメニューを狭くしても、自分の欄のアイコン（設定）がはみ出さないように */
+.me div{min-width:0}
+.me b,.me small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me i, .me .av{flex:none}
+.side .sec{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

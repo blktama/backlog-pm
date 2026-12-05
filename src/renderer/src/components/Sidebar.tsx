@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { SIDE_W, useUi } from '../store/ui.ts'
 import { hideProject, showProject, useData } from '../store/data.ts'
 import { Menu } from './Menu.tsx'
+import { likeMatch } from '../lib/names.ts'
 import { keyLabel } from '../store/mode.ts'
 import type { Project } from '../lib/types.ts'
 
@@ -35,7 +36,7 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const [q, setQ] = useState('')
   const addable = spaces.flatMap(s => (spaceProjects[s.origin]?.list ?? [])
     .filter(p => !projects.some(x => x.host === s.host && (x.id === p.id || x.key === p.key)))
-    .filter(p => `${p.name} ${p.key}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .filter(p => likeMatch(`${p.name} ${p.key}`, q))
     .map(p => ({ s, p })))
   const add = (
     <>
@@ -47,7 +48,7 @@ export function Sidebar({ setup }: { setup?: boolean }) {
         const r = adding.getBoundingClientRect()
         return (
           <Menu x={r.left} y={r.bottom + 4} width={260} anchor={adding} onClose={() => setAdding(null)} className="pop">
-            <input autoFocus value={q} placeholder="プロジェクトを検索" onChange={e => setQ(e.target.value)}
+            <input autoFocus value={q} placeholder="プロジェクトを検索（% で何文字でも）" onChange={e => setQ(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && q.trim() && addable[0]) { showProject(addable[0].s.origin, addable[0].p); setAdding(null) } }} />
             <div className="scroll">
               {addable.map(({ s, p }) => (
