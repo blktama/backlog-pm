@@ -3,7 +3,8 @@
 export function Legend({ forecast, dates }: { forecast: boolean; dates?: boolean }) {
   return (
     <div className="legend">
-      <span><i className="lg" style={{ background: 'var(--plan)' }} />予定</span>
+      <span><i className="lg" style={{ background: 'var(--plan)' }} />予定（未対応）</span>
+      <span><i className="lg" style={{ background: 'var(--planRun)' }} />予定（処理中）</span>
       <span><i className="lg" style={{ background: 'var(--act)' }} />実績</span>
       <span><i className="lg" style={{ background: 'repeating-linear-gradient(-45deg,var(--act) 0 4px,#5d7cab 4px 7px)' }} />実績（進行中）</span>
       <span><i className="lg" style={{ background: 'var(--late)' }} />予定超過</span>

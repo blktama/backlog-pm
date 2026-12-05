@@ -46,6 +46,9 @@ function chips(f: Filters, names: Map<string, string>, msNames: Map<number, stri
   return out
 }
 
+/** 起点へ戻したとき、表の右端から起点までの余白（px） */
+const ORIGIN_PAD = 40
+
 export function GanttView({ projectKey }: { projectKey: string }) {
   const ui = useUi()
   const project = useData(s => s.projects.find(p => p.key === projectKey))!
@@ -92,7 +95,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // 範囲プリセットで選んだ範囲（時間軸の外でも左端に合わせられるよう、軸をその範囲まで広げる）
   const [shown, setShown] = useState<{ r: Range } | null>(null)
   const range = useMemo(() => {
-    let r = includeDay(fullRange(issues, milestones, today), origin)
+    // 起点の左に余白を出せるよう、起点の1週間前から持つ
+    let r = includeDay(fullRange(issues, milestones, today), origin - 7)
     if (shown) r = includeDay(includeDay(r, shown.r.start), shown.r.end)
     return r
   }, [issues, milestones, origin, shown])
@@ -130,7 +134,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // 起点を左端に表示（プロジェクト切替・起点変更時）
   const toDayLeft = (d: number) => {
     const el = scroller.current
-    if (el) el.scrollLeft = (d - range.start) * ppd
+    // 表の端にぴったり付けると列の境目に隠れて見えにくいので、少し右に置く
+    if (el) el.scrollLeft = (d - range.start) * ppd - ORIGIN_PAD
   }
   // 初回は表示幅が測れて時間軸が延びてから合わせ直す
   const widthReady = view.width > 0
@@ -887,6 +892,11 @@ export function GanttView({ projectKey }: { projectKey: string }) {
                       }}
                     />
                   ) : c.label}
+                  {/* 件名の右端：ドラッグで件名の幅を変える（ダブルクリックで元に戻す） */}
+                  {c.id === 'name' && (
+                    <span className={`csz ${dragging ? 'on' : ''}`} title="ドラッグで件名の幅を変える（ダブルクリックで元に戻す）"
+                      onPointerDown={onSplitDown} onDoubleClick={() => ui.setNameWidth(NAME_W)} />
+                  )}
                 </div>
               ))}
               <div className="fold" title={`${ui.folded ? '表を開く' : '表をたたむ'}（${keyLabel('\\')}）`} onClick={() => ui.setFolded(!ui.folded)}>

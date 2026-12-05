@@ -1,5 +1,5 @@
-// メンバー画面（プロジェクト横断）：負荷ヒートマップ（人×週）＋メンバー別ガント。
-// ヒートマップのセルを押すと、その人・その週に期間が掛かる課題だけにガントを絞る（同じセルか × で戻る）
+// メンバー画面（プロジェクト横断）：最初は負荷ヒートマップ（人×週の正方形のマス、1年分）だけ。
+// 人（名前かマス）を押すと、ヒートマップをその人だけにして、下の広い場所にその人のガントを出す（「← 全員」で戻る）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { TimeHeader } from '../components/TimeHeader.tsx'
@@ -10,16 +10,18 @@ import { errorText } from '../lib/backlog.ts'
 import { type Day, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { offCols, type Range } from '../lib/timeline.ts'
 import { actualSpan, planSpan } from '../lib/bars.ts'
-import { heat, level, loadIssues, memberOrder, overlaps, shade, weekLabel, weekStarts, type Metric } from '../lib/load.ts'
+import { bucket, heat, level, loadIssues, memberOrder, SQ_COLORS, weekStarts, type Metric } from '../lib/load.ts'
 import { shortKey, shortNames } from '../lib/names.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
+import { planState } from '../components/GanttBody.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
 
-/** ヒートマップの週の数・ガントの1日の幅・件名列の幅・行の高さ（モックと同じ） */
-const WEEKS = 12
-const PPD = 9
+/** ヒートマップの週の数（1年）・マスの間隔・ガントの1日の幅・件名列の幅・行の高さ */
+const WEEKS = 52
+const SQ = 19
+const PPD = 12
 const NAME_COL = 330
 const RH = 32
 const GH = 30
@@ -44,76 +46,93 @@ export function MembersView() {
   const cells = useMemo(() => heat(issues, members, weeks), [issues, members, weeks])
   const names = useMemo(() => shortNames(members), [members])
 
-  // 押したセル（その人・その週に絞る）とツールチップ
-  const [picked, setFocus] = useState<{ member: string; week: Day } | null>(null)
-  // ツールチップ：押せるセルの位置（ヒートマップの枠に対する座標）
+  // 選んだ人（ヒートマップはその人だけにして、下にその人のガント）と、示す週
+  const [pickedPerson, setPerson] = useState<string | null>(null)
+  const person = pickedPerson && members.includes(pickedPerson) ? pickedPerson : null
+  const [pickedWeek, setWeek] = useState<Day | null>(null)
+  const week = person && pickedWeek != null && weeks.includes(pickedWeek) ? pickedWeek : null
+  // ツールチップ：マスの位置（ヒートマップの枠に対する座標）
   const [tip, setTip] = useState<{ member: string; wi: number; cell: { left: number; right: number; top: number } } | null>(null)
   const heatRef = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  // 条件や起点が変わって、押したセルが表から消えた（または空になった）ら絞り込みは外れる
-  const focus = picked && (cells.get(picked.member)?.[weeks.indexOf(picked.week)]?.issues.length ?? 0) > 0 ? picked : null
+  const gridRef = useRef<HTMLDivElement>(null)
 
-  const onCell = (e: { currentTarget: Element }, member: string, week: Day) => {
-    if (focus?.member === member && focus.week === week) return setFocus(null)
-    setFocus({ member, week })
+  const choose = (e: { currentTarget: Element }, member: string, w: Day | null) => {
     setTip(null)
-    // 押したセルからガントへ広がる動き（共有要素の拡大）
-    const to = scroller.current?.getBoundingClientRect()
-    if (to) zoomFx(e.currentTarget.getBoundingClientRect(), to)
+    if (person === member) {
+      // 同じ人：マスなら週を示す（同じ週をもう一度押すと消す）
+      setWeek(w === week ? null : w)
+      return
+    }
+    setPerson(member)
+    setWeek(w)
+    // 押した行から、ガントの広い場所へ広がる動き（共有要素の拡大）
+    const from = e.currentTarget.getBoundingClientRect()
+    requestAnimationFrame(() => {
+      const to = gridRef.current?.getBoundingClientRect()
+      if (to) zoomFx(from, to)
+    })
+  }
+  const backToAll = () => {
+    setPerson(null)
+    setWeek(null)
   }
 
-  // ガントの行：メンバーごとにまとめ、開始日順。ヒートマップの期間（とその前の週）に掛かる課題だけ。
-  // 絞り込み中はその人のその週の課題だけ
+  // ガントの行：選んだ人の課題をプロジェクトごとにまとめ、開始日順。起点の前の週より前に終わったものは出さない
   const groups = useMemo(() => {
-    const [from, to] = focus ? [focus.week, focus.week + 6] : [origin - 7, origin + WEEKS * 7 - 1]
-    return members
-      .filter(m => !focus || m === focus.member)
-      .map(m => ({ m, list: issues.filter(i => i.assignee === m && overlaps(i, from, to)).sort((a, b) => planSpan(a)!.start - planSpan(b)!.start || a.key.localeCompare(b.key)) }))
+    if (!person) return []
+    const mine = issues.filter(i => i.assignee === person && planSpan(i)!.end >= origin - 7)
+    return pjList
+      .map(p => ({ p, list: mine.filter(i => i.projectKey === p.key).sort((a, b) => planSpan(a)!.start - planSpan(b)!.start || a.key.localeCompare(b.key)) }))
       .filter(g => g.list.length > 0)
-  }, [members, issues, focus, origin])
+  }, [person, issues, origin, pjList])
+  const count = groups.reduce((n, g) => n + g.list.length, 0)
 
-  // 時間軸：起点の前の週から。ヒートマップの期間・課題の終わり・画面幅のいちばん遠いところまで
+  // 時間軸：起点の前の週から、その人の最後の課題の終わり（＋1週）まで。足りなければ画面の右端まで
   // 幅は日数で持つ（1pxごとに時間軸を作り直さない）
   const [viewDays, setViewDays] = useState(0)
   useLayoutEffect(() => {
-    const el = scroller.current!
+    const el = scroller.current
+    if (!el) return
     const ro = new ResizeObserver(() => setViewDays(Math.max(0, Math.floor((el.clientWidth - NAME_COL) / PPD))))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [person])
   const axis: Range = useMemo(() => {
     const start = origin - 7
     // 遠い先の課題が1件あっても時間軸が伸びすぎないよう、起点から1年で止める
-    const lastEnd = Math.min(Math.max(...groups.flatMap(g => g.list.map(i => planSpan(i)!.end + 7)), origin + WEEKS * 7 - 1), origin + 365)
+    const lastEnd = Math.min(Math.max(start, ...groups.flatMap(g => g.list.map(i => planSpan(i)!.end + 7))), origin + 365)
     return { start, end: Math.max(lastEnd, start + viewDays - 1) }
   }, [origin, groups, viewDays])
   const tw = (axis.end - axis.start + 1) * PPD
   const x = (d: Day) => (d - axis.start) * PPD
   const offs = useMemo(() => offCols(axis, 'week', PPD), [axis])
 
-  // 絞り込んだら、ガントを上端に戻し、その週が見える位置へ
+  // 人を選んだら上端に戻す。週を示したらその週が見える位置へ
   useLayoutEffect(() => {
     const el = scroller.current
-    if (!el || !focus) return
+    if (!el) return
     el.scrollTop = 0
-    const wx = x(focus.week)
+    if (week == null) return
+    const wx = x(week)
     if (wx < el.scrollLeft || wx + 7 * PPD > el.scrollLeft + el.clientWidth - NAME_COL) el.scrollLeft = Math.max(0, wx - 7 * PPD)
     // x は axis から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus])
+  }, [person, week])
 
   // ホバーなどで描き直すとき、行は作り直さない
   const { rows, y } = useMemo(() => {
   const rows: ReactNode[] = []
   let y = 0
   for (const g of groups) {
-    const collapsed = prefs.collapsed.includes(g.m) && !focus
+    const id = `pj:${g.p.key}`
+    const collapsed = prefs.collapsed.includes(id)
     rows.push(
-      <div key={`g:${g.m}`} className="rw grp" style={{ top: y, width: NAME_COL + tw }}>
+      <div key={id} className="rw grp" style={{ top: y, width: NAME_COL + tw }}>
         <div className="cols">
           <div className="c" style={{ width: NAME_COL, fontWeight: 600 }}>
-            <i className={`ti ti-chevron-${collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', cursor: focus ? 'default' : undefined }} onClick={() => !focus && setMembers({ collapsed: collapsed ? prefs.collapsed.filter(c => c !== g.m) : [...prefs.collapsed, g.m] })} />
-            &nbsp;<span className="nm">{names.get(g.m)}</span>&nbsp; {g.m} <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp;· {g.list.length}件</span>
+            <i className={`ti ti-chevron-${collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => setMembers({ collapsed: collapsed ? prefs.collapsed.filter(c => c !== id) : [...prefs.collapsed, id] })} />
+            &nbsp;<span className="dot" style={{ background: g.p.color, display: 'inline-block', marginRight: 7 }} />{g.p.name} <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp;· {g.list.length}件</span>
           </div>
         </div>
         <div className="tl" style={{ width: tw }} />
@@ -127,12 +146,11 @@ export function MembersView() {
         <div key={i.key} className="rw" style={{ top: y, width: NAME_COL + tw }} title={`${i.key} ${i.summary}`}>
           <div className="cols">
             <div className="c" style={{ width: NAME_COL, paddingLeft: 40 }}>
-              <span className="pjtag">{pjName.get(i.projectKey) ?? i.projectKey}</span>
               <span className="key">{shortKey(i.key)}</span>&nbsp; {i.summary}
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
-            <div className="b p" style={{ left: x(ps.start), width: (ps.end - ps.start + 1) * PPD }} />
+            <div className={`b p ${planState(i)}`} style={{ left: x(ps.start), width: (ps.end - ps.start + 1) * PPD }} />
             {ac && <div className={`b a ${ac.late ? 'late' : ''} ${ac.running ? 'run' : ''}`} style={{ left: x(ac.start), width: (ac.end - ac.start + 1) * PPD }} />}
           </div>
         </div>
@@ -143,10 +161,26 @@ export function MembersView() {
   return { rows, y }
     // x は axis から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups, prefs.collapsed, focus, names, axis, setMembers, pjName])
+  }, [groups, prefs.collapsed, axis, setMembers])
+
+  // 月の目印（その月の最初の週の上。前の目印と近すぎるときは出さない）と今日の週
+  const monthMarks = useMemo(() => {
+    const out: { left: number; text: string }[] = []
+    let prev = -1, lastX = -99
+    weeks.forEach((w, i) => {
+      const d = new Date(w * 864e5), m = d.getUTCMonth()
+      if (m !== prev && i * SQ - lastX >= 40) {
+        out.push({ left: i * SQ, text: m === 0 ? `${d.getUTCFullYear()}年` : `${m + 1}月` })
+        lastX = i * SQ
+      }
+      prev = m
+    })
+    return out
+  }, [weeks])
+  const todayW = weeks.findIndex(w => today >= w && today <= w + 6)
+  const shownMembers = person ? [person] : members
 
   const tipCell = tip && cells.get(tip.member)?.[tip.wi]
-  const label = (w: Day) => weekLabel(w)
   const projectsText = prefs.projects?.map(k => pjName.get(k) ?? k).join(', ')
   const statusText = prefs.statuses && (prefs.statuses.length === NOT_DONE.length && NOT_DONE.every(s => prefs.statuses!.includes(s)) ? '完了以外' : prefs.statuses.join(', '))
   const setOrigin = (iso: string) => {
@@ -183,7 +217,7 @@ export function MembersView() {
     const cond = [...root.querySelectorAll('.bar2 .chip:not(.add)')].map(c => (c as HTMLElement).innerText.trim().replace(/\s+/, '：'))
     root.querySelectorAll('.top, .bar2, .tip, .toast, .pop, .h2 > .sp ~ span, .h2 .chip .ti-x').forEach(e => e.remove())
     // ヒートマップは全員分を見せる（画面では高さを抑えてスクロール）
-    root.querySelectorAll<HTMLElement>('.heat').forEach(e => { e.style.maxHeight = 'none' })
+    root.querySelectorAll<HTMLElement>('.sq').forEach(e => { e.style.maxHeight = 'none' })
     const at = Math.max(0, ...projects.map(p => load[p.key]?.fetchedAt ?? 0))
     const html = await snapshotHtml({
       title: '全プロジェクト',
@@ -267,89 +301,76 @@ export function MembersView() {
         </div>
       )}
       <div className="h2" title={prefs.metric === 'hours' ? '予定工数を、予定期間の営業日に均等に割り振って週ごとに足したもの' : undefined}>
-        {prefs.metric === 'count' ? '負荷（週ごとに期間が重なる課題の数）' : '負荷（週ごとの予定時間 h）'}
+        {person && (
+          <button type="button" className="back" onClick={backToAll}>
+            <i className="ti ti-arrow-left" />
+            全員
+          </button>
+        )}
+        負荷
+        <span className="sp" />
+        <span style={{ fontWeight: 400, color: 'var(--tx3)' }}>{person ? 'マスを押すとその週を示す' : '人を押すと、その人の課題をガントで表示'}</span>
       </div>
       {/* ツールチップが枠で切れないよう、スクロールする枠の外側に置く */}
       <div ref={heatRef} style={{ position: 'relative', flex: 'none' }}>
-      <div className="heat" style={{ maxHeight: '42vh', overflowY: 'auto' }}>
-        {loading ? (
-          // 読み込み中：セルの形だけ灰色で出す
-          <table aria-label="読み込み中">
-            <tbody>
-              <tr>
-                <th />
-                {weeks.map(w => <th key={w}>{label(w).week}<br />{label(w).date}</th>)}
-              </tr>
-              {Array.from({ length: 6 }, (_, r) => (
-                <tr key={r}>
-                  <td className="n"><i className="sk" style={{ width: 88 }} /></td>
-                  {weeks.map(w => <td key={w}><div className="hc" style={{ background: '#F3F2EF' }} /></td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : members.length === 0 ? (
-          <div className="empty" style={{ padding: '8px 4px' }}>条件に合う課題がありません</div>
-        ) : (
-          <table>
-            <tbody>
-              <tr>
-                <th />
-                {weeks.map(w => (
-                  <th key={w}>
-                    {label(w).week}
-                    <br />
-                    {label(w).date}
-                  </th>
-                ))}
-              </tr>
-              {members.map(m => (
-                <tr key={m}>
-                  <td className="n">
-                    <span className="nm">{names.get(m)}</span>&nbsp; {m}
-                  </td>
+        <div className="sq" style={{ maxHeight: person ? undefined : '60vh', overflowY: 'auto' }}>
+          <div className="mon">
+            {monthMarks.map(m => <span key={m.left} style={{ left: m.left }}>{m.text}</span>)}
+            {todayW >= 0 && <span className="td" style={{ left: todayW * SQ + 5 }} title="今日の週" />}
+          </div>
+          {loading ? (
+            // 読み込み中：マスの形だけ灰色で出す
+            Array.from({ length: 6 }, (_, r) => (
+              <div key={r} className="sqr" aria-label={r === 0 ? '読み込み中' : undefined}>
+                <span className="who"><i className="sk" style={{ width: 88 }} /></span>
+                <div className="cells">{weeks.map(w => <i key={w} style={{ background: '#F3F2EF' }} />)}</div>
+              </div>
+            ))
+          ) : members.length === 0 ? (
+            <div className="empty" style={{ padding: '8px 4px' }}>条件に合う課題がありません</div>
+          ) : (
+            shownMembers.map(m => (
+              <div key={m} className={`sqr ${person ? 'on' : ''}`}>
+                <span className="who" role="button" tabIndex={0} title={person ? m : `${m} の課題をガントで表示`}
+                  onClick={e => (person ? undefined : choose(e, m, null))}
+                  onKeyDown={e => { if (!person && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(e, m, null) } }}>
+                  <span className="nm">{names.get(m)}</span>
+                  <span className="wn">{m}</span>
+                </span>
+                <div className="cells">
                   {cells.get(m)!.map((c, wi) => {
-                    const lv = level(c, prefs.metric)
-                    const on = focus?.member === m && focus.week === weeks[wi]
-                    const value = prefs.metric === 'count' ? c.issues.length : Math.round(c.hours)
+                    const on = person === m && week === weeks[wi]
                     return (
-                      <td key={wi}>
-                        <div
-                          className={`hc ${on ? 'focus' : ''}`}
-                          style={{ ...shade(lv), lineHeight: '28px', cursor: c.issues.length ? 'pointer' : undefined }}
-                          // 押せるセルはキーボードでも選べる（Enter／Space）
-                          role={c.issues.length ? 'button' : undefined}
-                          tabIndex={c.issues.length ? 0 : undefined}
-                          aria-pressed={c.issues.length ? on : undefined}
-                          onClick={c.issues.length ? e => onCell(e, m, weeks[wi]) : undefined}
-                          onKeyDown={c.issues.length ? e => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault()
-                              onCell(e, m, weeks[wi])
-                            }
-                          } : undefined}
-                          onMouseEnter={c.issues.length ? e => {
-                            const r = e.currentTarget.getBoundingClientRect(), h = heatRef.current!.getBoundingClientRect()
-                            setTip({ member: m, wi, cell: { left: r.left - h.left, right: r.right - h.left, top: r.top - h.top } })
-                          } : undefined}
-                          onMouseLeave={() => setTip(null)}
-                        >
-                          {value || ''}
-                        </div>
-                      </td>
+                      <i
+                        key={wi}
+                        className={on ? 'sel' : undefined}
+                        style={{ background: SQ_COLORS[bucket(level(c, prefs.metric))] }}
+                        onClick={e => choose(e, m, c.issues.length ? weeks[wi] : null)}
+                        onMouseEnter={c.issues.length ? e => {
+                          const r = e.currentTarget.getBoundingClientRect(), h = heatRef.current!.getBoundingClientRect()
+                          setTip({ member: m, wi, cell: { left: r.left - h.left, right: r.right - h.left, top: r.top - h.top } })
+                        } : undefined}
+                        onMouseLeave={() => setTip(null)}
+                      />
                     )
                   })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+                </div>
+              </div>
+            ))
+          )}
+          {!person && !loading && members.length > 0 && (
+            <div className="sqlg">
+              少 {SQ_COLORS.map(c => <i key={c} style={{ background: c }} />)} 多
+              <span className="sep" />
+              {prefs.metric === 'count' ? '週ごとに期間が重なる課題の数' : '週ごとの予定時間（8hで1段）'}
+            </div>
+          )}
+        </div>
         {tip && tipCell && (
           <HeatTip cell={tip.cell}>
-            <b>{tip.member} · {label(weeks[tip.wi]).week}（{fmtMD(weeks[tip.wi])}〜）</b>
+            <b>{tip.member} · {fmtMD(weeks[tip.wi])}の週</b>
             <br />
-            <span className="k">{tipCell.issues.length}件</span>&nbsp; {tipCell.byProject.map(([k, n]) => `${k} ${n}`).join(' · ')}
+            <span className="k">{tipCell.issues.length}件</span>&nbsp; {tipCell.byProject.map(([k, n]) => `${pjName.get(k) ?? k} ${n}`).join(' · ')}
             <br />
             <span className="k">予定時間</span>&nbsp; {Math.round(tipCell.hours)}h
             {tipCell.noHours > 0 && <span className="k">（工数未設定 {tipCell.noHours}件）</span>}
@@ -357,36 +378,42 @@ export function MembersView() {
         )}
       </div>
 
-      <div className="h2">
-        メンバー別ガント
-        {focus && (
-          <span className="chip" style={{ fontWeight: 400 }}>
-            担当 <b>{focus.member}</b> · <b>{label(focus.week).week}（{fmtMD(focus.week)}〜{fmtMD(focus.week + 6)}）</b>
-            <i className="ti ti-x" title="全員に戻る" onClick={() => setFocus(null)} />
-          </span>
-        )}
-        <span className="sp" />
-        <span style={{ fontWeight: 400, color: 'var(--tx3)' }}>{focus ? '同じセルをもう一度押すか × で全員に戻る' : 'ヒートマップのセルを押すと、その人・その週に絞って表示'}</span>
-      </div>
-      <div className="gwrap">
-        <div className="grid gscroll" ref={scroller}>
-          <div className="hd" style={{ width: NAME_COL + tw }}>
-            <div className="cols">
-              <div className="c" style={{ width: NAME_COL }}>担当者 / 課題</div>
-            </div>
-            <TimeHeader range={axis} zoom="week" ppd={PPD} today={today} width={tw} />
+      {person && (
+        <>
+          <div className="h2">
+            {person} のガント <span style={{ fontWeight: 400, color: 'var(--tx3)' }}>· {count}件</span>
+            {week != null && (
+              <span className="chip" style={{ fontWeight: 400 }}>
+                <b>{fmtMD(week)}〜{fmtMD(week + 6)}</b> の週
+                <i className="ti ti-x" title="週の表示を消す" onClick={() => setWeek(null)} />
+              </span>
+            )}
           </div>
-          <div className="gbody mg" style={{ width: NAME_COL + tw, height: y }}>
-            <div className="bglayer" style={{ left: NAME_COL, width: tw }}>
-              {offs.map(o => <div key={o.x} className={o.holiday ? 'holcol' : 'wkcol'} style={{ left: o.x, width: o.w }} />)}
-              {/* 絞り込んだ週を薄く示す */}
-              {focus && <div className="weekband" style={{ left: x(focus.week), width: 7 * PPD }} />}
+          <div className="gwrap" ref={gridRef}>
+            <div className="grid gscroll" ref={scroller}>
+              <div className="hd" style={{ width: NAME_COL + tw }}>
+                <div className="cols">
+                  <div className="c" style={{ width: NAME_COL }}>プロジェクト / 課題</div>
+                </div>
+                <TimeHeader range={axis} zoom="week" ppd={PPD} today={today} width={tw} />
+              </div>
+              {count === 0 ? (
+                <div className="empty" style={{ padding: '14px 18px' }}>起点より後に期間がある課題はありません</div>
+              ) : (
+                <div className="gbody mg" style={{ width: NAME_COL + tw, height: y }}>
+                  <div className="bglayer" style={{ left: NAME_COL, width: tw }}>
+                    {offs.map(o => <div key={o.x} className={o.holiday ? 'holcol' : 'wkcol'} style={{ left: o.x, width: o.w }} />)}
+                    {/* 押したマスの週を薄く示す */}
+                    {week != null && <div className="weekband" style={{ left: x(week), width: 7 * PPD }} />}
+                  </div>
+                  {rows}
+                  {today >= axis.start && today <= axis.end && <div className="today" style={{ left: NAME_COL + x(today) + PPD / 2 }} />}
+                </div>
+              )}
             </div>
-            {rows}
-            {today >= axis.start && today <= axis.end && <div className="today" style={{ left: NAME_COL + x(today) + PPD / 2 }} />}
           </div>
-        </div>
-      </div>
+        </>
+      )}
       {outMenu && <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={() => void exportHtml().catch(() => setDone({ id: Date.now(), path: null }))} />}
       {done && (
         <div key={done.id} className="toast" role="status">

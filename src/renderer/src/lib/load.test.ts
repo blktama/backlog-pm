@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { heat, hoursIn, level, loadIssues, memberOrder, overlaps, shade, weekLabel, weekStarts } from './load.ts'
+import { bucket, heat, hoursIn, level, loadIssues, memberOrder, overlaps, shade, weekLabel, weekStarts } from './load.ts'
 import type { Issue } from './types.ts'
 
 const base: Issue = {
@@ -46,4 +46,8 @@ test('人×週の集計と色', () => {
   assert.deepEqual(shade(0), { background: '#FAFAF8', color: 'var(--tx3)' })
   assert.equal(shade(5).color, '#fff')
   assert.equal(memberOrder(['B', 'A'], [mk('1', { assignee: 'Z' }), mk('2'), mk('3', { assignee: 'B' })]).join(), 'B,A,Z')
+})
+
+test('正方形のヒートマップの段階', () => {
+  assert.deepEqual([0, 0.5, 1, 2, 3, 4, 5, 6, 12].map(bucket), [0, 1, 1, 2, 2, 3, 3, 4, 4])
 })

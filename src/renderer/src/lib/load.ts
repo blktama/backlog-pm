@@ -102,6 +102,13 @@ export function shade(lv: number): { background: string; color: string } {
   return { background: `rgba(59,91,140,${Math.min(0.08 + lv * 0.11, 0.96).toFixed(3)})`, color: lv >= 5 ? '#fff' : 'var(--tx)' }
 }
 
+/** 正方形のヒートマップの色（0＝地の色、1〜4＝だんだん濃く。GitHubの草のような5段階） */
+export const SQ_COLORS = ['#EEEDE9', '#C9D3E3', '#97A9C8', '#6681AD', '#3B5B8C']
+/** 値（課題数、または予定時間÷8h）を5段階に：0／1／2〜3／4〜5／6以上 */
+export function bucket(lv: number): number {
+  return lv <= 0 ? 0 : lv <= 1 ? 1 : lv <= 3 ? 2 : lv <= 5 ? 3 : 4
+}
+
 /** 並び順：スペースのメンバー順、そこにいない担当者は後ろに名前順 */
 export function memberOrder(space: string[], issues: Issue[]): string[] {
   const seen = new Set(issues.flatMap(i => (i.assignee ? [i.assignee] : [])))

@@ -330,6 +330,79 @@ function members({ focus } = {}) {
     </div>`
 }
 
+// ───────── メンバー（改）：GitHub風の正方形ヒートマップ。人を押すとその人だけにして、広くガントを出す ─────────
+function membersSq({ person } = {}) {
+  const P = ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣', '伊藤 大輔', '渡辺 彩', '山本 拓', '中村 葵', '小林 陽', '加藤 真']
+  const start = D('2026-11-30'), WEEKS = 52
+  // 週ごとの件数（見本用の決まった値）
+  const val = (i, w) => { const h = Math.sin((i + 1) * 12.9898 + w * 78.233) * 43758.5453; const r = h - Math.floor(h); const base = w < 20 ? 5 - w / 5 : w < 36 ? 2 : 1; return Math.max(0, Math.round(r * base * 1.6 - (i % 3 === 2 ? 1 : 0))) }
+  const lv = v => (v === 0 ? 0 : v <= 1 ? 1 : v <= 3 ? 2 : v <= 5 ? 3 : 4)
+  const C = ['#EEEDE9', '#C9D3E3', '#97A9C8', '#6681AD', '#3B5B8C']
+  const people = person ? [person] : P
+  // 月のラベル（その月の最初の週の上）
+  const S = 19
+  let months = '', prev = -1, lastX = -99
+  for (let w = 0; w < WEEKS; w++) {
+    const d = new Date((start + w * 7) * 864e5), m = d.getUTCMonth()
+    // 月の変わり目の週に出す。前のラベルと近すぎるときは出さない
+    if (m !== prev && w * S - lastX >= 40) { months += `<span style="left:${w * S}px">${m === 0 ? `${d.getUTCFullYear()}年` : `${m + 1}月`}</span>`; lastX = w * S }
+    prev = m
+  }
+  const todayW = Math.floor((D(TODAY) - start) / 7)
+  const selW = 3
+  let rows = ''
+  for (const p of people) {
+    const i = P.indexOf(p)
+    let cells = ''
+    for (let w = 0; w < WEEKS; w++) {
+      const v = val(i, w)
+      cells += `<i style="background:${C[lv(v)]}" class="${person && w === selW ? 'sel' : ''} ${!person && i === 1 && w === 3 ? 'hov' : ''}"></i>`
+    }
+    rows += `<div class="sqr ${person ? 'on' : ''}"><span class="who"><span class="nm">${p.slice(0, 2)}</span>${p}</span><div class="cells">${cells}</div></div>`
+  }
+  const legend = `<div class="sqlg">少 ${C.map(c => `<i style="background:${c}"></i>`).join('')} 多<span class="sep"></span>週ごとに期間が重なる課題の数</div>`
+  const tip = person ? '' : `<div class="tip" style="left:${18 + 150 + 4 * S + 6}px;top:${6 + 18 + 1 * 20 - 26}px"><b>田中 翔 · 12/21の週</b><br><span class="k">7件</span>&nbsp; 基幹刷新 4 · 販売管理 2 · モバイル対応 1<br><span class="k">予定時間</span>&nbsp; 46h</div>`
+  const head = `<div class="h2">${person
+    ? `<span class="back"><i class="ti ti-arrow-left"></i>全員</span><span>負荷</span>`
+    : '負荷'}<span class="sp"></span><span style="font-weight:400;color:var(--tx3)">${person ? 'マスを押すとその週を示す' : '人を押すと、その人の課題をガントで表示'}</span></div>`
+  const extra = `<div class="seg"><b class="on">課題数</b><b>予定時間</b></div>
+    <div class="field"><i class="ti ti-calendar"></i>起点 <b>2026/11/30</b></div>
+    <span class="btn icon"><i class="ti ti-refresh"></i></span><span class="btn"><i class="ti ti-download"></i>出力</span>`
+  let gantt = ''
+  if (person) {
+    const origin = D('2026-11-23'), ppd = 12, days = 105
+    const ax = timeAxis(origin, days, ppd, 'week'), x = q => (D(q) - origin) * ppd, tw = days * ppd
+    const band = `<div style="position:absolute;top:0;bottom:0;left:${x('2026-12-21')}px;width:${7 * ppd}px;background:#2F6FEB14;pointer-events:none;z-index:1"></div>`
+    const G = [['基幹刷新', '#7FB4FF', [['KAN-12', '詳細画面設計', '2026-12-02', '2026-12-08', '2026-12-03'], ['KAN-21', '認証API設計', '2026-12-09', '2026-12-15'], ['KAN-33', '画面実装（一覧）', '2027-01-05', '2027-01-22']]],
+      ['販売管理', '#7DDBB1', [['SAL-41', '請求書出力改修', '2026-12-14', '2026-12-24'], ['SAL-47', '請求データ移行確認', '2026-12-18', '2026-12-28'], ['SAL-44', '帳票レイアウト修正', '2026-12-21', '2026-12-23'], ['SAL-45', '受入テスト準備', '2026-12-22', '2027-01-08']]],
+      ['モバイル対応', '#E9B872', [['MOB-08', 'ログイン画面', '2026-12-16', '2026-12-25'], ['MOB-12', '画面遷移レビュー', '2026-12-21', '2026-12-22'], ['MOB-11', 'プッシュ通知設計', '2026-12-24', '2027-01-06']]]]
+    let rws = ''
+    for (const [pj, col, list] of G) {
+      rws += `<div class="rw grp"><div class="cols"><div class="c" style="width:330px;font-weight:600"><i class="ti ti-chevron-down" style="color:var(--tx3)"></i>&nbsp;<span class="dot" style="background:${col};display:inline-block;margin-right:7px"></span>${pj} <span style="color:var(--tx3);font-weight:400">&nbsp;· ${list.length}件</span></div></div><div class="tl" style="width:${tw}px">${ax.bg}${band}${ax.today}</div></div>`
+      for (const [k, n, ps, pe, as] of list) {
+        let bars = `<div class="b p" style="left:${x(ps)}px;width:${(D(pe) - D(ps) + 1) * ppd}px"></div>`
+        if (as) bars += `<div class="b a run" style="left:${x(as)}px;width:${(D(TODAY) - D(as) + 1) * ppd}px"></div>`
+        rws += `<div class="rw"><div class="cols"><div class="c" style="width:330px;padding-left:40px"><span class="key">${k}</span>&nbsp; ${n}</div></div><div class="tl" style="width:${tw}px">${ax.bg}${band}${bars}${ax.today}</div></div>`
+      }
+    }
+    gantt = `<div class="h2">${person} のガント <span style="font-weight:400;color:var(--tx3)">· 10件</span></div>
+      <div class="grid" style="flex:1">
+        <div class="hd"><div class="cols"><div class="c" style="width:330px">プロジェクト / 課題</div></div><div class="tl" style="width:${tw}px;height:44px">${ax.hd}</div></div>
+        ${rws}
+      </div>`
+  }
+  $main.innerHTML = topbar('全プロジェクト', 'メンバー', extra) + `
+    <div class="bar2"><span class="chip">プロジェクト <b>基幹刷新, 販売管理, モバイル対応</b><i class="ti ti-x"></i></span><span class="chip">状態 <b>完了以外</b><i class="ti ti-x"></i></span><span class="chip add"><i class="ti ti-plus"></i>条件</span></div>
+    ${head}
+    <div class="sq" style="position:relative">
+      <div class="mon" style="margin-left:150px">${months}<span class="td" style="left:${todayW * S + 5}px"></span></div>
+      ${rows}
+      ${person ? '' : legend}
+      ${tip}
+    </div>
+    ${gantt}`
+}
+
 // ───────── マイルストーン ─────────
 function milestones() {
   const origin = D('2026-10-01'), span = 270
@@ -831,5 +904,5 @@ function preds() {
 }
 
 const screen = location.hash.slice(1) || 'gantt'
-document.querySelectorAll('.nav a[data-s]').forEach(a => a.classList.toggle('on', a.dataset.s === screen.replace(/-(drag|cols|wide|full|ms|focus|allcols|nav)$/, '').replace(/^(edit-cell|edit-hours|bulk-pick|row-menu|row-drag|add-issue|cond-add|save-view|preds)$/, 'gantt')))
-;({ gantt: () => gantt(), 'gantt-drag': () => gantt({ dialog: true }), 'gantt-cols': () => gantt({ cols: true }), 'gantt-ms': msGantt, 'gantt-full': () => { document.body.classList.add('rail'); gantt({ wide: true, fold: true }) }, 'gantt-wide': () => { document.body.classList.add('rail'); gantt({ cols: false, wide: true }) }, 'gantt-allcols': () => { document.body.classList.add('rail'); gantt({ wide: true, allcols: true }) }, 'gantt-nav': () => gantt({ nav: true }), roadmap, members, 'members-focus': () => members({ focus: true }), milestones, loading, empty, 'error-net': netError, 'error-auth': authError, saving, 'save-failed': saveFailed, setup, settings, 'export-menu': exportMenu, 'export-excel': exportExcel, 'export-done': exportDone, 'export-html': exportHtml, 'export-sheet': exportSheet, 'edit-cell': editCell, 'edit-hours': editHours, 'bulk-pick': bulkPick, 'row-menu': rowMenu, 'row-drag': rowDrag, 'add-issue': addIssue, 'cond-add': condAdd, 'save-view': saveView, preds })[screen]()
+document.querySelectorAll('.nav a[data-s]').forEach(a => a.classList.toggle('on', a.dataset.s === screen.replace(/-(drag|cols|wide|full|ms|focus|allcols|nav|sq|person)$/, '').replace(/^(edit-cell|edit-hours|bulk-pick|row-menu|row-drag|add-issue|cond-add|save-view|preds)$/, 'gantt')))
+;({ gantt: () => gantt(), 'gantt-drag': () => gantt({ dialog: true }), 'gantt-cols': () => gantt({ cols: true }), 'gantt-ms': msGantt, 'gantt-full': () => { document.body.classList.add('rail'); gantt({ wide: true, fold: true }) }, 'gantt-wide': () => { document.body.classList.add('rail'); gantt({ cols: false, wide: true }) }, 'gantt-allcols': () => { document.body.classList.add('rail'); gantt({ wide: true, allcols: true }) }, 'gantt-nav': () => gantt({ nav: true }), roadmap, members, 'members-focus': () => members({ focus: true }), 'members-sq': () => membersSq(), 'members-person': () => membersSq({ person: '田中 翔' }), milestones, loading, empty, 'error-net': netError, 'error-auth': authError, saving, 'save-failed': saveFailed, setup, settings, 'export-menu': exportMenu, 'export-excel': exportExcel, 'export-done': exportDone, 'export-html': exportHtml, 'export-sheet': exportSheet, 'edit-cell': editCell, 'edit-hours': editHours, 'bulk-pick': bulkPick, 'row-menu': rowMenu, 'row-drag': rowDrag, 'add-issue': addIssue, 'cond-add': condAdd, 'save-view': saveView, preds })[screen]()

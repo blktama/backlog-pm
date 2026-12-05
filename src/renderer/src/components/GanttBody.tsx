@@ -188,7 +188,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const onBar = (e: React.MouseEvent) => setTip({ issue: is, x: e.clientX, y: top })
     const bars: ReactNode[] = []
     if (ps) {
-      const cls = parent ? 'b p par' : p.overlay ? 'b po' : 'b p'
+      // 予定の色は状態で変える
+      const st = planState(is)
+      const cls = `${parent ? 'b p par' : p.overlay ? 'b po' : 'b p'} ${st}`
       bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
     }
     if (ac) {
@@ -413,3 +415,6 @@ function HoursEdit({ issue, part, onCommit, onCancel }: { issue: Issue; part: 'e
     </span>
   )
 }
+
+/** 予定バーの状態のクラス（実績を入れない運用でも進み具合が分かるよう、未対応＝灰青、処理中＝青、処理済み・完了＝薄く） */
+export const planState = (i: Issue): string => (i.status === '処理中' ? 'st-run' : i.status === '処理済み' || i.status === '完了' ? 'st-done' : '')

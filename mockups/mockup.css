@@ -365,3 +365,21 @@ body.snap .app{grid-template-columns:1fr}
 .pop .o em + i{margin-left:6px}
 .prl .add .colmenu .o em{margin-left:auto}
 .prl .add .colmenu .key{margin-right:6px}
+/* メンバー（改）：正方形のヒートマップ */
+.sq{padding:6px 18px 10px}
+.sq .mon{position:relative;height:18px;font-size:11px;color:var(--tx3)}
+.sq .mon span{position:absolute;top:0;white-space:nowrap}
+.sq .mon .td{top:13px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.sqr{display:flex;align-items:center;height:20px;border-radius:5px}
+.sqr .who{width:150px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;cursor:pointer}
+.sqr .who .nm{height:15px;min-width:30px;font-size:10px;padding:0 4px;border-radius:4px}
+.sqr:hover .who{color:var(--accent)}
+.sqr .cells{display:flex;gap:3px}
+.sqr .cells i{width:16px;height:16px;border-radius:3px;display:block}
+.sqr .cells i.hov{box-shadow:0 0 0 1.5px var(--tx)}
+.sqr .cells i.sel{box-shadow:0 0 0 2px var(--accent)}
+.sqr.on .who{font-weight:600}
+.sqlg{display:flex;align-items:center;gap:3px;margin:10px 0 0 150px;font-size:11px;color:var(--tx3)}
+.sqlg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.sqlg .sep{width:14px}
+.h2 .back{display:inline-flex;align-items:center;gap:4px;font-weight:400;color:var(--tx2);border:1px solid var(--line2);border-radius:7px;padding:2px 8px 2px 6px;cursor:pointer}

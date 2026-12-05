@@ -3,7 +3,7 @@
   --bg:#F7F7F5; --panel:#FFFFFF; --line:#E7E6E2; --line2:#D9D8D3;
   --tx:#1F1F1E; --tx2:#6B6A66; --tx3:#9C9B96;
   --hover:#F1F0ED; --sel:#EEF3FF; --accent:#2F6FEB;
-  --plan:#D6DEEA; --planLine:#AFC0D8; --act:#3B5B8C; --late:#D9534F; --ms:#C98A1B;
+  --plan:#AEBDD3; --planLine:#8FA3C2; --planRun:#4F7BC4; --planDone:#D3DAE4; --act:#3B5B8C; --late:#D9534F; --ms:#C98A1B;
   --wk:#F3F2EF; --hol:#F6EDED;
   font-family:"Noto Sans JP Variable","Noto Sans JP",sans-serif;
 }
@@ -532,3 +532,34 @@ html.side-drag .app{transition:none}
 .me b,.me small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .me i, .me .av{flex:none}
 .side .sec{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* メンバー：正方形のヒートマップ（モック members-sq / members-person） */
+.sq{padding:6px 18px 10px}
+.sq .mon{position:relative;height:18px;font-size:11px;color:var(--tx3);margin-left:150px}
+.sq .mon span{position:absolute;top:0;white-space:nowrap}
+.sq .mon .td{top:13px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.sqr{display:flex;align-items:center;height:20px;border-radius:5px}
+.sqr .who{width:150px;flex:none;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;cursor:pointer;border-radius:4px}
+.sqr .who .wn{overflow:hidden;text-overflow:ellipsis}
+.sqr .who .nm{height:15px;min-width:30px;font-size:10px;padding:0 4px;border-radius:4px}
+.sqr:not(.on) .who:hover{color:var(--accent)}
+.sqr .who:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.sqr.on .who{font-weight:600;cursor:default}
+.sqr .cells{display:flex;gap:3px}
+.sqr .cells i{width:16px;height:16px;border-radius:3px;display:block;flex:none;cursor:pointer}
+.sqr .cells i:hover{box-shadow:0 0 0 1.5px var(--tx)}
+.sqr .cells i.sel{box-shadow:0 0 0 2px var(--accent)}
+.sqlg{display:flex;align-items:center;gap:3px;margin:10px 0 0 150px;font-size:11px;color:var(--tx3)}
+.sqlg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.sqlg .sep{width:14px}
+.h2 .back{display:inline-flex;align-items:center;gap:4px;font:inherit;font-weight:400;color:var(--tx2);background:none;border:1px solid var(--line2);border-radius:7px;padding:2px 8px 2px 6px;cursor:pointer}
+.h2 .back:hover{color:var(--tx);background:var(--hover)}
+/* 予定バーの状態別の色（実績を入れない運用でも、処理中が一目で分かるように） */
+.b.p.st-run{background:var(--planRun)}
+.b.p.st-done{background:var(--planDone)}
+.b.po.st-run{border-color:var(--planRun)}
+.b.po.st-done{border-color:var(--planDone)}
+/* 件名の列幅のつまみ（ヘッダの件名の右端） */
+.hd .c:has(>.csz){position:relative}
+.csz{position:absolute;top:0;bottom:0;right:-4px;width:8px;cursor:col-resize;z-index:3}
+.csz:after{content:"";position:absolute;left:3.5px;top:8px;bottom:8px;width:1.5px;border-radius:1px;background:var(--line2)}
+.csz:hover:after,.csz.on:after{background:var(--accent);top:0;bottom:0}
