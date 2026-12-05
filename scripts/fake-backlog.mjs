@@ -19,6 +19,9 @@ const PRIO = { 高: 2, 中: 3, 低: 4 }
 const issues = DEMO_ISSUES.map(i => ({ ...i, updated: Date.parse('2026-12-01T00:00:00Z') }))
 const proj = k => DEMO_ALL_PROJECTS.find(p => p.key === k)
 const fieldsOf = k => DEMO_FIELDS[k] ?? []
+// 担当者のID：プロジェクトのメンバーの並び順＋1
+const userId = (k, name) => (DEMO_USERS[k] ?? []).indexOf(name) + 1
+const TYPES = ['タスク', 'バグ', '要望', 'その他']
 
 function toRaw(i) {
   const f = fieldsOf(i.projectKey)
@@ -31,13 +34,28 @@ function toRaw(i) {
     id: ids.get(i.key), projectId: proj(i.projectKey).id, issueKey: i.key, summary: i.summary,
     issueType: { name: i.issueType ?? 'タスク' }, priority: i.priority ? { id: PRIO[i.priority], name: i.priority } : { id: 3, name: '中' },
     status: { id: STATUS[i.status] ?? 1, name: i.status, color: '#ed8077' },
-    assignee: i.assignee ? { id: 1, name: i.assignee } : null,
+    assignee: i.assignee ? { id: userId(i.projectKey, i.assignee), name: i.assignee } : null,
     category: i.categories.map(name => ({ name })), milestone: i.milestoneId ? [{ id: i.milestoneId }] : [],
     startDate: i.start && `${i.start}T00:00:00Z`, dueDate: i.due && `${i.due}T00:00:00Z`,
     estimatedHours: i.estimatedHours, actualHours: i.actualHours,
     parentIssueId: i.parentKey ? ids.get(i.parentKey) : null, customFields: cf,
     updated: new Date(i.updated).toISOString()
   }
+}
+
+/** 更新・追加の項目を課題に反映する（Backlog API v2 の項目名） */
+function apply(i, f) {
+  const users = DEMO_USERS[i.projectKey] ?? []
+  if (f.has('startDate')) i.start = f.get('startDate') || null
+  if (f.has('dueDate')) i.due = f.get('dueDate') || null
+  if (f.has('assigneeId')) i.assignee = users[Number(f.get('assigneeId')) - 1] ?? null
+  if (f.has('statusId')) i.status = Object.keys(STATUS).find(k => STATUS[k] === Number(f.get('statusId'))) ?? i.status
+  if (f.has('estimatedHours')) i.estimatedHours = f.get('estimatedHours') === '' ? null : Number(f.get('estimatedHours'))
+  if (f.has('actualHours')) i.actualHours = f.get('actualHours') === '' ? null : Number(f.get('actualHours'))
+  if (f.has('milestoneId[]')) i.milestoneId = Number(f.getAll('milestoneId[]').filter(Boolean)[0]) || null
+  if (f.has('parentIssueId')) i.parentKey = [...ids].find(([, id]) => id === Number(f.get('parentIssueId')))?.[0] ?? null
+  const pred = fieldsOf(i.projectKey).find(x => x.name === '先行課題')
+  if (pred && f.has(`customField_${pred.id}`)) i.predecessors = f.get(`customField_${pred.id}`).split(',').filter(Boolean)
 }
 
 const send = (res, code, body) => {
@@ -52,7 +70,7 @@ http.createServer((req, res) => {
     if (u.searchParams.has('down')) ctl.down = u.searchParams.get('down') === '1'
     if (u.searchParams.has('key')) ctl.key = u.searchParams.get('key')
     if (u.searchParams.has('fail')) ctl.fail = new Set(u.searchParams.get('fail').split(',').filter(Boolean))
-    return send(res, 200, u.searchParams.has('state') ? Object.fromEntries(issues.map(i => [i.key, [i.start, i.due]])) : { ok: true, down: ctl.down })
+    return send(res, 200, u.searchParams.has('state') ? Object.fromEntries(issues.map(i => [i.key, [i.start, i.due, i.assignee, i.status, i.estimatedHours, i.actualHours, i.milestoneId, i.parentKey, i.predecessors.join(',')]])) : { ok: true, down: ctl.down })
   }
   if (ctl.down) return req.socket.destroy()
   if (u.searchParams.get('apiKey') !== ctl.key) return err(res, 401, 'Authentication failure.')
@@ -60,11 +78,13 @@ http.createServer((req, res) => {
   let m
   if (p === '/api/v2/users/myself') return send(res, 200, { id: 1, userId: 'aoki', name: '青木' })
   if (p === '/api/v2/projects') return send(res, 200, DEMO_ALL_PROJECTS.map(x => ({ id: x.id, projectKey: x.key, name: x.name, archived: false })))
-  if ((m = p.match(/^\/api\/v2\/projects\/(\d+)\/(versions|customFields|users)$/))) {
+  if ((m = p.match(/^\/api\/v2\/projects\/(\d+)\/(versions|customFields|users|statuses|issueTypes)$/))) {
     const pr = DEMO_ALL_PROJECTS.find(x => x.id === Number(m[1]))
     if (!pr) return err(res, 404, 'No project.')
     if (m[2] === 'versions') return send(res, 200, DEMO_MILESTONES.filter(x => x.projectKey === pr.key).map(x => ({ id: x.id, projectId: pr.id, name: x.name, startDate: null, releaseDueDate: x.due && `${x.due}T00:00:00Z`, archived: false })))
     if (m[2] === 'customFields') return send(res, 200, fieldsOf(pr.key))
+    if (m[2] === 'statuses') return send(res, 200, Object.entries(STATUS).map(([name, id]) => ({ id, projectId: pr.id, name, color: '#ed8077', displayOrder: id })))
+    if (m[2] === 'issueTypes') return send(res, 200, TYPES.map((name, n) => ({ id: n + 1, projectId: pr.id, name })))
     return send(res, 200, (DEMO_USERS[pr.key] ?? []).map((name, n) => ({ id: n + 1, name })))
   }
   if (p === '/api/v2/issues' && req.method === 'GET') {
@@ -86,11 +106,28 @@ http.createServer((req, res) => {
     req.on('data', c => (body += c))
     req.on('end', () => {
       const f = new URLSearchParams(body)
-      if (f.has('startDate')) i.start = f.get('startDate') || null
-      if (f.has('dueDate')) i.due = f.get('dueDate') || null
+      apply(i, f)
       i.updated = Date.now()
       // 実際のBacklogより少し遅くして、保存中の表示が見えるようにする
       setTimeout(() => send(res, 200, toRaw(i)), 150)
+    })
+    return
+  }
+  if (p === '/api/v2/issues' && req.method === 'POST') {
+    let body = ''
+    req.on('data', c => (body += c))
+    req.on('end', () => {
+      const f = new URLSearchParams(body)
+      const pr = DEMO_ALL_PROJECTS.find(x => x.id === Number(f.get('projectId')))
+      if (!pr || !f.get('summary') || !f.get('issueTypeId') || !f.get('priorityId')) return err(res, 400, 'Missing parameter.')
+      const n = Math.max(0, ...issues.filter(x => x.projectKey === pr.key).map(x => Number(x.key.split('-')[1]))) + 1
+      const i = { key: `${pr.key}-${n}`, projectKey: pr.key, summary: f.get('summary'), assignee: null, status: '未対応', milestoneId: null, parentKey: null, start: null, due: null,
+        actualStart: null, actualEnd: null, estimatedHours: null, actualHours: null, predecessors: [], issueType: TYPES[Number(f.get('issueTypeId')) - 1] ?? 'タスク', categories: [],
+        priority: Object.keys(PRIO).find(k => PRIO[k] === Number(f.get('priorityId'))) ?? '中', updated: Date.now() }
+      ids.set(i.key, 1000 + ids.size)
+      apply(i, f)
+      issues.push(i)
+      setTimeout(() => send(res, 201, toRaw(i)), 150)
     })
     return
   }

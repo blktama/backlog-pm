@@ -16,6 +16,8 @@ A desktop Gantt chart app for [Backlog](https://backlog.com/) (by Nulab) that sh
 - **プロジェクトのガント**：マイルストーン → 親課題 → 子課題のツリー表示。予定（開始日〜期限日）と実績（実績開始日〜実績終了日）を上下2段または重ねて表示
 - **見込みバー**：実績の開始の遅れから、終わりそうな日を点線で表示
 - **バーのドラッグで日程変更**：開始日・期限日をその場でBacklogに反映（取り消し可）。営業日単位でスナップ、土日・日本の祝日は網掛け
+- **表の上で編集**：担当者・状態・マイルストーン・工数・親子・先行課題をセルや右クリック、行のドラッグで変更し、すぐBacklogに反映（取り消し可）。課題の追加も
+- **条件の保存**：担当者・状態・マイルストーン・種別・キーワードで絞り込み、名前を付けて保存
 - **メンバー画面**：複数プロジェクトをまたいだ負荷ヒートマップ（人×週）と、メンバー別ガント
 - **出力**：表示中のガントをHTML（1ファイルで共有可）またはExcelで保存
 - **複数スペース・複数プロジェクト**に対応。サーバー不要で、各自のPCで動きます
@@ -58,6 +60,8 @@ npm run dist:mac   # Mac向けzip（arm64／x64）
 - **Project Gantt chart**: tree of milestones → parent issues → child issues. Shows planned dates (start date – due date) and actual dates (actual start – actual end) either in two rows or overlaid.
 - **Forecast bars**: a dotted bar shows the likely finish date, based on how late the actual start was.
 - **Drag bars to reschedule**: start and due dates are written back to Backlog immediately (with undo). Snaps to business days; weekends and Japanese public holidays are shaded.
+- **Edit in place**: change assignee, status, milestone, hours, parent and predecessors from cells, the right-click menu or by dragging rows; changes are written to Backlog immediately (with undo). You can also add issues.
+- **Saved views**: filter by assignee, status, milestone, issue type and keyword, and save the view under a name.
 - **Members view**: cross-project workload heatmap (person × week) and a per-member Gantt chart.
 - **Export**: save the current Gantt view as a self-contained HTML file or as an Excel workbook.
 - Supports **multiple Backlog spaces and projects**. No server needed; each user runs it on their own PC.

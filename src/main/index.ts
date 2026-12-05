@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { addSpace, api, listSpaces, removeSpace } from './backlog'
 import { fontData, openFile, saveFile, showFile } from './files'
+import { patchAllowed, postAllowed } from '../shared/writes'
 
 // --demo で起動すると、Backlogにつながずデモデータで動かす（配布物の見た目の確認用）
 const DEMO = process.argv.includes('--demo') || process.env.BPM_DEMO === '1'
@@ -75,13 +76,15 @@ ipcMain.handle('bpm:showFile', (_e, path: string) => showFile(String(path)))
 ipcMain.handle('bpm:fontData', (_e, urls: unknown) =>
   fontData(Array.isArray(urls) ? urls.map(String) : [], join(__dirname, '../renderer'), DEV_URL))
 ipcMain.handle('bpm:api', (_e, origin: string, method, path: string, query, form) => {
-  // 画面から書き込めるのは課題の日付だけ（画面側に不具合があっても他を書き換えないように）
-  if (method === 'PATCH') {
-    const ok = /^\/api\/v2\/issues\/[A-Z0-9_]+-\d+$/.test(String(path)) && form && typeof form === 'object'
-      && Object.entries(form).every(([k, v]) => (k === 'startDate' || k === 'dueDate') && typeof v === 'string')
+  // 画面から書き込めるのは課題の決まった項目（日付・担当者・状態・工数・マイルストーン・親課題・先行課題）と課題の追加だけ
+  // （画面側に不具合があっても他を書き換えないように）
+  const q = query && typeof query === 'object' ? query : {}
+  if (method === 'PATCH' || method === 'POST') {
+    const ok = method === 'PATCH' ? patchAllowed(String(path), form) : postAllowed(String(path), form)
     if (!ok) return { ok: false, error: { kind: 'input', message: '書き込めない内容です' } }
+    return api(String(origin), method, String(path), {}, form)
   }
-  return api(String(origin), method === 'PATCH' ? 'PATCH' : 'GET', String(path), query && typeof query === 'object' ? query : {}, method === 'PATCH' ? form : undefined)
+  return api(String(origin), 'GET', String(path), q)
 })
 
 // Windowsは標準のタイトルバーのみ使い、ファイル／編集などのメニューバーは出さない。

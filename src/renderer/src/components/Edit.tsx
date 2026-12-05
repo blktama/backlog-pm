@@ -1,0 +1,525 @@
+// 課題の編集に使う部品（モック edit-cell / bulk-pick / row-menu / add-issue / cond-add / save-view / preds）
+// 選択肢・行の右クリックメニュー・選択中の操作バー・課題の追加・先行課題・条件・表示の保存
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Menu, MenuItem } from './Menu.tsx'
+import { statusStyle } from './GanttBody.tsx'
+import { canParent, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
+import { SORT_LABEL, type Filters, type SortKey } from '../lib/tree.ts'
+import { fmtMD, toDay } from '../lib/date.ts'
+import type { Issue, Milestone, Priority } from '../lib/types.ts'
+import type { Meta } from '../store/data.ts'
+
+/** 選んで変える項目 */
+export type PickKind = 'assignee' | 'status' | 'milestone' | 'parent'
+/** 選んだ値：担当者名（null＝未割当）・状態名・マイルストーンID（null＝なし）・親課題キー（null＝親なし） */
+export type PickValue = string | number | null
+
+const md = (iso: string | null) => (iso ? fmtMD(toDay(iso)) : '')
+/** マイルストーンの並び（期日順、期日なしは後ろ） */
+export const sortMs = (ms: Milestone[]) => [...ms].sort((a, b) => ((a.due ?? '￿') < (b.due ?? '￿') ? -1 : (a.due ?? '￿') > (b.due ?? '￿') ? 1 : a.id - b.id))
+
+/** 対象が全部同じ値ならその値（選択肢に印を付ける） */
+function common<T>(xs: T[]): T | undefined {
+  return xs.length && xs.every(x => x === xs[0]) ? xs[0] : undefined
+}
+
+export interface PickData {
+  meta: Meta
+  milestones: Milestone[]
+  /** プロジェクトの全課題（親課題の候補） */
+  issues: Issue[]
+  /** 担当者の短い名前 */
+  names: Map<string, string>
+}
+
+/**
+ * 値を選ぶ小さなメニュー（担当者・状態・マイルストーン・親課題）。見た目はモックの「担当者を検索」（.pop）
+ * targets：変える課題（選択中なら複数）
+ */
+/** 選択肢の幅（右クリックメニューで横に開くとき、右端で左へ回すのに使う） */
+export const pickWidth = (kind: PickKind) => (kind === 'status' ? 150 : kind === 'parent' ? 260 : kind === 'milestone' ? 206 : 190)
+
+export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, data, onPick, onClose }: {
+  kind: PickKind; x: number; y: number; anchor?: HTMLElement; above?: boolean
+  /** 検索欄にすぐ入力できるようにする（マウスを乗せて開いたときは奪わない） */
+  focus?: boolean
+  targets: Issue[]; data: PickData; onPick: (v: PickValue) => void; onClose: () => void
+}) {
+  const [q, setQ] = useState('')
+  // キーボードで選ぶ行（検索語を入れたとき、または↑↓を押したときだけ出す）
+  const [kb, setKb] = useState(-1)
+  const check = <i className="ti ti-check" style={{ marginLeft: 'auto' }} />
+  const n = targets.length > 1 ? `（${targets.length}件）` : ''
+  const hit = (s: string) => !q.trim() || s.toLowerCase().includes(q.trim().toLowerCase())
+  type Item = { id: string; value: PickValue; on: boolean; body: ReactNode; dim?: boolean }
+  let items: Item[] = []
+  let search: string | null = null
+  if (kind === 'assignee') {
+    search = `担当者を検索${n}`
+    const cur = common(targets.map(t => t.assignee))
+    items = data.meta.users.filter(u => hit(u.name)).map(u => ({
+      id: u.name, value: u.name, on: cur === u.name,
+      body: <><span className="nm">{data.names.get(u.name) ?? u.name.slice(0, 2)}</span>{u.name}{cur === u.name && check}</>
+    }))
+    if (hit('未割当')) items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><i className="ti ti-user-off" />未割当{cur === null && check}</> })
+  } else if (kind === 'status') {
+    const cur = common(targets.map(t => t.status))
+    items = data.meta.statuses.map(s => ({ id: s.name, value: s.name, on: cur === s.name, body: <><span className="st" style={statusStyle({ status: s.name, statusColor: s.color })}>{s.name}</span>{cur === s.name && check}</> }))
+  } else if (kind === 'milestone') {
+    const cur = common(targets.map(t => t.milestoneId))
+    items = sortMs(data.milestones).map(m => ({
+      id: String(m.id), value: m.id, on: cur === m.id,
+      body: <><span className="ms">◆</span>{m.name}<em>{m.due ? md(m.due) : '期日なし'}</em>{cur === m.id && <i className="ti ti-check" />}</>
+    }))
+    items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><span style={{ color: 'var(--line2)' }}>◇</span>マイルストーンなし{cur === null && check}</> })
+  } else {
+    search = '親にする課題を検索'
+    const cur = common(targets.map(t => t.parentKey))
+    items = data.issues
+      .filter(p => !p.parentKey && targets.every(t => canParent(t, p, data.issues)) && hit(`${p.key} ${p.summary}`))
+      .slice(0, 60)
+      .map(p => ({ id: p.key, value: p.key, on: cur === p.key, body: <><span className="key">{p.key}</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.summary}</span>{cur === p.key && check}</> }))
+    if (targets.some(t => t.parentKey)) items.push({ id: '-', value: null, on: false, dim: true, body: <><i className="ti ti-arrow-bar-up" />親から外す</> })
+  }
+  const pick = (v: PickValue) => {
+    onClose()
+    onPick(v)
+  }
+  const cur = kb >= 0 ? Math.min(kb, items.length - 1) : q.trim() ? items.findIndex(it => it.value !== null) : -1
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (items.length) setKb(((cur < 0 ? (e.key === 'ArrowDown' ? -1 : 0) : cur) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
+    }
+    // 何も選んでいない Enter では変えない（手が滑って担当者が変わらないように）
+    if (e.key === 'Enter' && cur >= 0 && items[cur]) {
+      e.preventDefault()
+      pick(items[cur].value)
+    }
+  }
+  return (
+    <Menu x={x} y={y} width={pickWidth(kind)} anchor={anchor} above={above} onClose={onClose} className="pop">
+      {search !== null ? (
+        <input autoFocus={focus} value={q} placeholder={search} onChange={e => { setQ(e.target.value); setKb(-1) }} onKeyDown={onKey} />
+      ) : (
+        // 検索欄のない選択肢も↑↓とEnterで選べるように
+        <input className="kbonly" autoFocus={focus} aria-label="↑↓で選んでEnter" readOnly onKeyDown={onKey} />
+      )}
+      <div className="scroll">
+        {items.map((it, i) => (
+          <div key={it.id} className={`o ${it.on ? 'on' : ''} ${i === cur ? 'kb' : ''}`} role="menuitem" style={it.dim ? { color: 'var(--tx3)' } : undefined} onClick={() => pick(it.value)}>
+            {it.body}
+          </div>
+        ))}
+        {!items.length && <div className="empty">{kind === 'parent' ? '親にできる課題がありません' : '見つかりません'}</div>}
+      </div>
+    </Menu>
+  )
+}
+
+/** 行の右クリックメニュー。担当者・状態・マイルストーン・親課題は横に選択肢を開く */
+export function RowMenu({ x, y, targets, data, canOpen, predOk, onOpen, onPick, onPreds, onClose }: {
+  x: number; y: number; targets: Issue[]; data: PickData
+  /** Backlogで開ける（1件で、スペースが分かる） */
+  canOpen: boolean
+  /** 先行課題の属性が対応付けられている */
+  predOk: boolean
+  onOpen: () => void
+  onPick: (kind: PickKind, v: PickValue) => void
+  onPreds: () => void
+  onClose: () => void
+}) {
+  const [sub, setSub] = useState<{ kind: PickKind; x: number; y: number; focus: boolean } | null>(null)
+  const one = targets.length === 1 ? targets[0] : null
+  // マウスを乗せて開くのは少し待つ（通りすぎるだけで開いてちらつかないように）
+  const hover = useRef(0)
+  useEffect(() => () => clearTimeout(hover.current), [])
+  const openSub = (kind: PickKind, el: HTMLElement, focus: boolean) => {
+    const r = el.getBoundingClientRect(), m = el.parentElement!.getBoundingClientRect(), w = pickWidth(kind)
+    // 右に場所がなければ左に開く
+    setSub({ kind, x: m.right - 2 + w + 8 > innerWidth ? m.left - w + 2 : m.right - 2, y: r.top - 6, focus })
+  }
+  const leave = () => {
+    clearTimeout(hover.current)
+    setSub(null)
+  }
+  const subItem = (kind: PickKind, icon: string, label: string) => (
+    <div
+      className={`o ${sub?.kind === kind ? 'on' : ''}`}
+      role="menuitem"
+      tabIndex={-1}
+      aria-haspopup="menu"
+      onMouseEnter={e => {
+        const el = e.currentTarget
+        clearTimeout(hover.current)
+        hover.current = window.setTimeout(() => openSub(kind, el, false), 120)
+      }}
+      onMouseLeave={() => clearTimeout(hover.current)}
+      onClick={e => {
+        clearTimeout(hover.current)
+        openSub(kind, e.currentTarget, true)
+      }}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === 'ArrowRight') openSub(kind, e.currentTarget, true) }}
+    >
+      <i className={`ti ti-${icon}`} />
+      {label}
+      <i className="ti ti-chevron-right sub" />
+    </div>
+  )
+  const plain = (f: () => void) => () => {
+    onClose()
+    f()
+  }
+  return (
+    <Menu x={x} y={y} width={214} onClose={onClose}>
+      <div className="t" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{one ? `${one.key} ${one.summary}` : `${targets.length}件を選択中`}</div>
+      <div onMouseEnter={leave}>
+        <MenuItem icon="external-link" disabled={!canOpen} onClick={plain(onOpen)}>Backlogで開く</MenuItem>
+      </div>
+      <div className="sep" />
+      {subItem('assignee', 'user', '担当者')}
+      {subItem('status', 'circle-dashed', '状態')}
+      {subItem('milestone', 'flag', 'マイルストーン')}
+      {subItem('parent', 'hierarchy-2', '親課題')}
+      <div onMouseEnter={leave}>
+        <MenuItem icon="arrow-ramp-right" disabled={!one || !predOk} note={one && !predOk ? '属性なし' : undefined} onClick={plain(onPreds)}>先行課題を編集…</MenuItem>
+        <div className="sep" />
+        <MenuItem icon="arrow-bar-up" disabled={!targets.some(t => t.parentKey)} onClick={plain(() => onPick('parent', null))}>親から外す</MenuItem>
+      </div>
+      {sub && (
+        <ValuePicker key={sub.kind} kind={sub.kind} x={sub.x} y={sub.y} focus={sub.focus} targets={targets} data={data}
+          onPick={v => { onClose(); onPick(sub.kind, v) }} onClose={() => setSub(null)} />
+      )}
+    </Menu>
+  )
+}
+
+/** 選択中の操作バー（モック gantt の .actionbar） */
+export function ActionBar({ count, open, onOpen, onClear }: { count: number; open: PickKind | null; onOpen: (k: PickKind, el: HTMLElement) => void; onClear: () => void }) {
+  const a = (k: PickKind, icon: string, label: string) => (
+    <a className={open === k ? 'hi' : ''} role="button" tabIndex={0} onClick={e => onOpen(k, e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
+      <i className={`ti ti-${icon}`} />
+      {label}
+    </a>
+  )
+  return (
+    <div className="actionbar" role="toolbar" aria-label="選択中の課題">
+      <span>{count}件を選択中</span>
+      {a('assignee', 'user', '担当者')}
+      {a('status', 'circle-dashed', '状態')}
+      {a('milestone', 'flag', 'マイルストーン')}
+      {a('parent', 'hierarchy-2', '親を設定')}
+      <a role="button" tabIndex={0} aria-label="選択を解除" title="選択を解除" onClick={onClear} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}><i className="ti ti-x" /></a>
+    </div>
+  )
+}
+
+/** ダイアログの共通：Escで閉じる、外側を押したら閉じる */
+function Dialog({ className, label, onCancel, children }: { className: string; label: string; onCancel: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [onCancel])
+  return (
+    <div className="scrim" onPointerDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+      <div className={`dlg ${className}`} role="dialog" aria-modal="true" aria-label={label}>{children}</div>
+    </div>
+  )
+}
+
+/** 課題を追加（モック add-issue）。作るのは onSubmit（Backlogにすぐ反映）。失敗はダイアログ内に出す */
+export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCancel }: {
+  projectName: string; projectKey: string; data: PickData
+  onSubmit: (d: Draft) => Promise<string | null>
+  onCancel: () => void
+}) {
+  const [d, setD] = useState<Draft>({ summary: '', typeId: data.meta.types[0]?.id ?? 0, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null })
+  const [hours, setHours] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const parents = useMemo(() => data.issues.filter(i => !i.parentKey), [data.issues])
+  const h = parseHours(hours)
+  const bad = !d.summary.trim() ? '件名を入れてください'
+    : !d.typeId ? '種別を選んでください'
+    : h === undefined ? '予定時間は数で入れてください（例：8、2.5）'
+    : d.start && d.due && d.due < d.start ? '予定の終わりが始まりより前です'
+    : null
+  const submit = async () => {
+    if (bad || busy) return
+    setBusy(true)
+    setErr(null)
+    const e = await onSubmit({ ...d, estimatedHours: h ?? null })
+    setBusy(false)
+    if (e) setErr(e)
+  }
+  const set = (p: Partial<Draft>) => setD(x => ({ ...x, ...p }))
+  return (
+    <Dialog className="add" label="課題を追加" onCancel={onCancel}>
+      <form onSubmit={e => { e.preventDefault(); void submit() }}>
+        <h3>課題を追加</h3>
+        <p className="s">{projectName}（{projectKey}）に追加します。Backlogにすぐ反映されます。</p>
+        <fieldset className="plain" disabled={busy}>
+          <div className="row">
+            <label htmlFor="ai-sum">件名<span className="req">*</span></label>
+            <div className="inp"><input id="ai-sum" autoFocus value={d.summary} maxLength={255} onChange={e => set({ summary: e.target.value })} /></div>
+          </div>
+          <div className="row">
+            <label htmlFor="ai-type">種別<span className="req">*</span></label>
+            <div className="pair">
+              <select id="ai-type" className="dd" value={d.typeId} onChange={e => set({ typeId: Number(e.target.value) })}>
+                {data.meta.types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <label htmlFor="ai-prio" style={{ color: 'var(--tx2)' }}>優先度</label>
+              <select id="ai-prio" className="dd" value={d.priority} onChange={e => set({ priority: e.target.value as Priority })}>
+                {(Object.keys(PRIORITY_ID) as Priority[]).map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="row">
+            <label htmlFor="ai-who">担当者</label>
+            <select id="ai-who" className="dd" value={d.assignee ?? ''} onChange={e => set({ assignee: e.target.value || null })}>
+              <option value="">未割当</option>
+              {data.meta.users.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+            </select>
+          </div>
+          <div className="row">
+            <label htmlFor="ai-ms">マイルストーン</label>
+            <select id="ai-ms" className="dd" value={d.milestoneId ?? ''} onChange={e => set({ milestoneId: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">なし</option>
+              {sortMs(data.milestones).map(m => <option key={m.id} value={m.id}>◆ {m.name}{m.due ? `（${md(m.due)}）` : ''}</option>)}
+            </select>
+          </div>
+          <div className="row">
+            <label htmlFor="ai-par">親課題</label>
+            <select id="ai-par" className="dd" value={d.parentKey ?? ''} onChange={e => set({ parentKey: e.target.value || null })}>
+              <option value="">なし</option>
+              {parents.map(p => <option key={p.key} value={p.key}>{p.key} {p.summary}</option>)}
+            </select>
+          </div>
+          <div className="row">
+            <label htmlFor="ai-start">予定</label>
+            <div className="pair">
+              <input id="ai-start" type="date" className="dd" min="2000-01-01" max="2100-12-31" value={d.start ?? ''} onChange={e => set({ start: e.target.value || null })} />
+              <span style={{ color: 'var(--tx3)' }}>〜</span>
+              <input type="date" className="dd" aria-label="予定の終わり" min="2000-01-01" max="2100-12-31" value={d.due ?? ''} onChange={e => set({ due: e.target.value || null })} />
+            </div>
+          </div>
+          <div className="row" style={{ paddingBottom: 16 }}>
+            <label htmlFor="ai-h">予定時間</label>
+            <div className="pair">
+              <div className="inp" style={{ flex: 'none', width: 90 }}>
+                <input id="ai-h" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value)} />
+                <span style={{ marginLeft: 'auto', color: 'var(--tx3)' }}>h</span>
+              </div>
+            </div>
+          </div>
+          {(err || (bad && d.summary)) && <div className="formerr" role="alert">{err ?? bad}</div>}
+        </fieldset>
+        <div className="ft">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="submit" className="btn pri" disabled={!!bad || busy}>
+            {busy && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+            {busy ? '追加しています…' : '追加する'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+/** 先行課題の編集（モック preds）。課題キーか件名で探して足す */
+export function PredsDialog({ issue, issues, onSave, onCancel }: { issue: Issue; issues: Issue[]; onSave: (keys: string[]) => void; onCancel: () => void }) {
+  const [keys, setKeys] = useState(issue.predecessors)
+  const [q, setQ] = useState('')
+  const byKey = useMemo(() => new Map(issues.map(i => [i.key, i])), [issues])
+  const t = q.trim().toLowerCase()
+  // 自分と、自分を先行にしている課題（つなぐと輪になる）は出さない
+  const sugg = t ? issues.filter(i => i.key !== issue.key && !keys.includes(i.key) && !i.predecessors.includes(issue.key) && `${i.key} ${i.summary}`.toLowerCase().includes(t)).slice(0, 4) : []
+  const add = (k: string) => {
+    setKeys(ks => [...ks, k])
+    setQ('')
+  }
+  return (
+    <Dialog className="preds" label="先行課題" onCancel={onCancel}>
+      <h3>{issue.key} {issue.summary} の先行課題</h3>
+      <p className="s">この課題より先に終わっている必要がある課題です。ガントに矢印で出ます。</p>
+      <div className="prl">
+        {keys.map(k => {
+          const p = byKey.get(k)
+          return (
+            <div key={k} className="o">
+              <span className="key">{k}</span>
+              <span>{p?.summary ?? <span style={{ color: 'var(--tx3)' }}>（このプロジェクトに見つかりません）</span>}</span>
+              {p?.due && <em>期限 {md(p.due)}</em>}
+              <i className="ti ti-x" role="button" tabIndex={0} aria-label={`${k}を外す`} title="外す" onClick={() => setKeys(ks => ks.filter(x => x !== k))}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setKeys(ks => ks.filter(x => x !== k)) } }} />
+            </div>
+          )
+        })}
+        <div className="add">
+          <div className="inp">
+            <input autoFocus value={q} placeholder="課題キーか件名で追加" onChange={e => setQ(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && sugg[0]) { e.preventDefault(); add(sugg[0].key) } }} />
+            <i className="ti ti-search" style={{ fontSize: 14 }} />
+          </div>
+          {sugg.length > 0 && (
+            <div className="colmenu">
+              {sugg.map((s, i) => (
+                <div key={s.key} className={`o ${i === 0 ? 'on' : ''}`} onClick={() => add(s.key)}>
+                  <span className="key">{s.key}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.summary}</span>
+                  {s.due && <em>期限 {md(s.due)}</em>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div style={{ height: 84 }} />
+      </div>
+      <div className="ft">
+        <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+        <button type="button" className="btn pri" onClick={() => onSave(keys)}>保存</button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** 条件の項目 */
+export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'sort'
+
+/** 「＋条件」のメニュー（モック cond-add）。項目にマウスを乗せると横に選択肢（チェックで複数） */
+export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onChange, onClose }: {
+  x: number; y: number; anchor?: HTMLElement; initial?: CondKind; filters: Filters; me: string; data: PickData; types: string[]
+  onChange: (p: Partial<Filters>) => void; onClose: () => void
+}) {
+  const [sub, setSub] = useState<{ kind: CondKind; y: number } | null>(initial ? { kind: initial, y: 0 } : null)
+  const listRef = useRef<HTMLDivElement>(null)
+  // 最初から開く項目（チップを押したとき）は、その項目の高さに合わせる
+  useEffect(() => {
+    if (!initial || !listRef.current) return
+    const el = listRef.current.querySelector<HTMLElement>(`[data-k="${initial}"]`)
+    if (el) setSub({ kind: initial, y: el.offsetTop - 6 })
+  }, [initial])
+  const set = (kind: CondKind) => {
+    switch (kind) {
+      case 'assignee': return !!filters.assignees
+      case 'status': return !!filters.statuses
+      case 'milestone': return !!filters.milestones
+      case 'type': return !!filters.types
+      case 'keyword': return !!filters.keyword?.trim()
+      default: return false
+    }
+  }
+  const item = (kind: CondKind, icon: string, label: string, note?: string) => (
+    <div key={kind} data-k={kind} className={`o ${sub?.kind === kind ? 'on' : ''}`} role="menuitem" aria-haspopup="menu"
+      onMouseEnter={e => setSub({ kind, y: e.currentTarget.offsetTop - 6 })} onClick={e => setSub({ kind, y: e.currentTarget.offsetTop - 6 })}>
+      <i className={`ti ti-${icon}`} />
+      {label}
+      {note ? <em>{note}</em> : set(kind) ? <em>設定中</em> : <i className="ti ti-chevron-right sub" />}
+    </div>
+  )
+  /** チェックの付け外し（全部外したら条件なし） */
+  const toggle = <T,>(cur: T[] | null | undefined, v: T): T[] | null => {
+    const base = cur ?? []
+    const next = base.includes(v) ? base.filter(x => x !== v) : [...base, v]
+    return next.length ? next : null
+  }
+  const ck = (on: boolean, body: ReactNode, onClick: () => void, key: string) => (
+    <div key={key} className="o" role="menuitemcheckbox" aria-checked={on} onClick={onClick}>
+      <span className={`ck ${on ? 'on' : ''}`} />
+      {body}
+    </div>
+  )
+  let panel: ReactNode = null
+  if (sub) {
+    const k = sub.kind
+    if (k === 'assignee') {
+      const people = ['自分', '未割当', ...data.meta.users.map(u => u.name).filter(n => n !== me)]
+      panel = (<><div className="t">担当者（どれかに当たる）</div>{people.map(p => ck(!!filters.assignees?.includes(p), p === '未割当' ? <span className="dim">未割当</span> : p, () => onChange({ assignees: toggle(filters.assignees, p) }), p))}</>)
+    } else if (k === 'status') {
+      panel = (
+        <>
+          <div className="t">状態（どれかに当たる）</div>
+          {data.meta.statuses.map(s => ck(!!filters.statuses?.includes(s.name), <span className="st" style={statusStyle({ status: s.name, statusColor: s.color })}>{s.name}</span>, () => onChange({ statuses: toggle(filters.statuses, s.name) }), s.name))}
+          <div className="sep" />
+          {ck(filters.doneThisWeek, '今週完了した課題も出す', () => onChange({ doneThisWeek: !filters.doneThisWeek }), 'dtw')}
+        </>
+      )
+    } else if (k === 'milestone') {
+      panel = (
+        <>
+          <div className="t">マイルストーン（どれかに当たる）</div>
+          {sortMs(data.milestones).map(m => ck(!!filters.milestones?.includes(m.id), <><span className="ms">◆</span>{m.name}</>, () => onChange({ milestones: toggle(filters.milestones, m.id) }), String(m.id)))}
+          {ck(!!filters.milestones?.includes(0), <span className="dim">マイルストーンなし</span>, () => onChange({ milestones: toggle(filters.milestones, 0) }), '0')}
+        </>
+      )
+    } else if (k === 'type') {
+      panel = (<><div className="t">種別（どれかに当たる）</div>{types.map(t => ck(!!filters.types?.includes(t), t, () => onChange({ types: toggle(filters.types, t) }), t))}{!types.length && <div className="t">種別のある課題がありません</div>}</>)
+    } else if (k === 'keyword') {
+      panel = (
+        <>
+          <div className="t">件名・課題キーに含む</div>
+          <input className="kw" autoFocus value={filters.keyword ?? ''} placeholder="例：API" onChange={e => onChange({ keyword: e.target.value || null })} />
+        </>
+      )
+    } else {
+      const cur = filters.sort
+      panel = (
+        <>
+          <div className="t">並べ替え</div>
+          {(Object.keys(SORT_LABEL) as SortKey[]).map(s => (
+            <div key={s} className="o" role="menuitemradio" aria-checked={cur?.key === s} onClick={() => onChange({ sort: { key: s, asc: cur?.key === s ? cur.asc : true } })}>
+              {SORT_LABEL[s]}
+              {cur?.key === s && <i className="ti ti-check cur" />}
+            </div>
+          ))}
+          <div className="sep" />
+          <div className={`o ${cur ? '' : 'off'}`} onClick={() => cur && onChange({ sort: { ...cur, asc: !cur.asc } })}>
+            <i className={`ti ti-sort-${cur?.asc === false ? 'descending' : 'ascending'}`} />
+            {cur?.asc === false ? '降順（新しい順）' : '昇順（古い順）'}
+            <em>切り替え</em>
+          </div>
+        </>
+      )
+    }
+  }
+  return (
+    <Menu x={x} y={y} width={188} anchor={anchor} onClose={onClose}>
+      <div ref={listRef} style={{ position: 'relative' }}>
+        <div className="t">条件を足す</div>
+        {item('assignee', 'user', '担当者')}
+        {item('status', 'circle-dashed', '状態')}
+        {item('milestone', 'flag', 'マイルストーン')}
+        {item('type', 'tag', '種別')}
+        {item('keyword', 'search', 'キーワード')}
+        <div className="sep" />
+        {item('sort', 'arrows-sort', '並べ替え', filters.sort ? `${SORT_LABEL[filters.sort.key]} ${filters.sort.asc ? '↑' : '↓'}` : undefined)}
+        {sub && (
+          <div className="colmenu subp" style={{ top: sub.y, width: sub.kind === 'keyword' ? 220 : 212 }} onPointerDown={e => e.stopPropagation()}>
+            {panel}
+          </div>
+        )}
+      </div>
+    </Menu>
+  )
+}
+
+/** 表示を保存（モック save-view） */
+export function SaveViewPop({ x, y, anchor, current, onSave, onClose }: { x: number; y: number; anchor?: HTMLElement; current: string | null; onSave: (name: string) => void; onClose: () => void }) {
+  const [name, setName] = useState(current ?? '')
+  const ok = name.trim().length > 0
+  return (
+    <Menu x={x} y={y} width={280} anchor={anchor} onClose={onClose} className="pop savev">
+      <form onSubmit={e => { e.preventDefault(); if (ok) { onSave(name.trim()); onClose() } }}>
+        <h5>表示を保存</h5>
+        <div className="inp"><input autoFocus value={name} maxLength={40} placeholder="表示の名前" onChange={e => setName(e.target.value)} /></div>
+        <p>今の条件・並べ替え・列・表示単位を、左メニューの「保存した表示」に足します。同じ名前なら上書きします。</p>
+        <div className="ft">
+          <button type="button" className="btn" onClick={onClose}>やめる</button>
+          <button type="submit" className="btn pri" disabled={!ok}>保存</button>
+        </div>
+      </form>
+    </Menu>
+  )
+}

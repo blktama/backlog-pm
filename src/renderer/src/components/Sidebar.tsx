@@ -6,8 +6,14 @@ import type { Project } from '../lib/types.ts'
 
 /** setup：まだBacklogにつないでいない（プロジェクトの場所に案内だけ出す） */
 export function Sidebar({ setup }: { setup?: boolean }) {
-  const { screen, setScreen, toggleRail, rail, view } = useUi()
-  const { projects, spaces, views } = useData()
+  const { screen, setScreen, toggleRail, rail, view, views, applyView, removeView } = useUi()
+  const { projects, spaces } = useData()
+  // 保存した表示は、今のプロジェクト（ガント以外の画面なら先頭のプロジェクト）のガントで開く
+  const openView = (name: string) => {
+    const key = screen.kind === 'gantt' && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
+    applyView(name, key ?? null)
+    if (key) setScreen({ kind: 'gantt', projectKey: key })
+  }
   const cur = (key: string) => screen.kind === 'gantt' && screen.projectKey === key
   const me = spaces[0]
   const item = (p: Project) => (
@@ -63,9 +69,13 @@ export function Sidebar({ setup }: { setup?: boolean }) {
           <div className="sec">保存した表示</div>
           <nav className="nav sub">
             {views.map(v => (
-              <a key={v} className={v === view ? 'cur' : ''} title={rail ? v : undefined}>
+              <a key={v.name} className={v.name === view ? 'cur' : ''} title={rail ? v.name : undefined} onClick={() => openView(v.name)}>
                 <i className="ti ti-pin" />
-                {v}
+                {v.name}
+                {!rail && (
+                  <i className="ti ti-x x" role="button" aria-label={`${v.name}を削除`} title="この表示を削除"
+                    onClick={e => { e.stopPropagation(); if (confirm(`保存した表示「${v.name}」を削除しますか？`)) removeView(v.name) }} />
+                )}
               </a>
             ))}
           </nav>

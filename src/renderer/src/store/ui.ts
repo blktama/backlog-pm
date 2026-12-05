@@ -19,7 +19,20 @@ export interface GanttPrefs {
   collapsed: string[]
 }
 
-export type FilterId = 'assignee' | 'status' | 'sort'
+export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword'
+
+/** 保存した表示：条件・並べ替え・列・表示の切替・表示単位 */
+export interface SavedView {
+  name: string
+  /** 保存したプロジェクト（マイルストーンの条件はそこでだけ効く） */
+  projectKey?: string
+  filters: Filters
+  flat: boolean
+  forecast: boolean
+  overlay: boolean
+  columns: ColId[]
+  zoom: Zoom
+}
 
 /** メンバー画面の表示（起点は画面ごとに記憶） */
 export interface MembersPrefs extends LoadFilters {
@@ -43,6 +56,8 @@ interface UiState {
   flat: boolean
   /** 選択中の保存した表示 */
   view: string | null
+  /** 保存した表示（左メニュー） */
+  views: SavedView[]
   filters: Filters
   /** 表に出す列（「保存した表示」に含める予定） */
   columns: ColId[]
@@ -62,6 +77,13 @@ interface UiState {
   setForecast: (v: boolean) => void
   setFlat: (v: boolean) => void
   removeFilter: (id: FilterId) => void
+  /** 条件を変える（保存した表示からは外れる） */
+  setFilters: (p: Partial<Filters>) => void
+  /** 今の表示を名前を付けて保存（同じ名前は上書き）。zoom は今のプロジェクトの表示単位 */
+  saveView: (name: string, zoom: Zoom, projectKey: string) => void
+  /** 保存した表示に切り替える。表示単位は渡したプロジェクトに当てる */
+  applyView: (name: string, projectKey: string | null) => void
+  removeView: (name: string) => void
   toggleColumn: (id: ColId) => void
   setNameWidth: (w: number) => void
   setFolded: (v: boolean) => void
@@ -72,13 +94,21 @@ interface UiState {
 export const DEFAULT_GANTT: GanttPrefs = { origin: null, zoom: 'week', collapsed: [] }
 
 /** 初期条件：デモではモックと同じ条件、Backlogにつないだときは条件なし */
-const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null }
+const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null }
 const DEMO_FILTERS: Filters = {
+  ...NO_FILTERS,
   assignees: ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣'],
   statuses: ['未対応', '処理中', '処理済み'],
   doneThisWeek: true,
   sort: { key: 'due', asc: true }
 }
+/** デモの保存した表示（モックの左メニューと同じ3つ） */
+const demoView = (name: string, filters: Partial<Filters>): SavedView => ({ name, filters: { ...NO_FILTERS, ...filters }, flat: false, forecast: true, overlay: false, columns: DEFAULT_COLUMNS, zoom: 'week' })
+const DEMO_VIEWS: SavedView[] = [
+  demoView('自分の担当', { assignees: ['自分'], statuses: ['未対応', '処理中', '処理済み'] }),
+  { ...demoView('設計フェーズ', {}), filters: DEMO_FILTERS },
+  demoView('未着手のみ', { statuses: ['未対応'], sort: { key: 'start', asc: true } })
+]
 
 /** メンバー画面の初期条件（デモではモック members と同じ、Backlogにつないだときは条件なし） */
 const MEMBERS_PREFS: MembersPrefs = DEMO
@@ -95,6 +125,7 @@ export const useUi = create<UiState>()(
       forecast: true,
       flat: false,
       view: DEMO ? '設計フェーズ' : null,
+      views: DEMO ? DEMO_VIEWS : [],
       filters: DEMO ? DEMO_FILTERS : NO_FILTERS,
       columns: DEFAULT_COLUMNS,
       nameWidth: NAME_W,
@@ -111,11 +142,32 @@ export const useUi = create<UiState>()(
       setFlat: flat => set({ flat }),
       removeFilter: id =>
         set(s => ({
+          view: null,
           filters:
             id === 'assignee' ? { ...s.filters, assignees: null }
             : id === 'status' ? { ...s.filters, statuses: null, doneThisWeek: false }
+            : id === 'milestone' ? { ...s.filters, milestones: null }
+            : id === 'type' ? { ...s.filters, types: null }
+            : id === 'keyword' ? { ...s.filters, keyword: null }
             : { ...s.filters, sort: null }
         })),
+      setFilters: p => set(s => ({ view: null, filters: { ...s.filters, ...p } })),
+      saveView: (name, zoom, projectKey) =>
+        set(s => {
+          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom, projectKey }
+          const i = s.views.findIndex(x => x.name === name)
+          return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
+        }),
+      applyView: (name, projectKey) =>
+        set(s => {
+          const v = s.views.find(x => x.name === name)
+          if (!v) return {}
+          const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom } } : s.gantt
+          // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す
+          const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null } : {}) }
+          return { view: name, filters, flat: v.flat, forecast: v.forecast, overlay: v.overlay, columns: v.columns, gantt }
+        }),
+      removeView: name => set(s => ({ views: s.views.filter(x => x.name !== name), view: s.view === name ? null : s.view })),
       // 列を出し入れしたら表は開く（たたんだままだと変化が見えないため）
       toggleColumn: id => set(s => ({ folded: false, columns: s.columns.includes(id) ? s.columns.filter(c => c !== id) : [...s.columns, id] })),
       setNameWidth: w => set({ nameWidth: Math.round(Math.min(NAME_MAX, Math.max(NAME_MIN, w))) }),

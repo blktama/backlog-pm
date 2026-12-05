@@ -662,6 +662,174 @@ function exportSheet() {
   $main.innerHTML = html
 }
 
+// ───────── 区切り8：編集（モックで合意してから実装する） ─────────
+const at = el => { const r = el.getBoundingClientRect(), m = $main.getBoundingClientRect(); return { l: r.left - m.left, t: r.top - m.top, r: r.right - m.left, b: r.bottom - m.top, w: r.width, h: r.height } }
+const rowOf = key => [...$main.querySelectorAll('.gbody .rw, .grid .rw')].find(r => r.querySelector('.key')?.textContent === key)
+const cellOf = (key, i) => rowOf(key).querySelectorAll('.cols .c')[i]
+const stl = s => `<span class="st" style="background:${STATUS[s][0]};color:${STATUS[s][1]}">${s}</span>`
+const cur = '<i class="ti ti-check cur"></i>'
+const PEOPLE = [['佐藤', '佐藤 健'], ['田中', '田中 翔'], ['鈴木', '鈴木 美咲'], ['高橋', '高橋 由衣']]
+
+// セルの直接編集：状態のセルを押すと、その下に選択肢
+function editCell() {
+  gantt({ state: true })
+  const c = cellOf('KAN-12', 4)
+  c.classList.add('edit')
+  const p = at(c)
+  $main.insertAdjacentHTML('beforeend', `<div class="pop" style="left:${p.l - 6}px;top:${p.b + 4}px;width:150px">
+    ${['未対応', '処理中', '処理済み', '完了'].map(s => `<div class="o ${s === '処理中' ? 'on' : ''}">${stl(s)}${s === '処理中' ? '<i class="ti ti-check" style="margin-left:auto"></i>' : ''}</div>`).join('')}
+  </div>`)
+}
+
+// 工数のセル：押すとその場で入力（上段＝予定、下段＝実績）。Enterで保存、Escでやめる
+function editHours() {
+  gantt({ state: true })
+  const c = cellOf('KAN-13', 5)
+  c.classList.add('edit')
+  c.innerHTML = '<span class="two"><input value="16"><input value="4" style="border-bottom:1px solid var(--accent)"></span>'
+  const p = at(c)
+  $main.insertAdjacentHTML('beforeend', `<div class="dragpill" style="left:${p.r + 8}px;top:${p.t + 2}px;padding:5px 9px;font-size:11.5px"><span>上段 予定 ／ 下段 実績（h）</span><span class="dim">Enter 保存　Esc やめる</span></div>`)
+}
+
+// 選択中の操作バーから担当者を選ぶ（3件まとめて変える）
+function bulkPick() {
+  gantt()
+  $main.querySelector('.toast')?.remove()
+  const a = [...$main.querySelectorAll('.actionbar a')][0]
+  a.classList.add('hi')
+  const p = at(a)
+  $main.insertAdjacentHTML('beforeend', `<div class="pop" style="left:${p.l - 6}px;top:${p.t - 214}px;width:190px">
+    <input value="" placeholder="担当者を検索（3件）">
+    ${PEOPLE.map(([s, n], i) => `<div class="o ${i === 1 ? 'on' : ''}"><span class="nm">${s}</span>${n}</div>`).join('')}
+    <div class="o" style="color:var(--tx3)"><i class="ti ti-user-off"></i>未割当</div>
+  </div>`)
+}
+
+// 行の右クリック：Backlogで開く・担当者・状態・マイルストーン・親課題・先行課題（選択中なら全件が対象）
+function rowMenu() {
+  gantt({ state: true })
+  const r = rowOf('KAN-21')
+  r.classList.add('hov')
+  const nc = r.querySelectorAll('.cols .c')[2]
+  nc.style.position = 'relative'
+  nc.insertAdjacentHTML('beforeend', '<i class="ti ti-external-link opn" title="Backlogで開く"></i>')
+  const p = at(nc)
+  const L = p.l + 120, T = p.t + 20
+  $main.insertAdjacentHTML('beforeend', `<div class="colmenu" style="left:${L}px;top:${T}px;width:214px">
+    <div class="t">KAN-21 認証API設計</div>
+    <div class="o"><i class="ti ti-external-link"></i>Backlogで開く</div>
+    <div class="sep"></div>
+    <div class="o"><i class="ti ti-user"></i>担当者<i class="ti ti-chevron-right sub"></i></div>
+    <div class="o"><i class="ti ti-circle-dashed"></i>状態<i class="ti ti-chevron-right sub"></i></div>
+    <div class="o on"><i class="ti ti-flag"></i>マイルストーン<i class="ti ti-chevron-right sub"></i></div>
+    <div class="o"><i class="ti ti-hierarchy-2"></i>親課題<i class="ti ti-chevron-right sub"></i></div>
+    <div class="o"><i class="ti ti-arrow-ramp-right"></i>先行課題を編集…</div>
+    <div class="sep"></div>
+    <div class="o"><i class="ti ti-arrow-bar-up"></i>親から外す</div>
+  </div>
+  <div class="pop" style="left:${L + 214 - 2}px;top:${T + 106}px;width:206px">
+    <div class="o"><span class="ms">◆</span>基本設計完了<em>12/11</em></div>
+    <div class="o on"><span class="ms">◆</span>詳細設計完了<em>12/25</em><i class="ti ti-check"></i></div>
+    <div class="o"><span class="ms">◆</span>実装完了<em>1/22</em></div>
+    <div class="o"><span class="ms">◆</span>結合テスト完了<em>3/31</em></div>
+    <div class="o"><span class="ms">◆</span>本番移行<em>6/30</em></div>
+    <div class="o" style="color:var(--tx3)"><span style="color:var(--line2)">◇</span>マイルストーンなし</div>
+  </div>`)
+}
+
+// 行のドラッグで親を付け替える（課題に重ねると子に、マイルストーンの見出しに重ねると移す）
+function rowDrag() {
+  gantt({ state: true })
+  rowOf('KAN-24').classList.add('lift')
+  const t = rowOf('KAN-20')
+  t.classList.add('drop')
+  const p = at(t.querySelectorAll('.cols .c')[2])
+  $main.insertAdjacentHTML('beforeend', `
+    <div class="rowghost" style="left:${p.l + 34}px;top:${p.t + 18}px"><span class="key">KAN-24</span>結合テスト計画<span class="nm">佐藤</span></div>
+    <div class="cursor" style="left:${p.l + 60}px;top:${p.t + 34}px"><i class="ti ti-hand-grab"></i></div>
+    <div class="dragpill" style="left:${p.l + 230}px;top:${p.t - 40}px"><b>KAN-20 API設計 の子にする</b><span class="dim">Esc やめる</span></div>`)
+}
+
+// 課題を追加（Backlogにすぐ作る）
+function addIssue() {
+  gantt({ state: true })
+  const dd = (v, ph) => `<span class="dd">${ph ? `<span style="color:var(--tx3)">${v}</span>` : v}<i class="ti ti-chevron-down"></i></span>`
+  $main.insertAdjacentHTML('beforeend', `<div class="scrim"><div class="dlg add">
+    <h3>課題を追加</h3>
+    <p class="s">基幹刷新（KAN）に追加します。Backlogにすぐ反映されます。</p>
+    <div class="row"><label>件名<span class="req">*</span></label><div class="inp on"><b>帳票レイアウトのレビュー</b></div></div>
+    <div class="row"><label>種別<span class="req">*</span></label><div class="pair">${dd('タスク')}<label style="color:var(--tx2)">優先度</label>${dd('中')}</div></div>
+    <div class="row"><label>担当者</label>${dd('鈴木 美咲')}</div>
+    <div class="row"><label>マイルストーン</label>${dd('<span style="color:var(--ms)">◆</span> 基本設計完了')}</div>
+    <div class="row"><label>親課題</label>${dd('KAN-10 画面設計')}</div>
+    <div class="row"><label>予定</label><div class="pair">${dd('2026/12/07')}<span style="color:var(--tx3)">〜</span>${dd('2026/12/09')}</div></div>
+    <div class="row" style="padding-bottom:16px"><label>予定時間</label><div class="pair"><div class="inp" style="flex:none;width:90px"><b>8</b><span style="margin-left:auto;color:var(--tx3)">h</span></div></div></div>
+    <div class="ft"><span class="btn">キャンセル</span><span class="btn pri">追加する</span></div>
+  </div></div>`)
+}
+
+// 条件を足す：「＋条件」から項目を選び、横に選択肢（チェックで複数）
+function condAdd() {
+  gantt({ state: true })
+  const b = $main.querySelector('.chip.add')
+  b.style.background = 'var(--hover)'
+  const p = at(b)
+  $main.insertAdjacentHTML('beforeend', `<div class="colmenu" style="left:${p.l}px;top:${p.b + 6}px;width:188px">
+    <div class="t">条件を足す</div>
+    <div class="o"><i class="ti ti-user"></i>担当者<em>設定中</em></div>
+    <div class="o"><i class="ti ti-circle-dashed"></i>状態<em>設定中</em></div>
+    <div class="o on"><i class="ti ti-flag"></i>マイルストーン<i class="ti ti-chevron-right sub"></i></div>
+    <div class="o"><i class="ti ti-tag"></i>種別<i class="ti ti-chevron-right sub"></i></div>
+    <div class="o"><i class="ti ti-search"></i>キーワード<i class="ti ti-chevron-right sub"></i></div>
+    <div class="sep"></div>
+    <div class="o"><i class="ti ti-arrows-sort"></i>並べ替え<em>完了予定日 ↑</em></div>
+  </div>
+  <div class="colmenu pick" style="left:${p.l + 184}px;top:${p.b + 6 + 58}px;width:212px">
+    <div class="t">マイルストーン（どれかに当たる）</div>
+    <div class="o"><span class="ck on"></span><span class="ms">◆</span>基本設計完了</div>
+    <div class="o"><span class="ck on"></span><span class="ms">◆</span>詳細設計完了</div>
+    <div class="o"><span class="ck"></span><span class="ms">◆</span>実装完了</div>
+    <div class="o"><span class="ck"></span><span class="ms">◆</span>結合テスト完了</div>
+    <div class="o"><span class="ck"></span><span class="ms">◆</span>本番移行</div>
+    <div class="o"><span class="ck"></span><span class="dim">マイルストーンなし</span></div>
+  </div>`)
+}
+
+// 表示を保存：名前を付けて、今の条件・並び・列・表示単位をしまう
+function saveView() {
+  gantt({ state: true })
+  const b = [...$main.querySelectorAll('.bar2 .btn')].find(e => e.textContent.includes('表示を保存'))
+  b.classList.add('on')
+  b.style.background = 'var(--hover)'
+  const r = b.getBoundingClientRect(), m = $main.getBoundingClientRect()
+  $main.insertAdjacentHTML('beforeend', `<div class="pop savev" style="right:${m.right - r.right}px;top:${r.bottom - m.top + 6}px">
+    <h5>表示を保存</h5>
+    <div class="inp on"><b>API設計の進み</b></div>
+    <p>今の条件・並べ替え・列・表示単位を、左メニューの「保存した表示」に足します。同じ名前なら上書きします。</p>
+    <div class="ft"><span class="btn">やめる</span><span class="btn pri">保存</span></div>
+  </div>`)
+}
+
+// 先行課題の編集（Backlogの「先行課題」属性に保存）
+function preds() {
+  gantt({ state: true })
+  $main.insertAdjacentHTML('beforeend', `<div class="scrim"><div class="dlg preds">
+    <h3>KAN-21 認証API設計 の先行課題</h3>
+    <p class="s">この課題より先に終わっている必要がある課題です。ガントに矢印で出ます。</p>
+    <div class="prl">
+      <div class="o"><span class="key">KAN-12</span><span>詳細画面設計</span><em>期限 12/08</em><i class="ti ti-x"></i></div>
+      <div class="add"><div class="inp on"><b>DB</b><i class="ti ti-search" style="font-size:14px"></i></div>
+        <div class="colmenu">
+          <div class="o on"><span class="key">KAN-14</span>DB設計<em>期限 12/04</em></div>
+          <div class="o"><span class="key">KAN-52</span><span>本番移行作業（DB切替）</span><em>期限 6/26</em></div>
+        </div>
+      </div>
+      <div style="height:84px"></div>
+    </div>
+    <div class="ft"><span class="btn">キャンセル</span><span class="btn pri">保存</span></div>
+  </div></div>`)
+}
+
 const screen = location.hash.slice(1) || 'gantt'
-document.querySelectorAll('.nav a[data-s]').forEach(a => a.classList.toggle('on', a.dataset.s === screen.replace(/-(drag|cols|wide|full|ms|focus|allcols|nav)$/, '')))
-;({ gantt: () => gantt(), 'gantt-drag': () => gantt({ dialog: true }), 'gantt-cols': () => gantt({ cols: true }), 'gantt-ms': msGantt, 'gantt-full': () => { document.body.classList.add('rail'); gantt({ wide: true, fold: true }) }, 'gantt-wide': () => { document.body.classList.add('rail'); gantt({ cols: false, wide: true }) }, 'gantt-allcols': () => { document.body.classList.add('rail'); gantt({ wide: true, allcols: true }) }, 'gantt-nav': () => gantt({ nav: true }), roadmap, members, 'members-focus': () => members({ focus: true }), milestones, loading, empty, 'error-net': netError, 'error-auth': authError, saving, 'save-failed': saveFailed, setup, settings, 'export-menu': exportMenu, 'export-excel': exportExcel, 'export-done': exportDone, 'export-html': exportHtml, 'export-sheet': exportSheet })[screen]()
+document.querySelectorAll('.nav a[data-s]').forEach(a => a.classList.toggle('on', a.dataset.s === screen.replace(/-(drag|cols|wide|full|ms|focus|allcols|nav)$/, '').replace(/^(edit-cell|edit-hours|bulk-pick|row-menu|row-drag|add-issue|cond-add|save-view|preds)$/, 'gantt')))
+;({ gantt: () => gantt(), 'gantt-drag': () => gantt({ dialog: true }), 'gantt-cols': () => gantt({ cols: true }), 'gantt-ms': msGantt, 'gantt-full': () => { document.body.classList.add('rail'); gantt({ wide: true, fold: true }) }, 'gantt-wide': () => { document.body.classList.add('rail'); gantt({ cols: false, wide: true }) }, 'gantt-allcols': () => { document.body.classList.add('rail'); gantt({ wide: true, allcols: true }) }, 'gantt-nav': () => gantt({ nav: true }), roadmap, members, 'members-focus': () => members({ focus: true }), milestones, loading, empty, 'error-net': netError, 'error-auth': authError, saving, 'save-failed': saveFailed, setup, settings, 'export-menu': exportMenu, 'export-excel': exportExcel, 'export-done': exportDone, 'export-html': exportHtml, 'export-sheet': exportSheet, 'edit-cell': editCell, 'edit-hours': editHours, 'bulk-pick': bulkPick, 'row-menu': rowMenu, 'row-drag': rowDrag, 'add-issue': addIssue, 'cond-add': condAdd, 'save-view': saveView, preds })[screen]()

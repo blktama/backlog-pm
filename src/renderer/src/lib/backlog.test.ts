@@ -1,7 +1,7 @@
 // Backlog API の値の変換のテスト
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { autoMap, datePatch, mergeIssues, parseKeys, resolveMap, sinceDate, toIssue, toMilestones, ymd, type BCustomField, type BIssue } from './backlog.ts'
+import { autoMap, mergeIssues, parseKeys, resolveMap, sinceDate, toIssue, toMilestones, ymd, type BCustomField, type BIssue } from './backlog.ts'
 
 const FIELDS: BCustomField[] = [
   { id: 11, typeId: 4, name: '実績開始日' },
@@ -71,7 +71,6 @@ test('マイルストーン・更新・差分', () => {
     { id: 3, projectId: 1, name: 'C', startDate: null, releaseDueDate: null, archived: true }
   ], 'KAN')
   assert.deepEqual(ms.map(m => [m.name, m.due]), [['A', '2026-12-11'], ['B', null]])
-  assert.deepEqual(datePatch({ start: '2026-12-01', due: null }), { startDate: '2026-12-01', dueDate: '' })
   const a = toIssue(RAW, 'KAN', new Map(), autoMap([]))
   const merged = mergeIssues([a, { ...a, key: 'KAN-1' }], [{ ...a, summary: '新' }, { ...a, key: 'KAN-99' }])
   assert.deepEqual(merged.map(i => `${i.key}:${i.summary}`), ['KAN-12:新', 'KAN-1:詳細画面設計', 'KAN-99:詳細画面設計'])

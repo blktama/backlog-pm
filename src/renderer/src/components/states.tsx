@@ -110,7 +110,7 @@ export function SaveToast({ save, onRetry, onClose }: { save: SaveState; onRetry
           <div key={f.key} className="fl"><span className="key">{f.key}</span> {f.summary}<em>{errorText(f.error)}</em></div>
         ))}
         {save.failed.length > list.length && <div className="fl" style={{ color: 'var(--tx3)' }}>ほか{save.failed.length - list.length}件</div>}
-        <div className="sub">保存できなかった課題は元の日付に戻しました</div>
+        <div className="sub">保存できなかった課題は元の値に戻しました</div>
       </div>
       <div className="acts">
         <button type="button" onClick={onRetry}>再試行</button>

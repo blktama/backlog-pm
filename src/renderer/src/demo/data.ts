@@ -100,9 +100,6 @@ export const DEMO_ISSUES: Issue[] = ROWS.map(([key, summary, assignee, status, m
   issueType: EXTRA[key]?.[0] ?? 'タスク', categories: EXTRA[key] ? [EXTRA[key][1]] : [], priority: EXTRA[key]?.[2] ?? '中'
 }))
 
-/** 保存した表示（左メニュー） */
-export const DEMO_VIEWS = ['自分の担当', '設計フェーズ', '未着手のみ']
-
 /** 設定画面のデモ：スペースで参加しているプロジェクト（モック settings と同じ） */
 export const DEMO_ALL_PROJECTS = [
   { id: 1, key: 'KAN', name: '基幹刷新' },

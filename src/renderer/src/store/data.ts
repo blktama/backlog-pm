@@ -1,16 +1,17 @@
 // 画面が使うデータの入口。Backlogから取得し、変更はBacklogへ書き込む（デモのときはデモデータ）
 import { create } from 'zustand'
 import { toDay, localToday } from '../lib/date.ts'
-import type { DateChange } from '../lib/shift.ts'
-import type { Issue, Milestone, Project } from '../lib/types.ts'
+import type { Issue, Milestone, Project, StatusName } from '../lib/types.ts'
 import {
-  datePatch, mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, toIssue, toMilestones, ymd,
+  mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
   type BCustomField, type BIssue, type BProject, type BUser, type BVersion, type FieldMap
 } from '../lib/backlog.ts'
-import type { ApiError, Query, Space } from '../../../shared/bridge.ts'
+import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
+import type { ApiError, Method, Query, Space } from '../../../shared/bridge.ts'
+import type { Form } from '../../../shared/writes.ts'
 import { BROKEN, DEMO, SIM } from './mode.ts'
 import { mapKey, useSettings, type PickedProject } from './settings.ts'
-import { DEMO_ALL_PROJECTS, DEMO_FIELDS, DEMO_ISSUES, DEMO_MEMBERS, DEMO_MILESTONES, DEMO_PROJECTS, DEMO_SPACE, DEMO_TODAY, DEMO_USERS, DEMO_VIEWS } from '../demo/data.ts'
+import { DEMO_ALL_PROJECTS, DEMO_FIELDS, DEMO_ISSUES, DEMO_MEMBERS, DEMO_MILESTONES, DEMO_PROJECTS, DEMO_SPACE, DEMO_TODAY, DEMO_USERS } from '../demo/data.ts'
 
 export { DEMO }
 
@@ -38,7 +39,10 @@ export interface ProjectLoad {
 }
 
 /** 保存できなかった変更 */
-export interface Failed { key: string; summary: string; error: ApiError; want: DateChange }
+export interface Failed { key: string; summary: string; error: ApiError; want: Edit }
+
+/** プロジェクトの、書き込みに使う情報（担当者・状態・種別のID） */
+export interface Meta { projectId: number; users: { id: number; name: string }[]; statuses: StatusDef[]; types: TypeDef[] }
 /** 保存の進み具合（保存中か、失敗が残っているときだけ） */
 export interface SaveState { total: number; done: number; running: boolean; failed: Failed[] }
 
@@ -59,14 +63,24 @@ interface DataState {
   users: Record<string, string[]>
   /** スペースのメンバー（メンバー画面の並び順） */
   members: string[]
-  /** 保存した表示（左メニュー） */
-  views: string[]
   load: Record<string, ProjectLoad>
+  /** プロジェクトごとの、書き込みに使う情報 */
+  meta: Record<string, Meta>
   save: SaveState | null
-  /** 日程を変える（画面にすぐ出して、Backlogへ順に書き込む） */
-  writeDates: (changes: DateChange[]) => void
+  /** 課題を変える（画面にすぐ出して、Backlogへ順に書き込む） */
+  writeEdits: (edits: Edit[]) => void
   retryFailed: () => void
   dismissFailed: () => void
+}
+
+/** デモの書き込み情報（IDは仮） */
+function demoMeta(key: string, projectId: number): Meta {
+  return {
+    projectId,
+    users: (DEMO_USERS[key] ?? []).map((name, i) => ({ id: projectId * 100 + i + 1, name })),
+    statuses: (['未対応', '処理中', '処理済み', '完了'] as StatusName[]).map((name, i) => ({ id: i + 1, name })),
+    types: ['タスク', 'バグ', '要望', 'その他'].map((name, i) => ({ id: projectId * 10 + i + 1, name }))
+  }
 }
 
 const demoState = (): Partial<DataState> => ({
@@ -78,7 +92,7 @@ const demoState = (): Partial<DataState> => ({
   issues: DEMO_ISSUES,
   users: DEMO_USERS,
   members: DEMO_MEMBERS,
-  views: DEMO_VIEWS,
+  meta: Object.fromEntries(DEMO_PROJECTS.map((p, n) => [p.key, demoMeta(p.key, n + 1)])),
   load: Object.fromEntries(DEMO_PROJECTS.map(p => [p.key, { state: 'ok', fetchedAt: Date.now(), fields: DEMO_FIELDS[p.key], map: resolveMap(undefined, DEMO_FIELDS[p.key]) } satisfies ProjectLoad]))
 })
 
@@ -91,14 +105,14 @@ export const useData = create<DataState>(() => ({
   issues: [],
   users: {},
   members: [],
-  views: [],
   load: {},
+  meta: {},
   save: null,
-  writeDates: changes => writeDates(changes),
+  writeEdits: edits => writeEdits(edits),
   retryFailed: () => {
     const f = useData.getState().save?.failed ?? []
     useData.setState({ save: null })
-    if (f.length) writeDates(f.map(x => x.want))
+    if (f.length) writeEdits(f.map(x => x.want))
   },
   dismissFailed: () => useData.setState(s => (s.save && !s.save.running ? { save: null } : {})),
   ...(DEMO ? demoState() : {})
@@ -117,8 +131,8 @@ class ApiFail extends Error {
   }
 }
 
-async function call<T>(origin: string, path: string, query?: Query, form?: Record<string, string>): Promise<T> {
-  const r = await window.bpm!.api<T>(origin, form ? 'PATCH' : 'GET', path, query, form)
+async function call<T>(origin: string, path: string, query?: Query, form?: Form, method: Method = form ? 'PATCH' : 'GET'): Promise<T> {
+  const r = await window.bpm!.api<T>(origin, method, path, query, form)
   if (!r.ok) throw new ApiFail(r.error)
   return r.data
 }
@@ -144,10 +158,10 @@ async function fetchIssues(origin: string, projectId: number, since?: string): P
 
 /** 課題ID→キー（親課題をキーで持つため。差分取得のときも前回の分を使う） */
 const idMaps = new Map<string, Map<number, string>>()
-/** 書き込み待ち・書き込み中の日付（再取得で古い値に戻らないよう、取得した課題に重ねる） */
-const pending = new Map<string, DateChange>()
-/** 書き込みが終わった日付と時刻（取得を始めた後に保存が終わった課題は、取得した古い値でなくこちらを使う） */
-const saved = new Map<string, { change: DateChange; at: number }>()
+/** 書き込み待ち・書き込み中の変更（再取得で古い値に戻らないよう、取得した課題に重ねる） */
+const pending = new Map<string, Edit>()
+/** 書き込みが終わった変更と時刻（取得を始めた後に保存が終わった課題は、取得した古い値でなくこちらを使う） */
+const saved = new Map<string, { edit: Edit; at: number }>()
 
 const originOf = (p: Project) => get().spaces.find(s => s.host === p.host)?.origin ?? ''
 
@@ -159,11 +173,20 @@ async function loadProject(p: Project, mode: 'full' | 'diff'): Promise<void> {
   set(s => ({ load: { ...s.load, [key]: has ? { ...cur, busy: true } : { state: 'loading' } } }))
   try {
     const started = Date.now()
-    const [versions, fields, users] = await Promise.all([
+    const [versions, fields, users, statuses, types] = await Promise.all([
       call<BVersion[]>(origin, `/api/v2/projects/${p.id}/versions`),
       call<BCustomField[]>(origin, `/api/v2/projects/${p.id}/customFields`),
-      call<BUser[]>(origin, `/api/v2/projects/${p.id}/users`)
+      call<BUser[]>(origin, `/api/v2/projects/${p.id}/users`),
+      call<{ id: number; name: string; color?: string }[]>(origin, `/api/v2/projects/${p.id}/statuses`).catch(() => null),
+      call<{ id: number; name: string }[]>(origin, `/api/v2/projects/${p.id}/issueTypes`).catch(() => null)
     ])
+    // 状態の名前は、課題の表示と同じく標準の4つを画面の名前にそろえる
+    const meta: Meta | null = statuses && types && {
+      projectId: p.id!,
+      users: users.map(u => ({ id: u.id, name: u.name })),
+      statuses: statuses.map(x => ({ id: x.id, name: STD_STATUS[x.id] ?? x.name, color: STD_STATUS[x.id] ? undefined : x.color })),
+      types: types.map(t => ({ id: t.id, name: t.name }))
+    }
     const map = resolveMap(useSettings.getState().maps[mapKey(origin, p.id!)], fields)
     const sameMap = has && JSON.stringify(cur.map) === JSON.stringify(map)
     const since = mode === 'diff' && sameMap ? sinceDate(cur.fetchedAt!) : undefined
@@ -180,6 +203,8 @@ async function loadProject(p: Project, mode: 'full' | 'diff'): Promise<void> {
         milestones: [...s.milestones.filter(m => m.projectKey !== key), ...toMilestones(versions, key)],
         users: usersNext,
         members: unionMembers(s.projects, usersNext),
+        // 状態・種別を読めなかったら編集はしない（表示はする）
+        meta: meta ? { ...s.meta, [key]: meta } : Object.fromEntries(Object.entries(s.meta).filter(([k]) => k !== key)),
         load: { ...s.load, [key]: { state: 'ok', fetchedAt: started, fields, map } }
       }
     })
@@ -197,8 +222,9 @@ async function loadProject(p: Project, mode: 'full' | 'diff'): Promise<void> {
 /** 書き込み中の課題は、取得した値ではなく画面で変えた値を見せる */
 function overlay(i: Issue, started: number): Issue {
   const s = saved.get(i.key)
-  const w = pending.get(i.key) ?? (s && s.at >= started ? s.change : undefined)
-  return w ? { ...i, start: w.start, due: w.due } : i
+  const done = s && s.at >= started ? applyEdit(i, s.edit) : i
+  const w = pending.get(i.key)
+  return w ? applyEdit(done, w) : done
 }
 
 /** メンバー画面の並び：表示するプロジェクトの順に、参加メンバーを重ねて */
@@ -310,28 +336,51 @@ export function settingsChanged(projectKey?: string): void {
   void refresh('full', projectKey)
 }
 
-// ───── 書き込み（1件ずつ順に。失敗した分はBacklogの日付に戻す） ─────
-const queue: DateChange[] = []
+// ───── 書き込み（1件ずつ順に。失敗した分はBacklogの値に戻す） ─────
+const queue: Edit[] = []
 let worker: Promise<void> | null = null
-/** 書き込み中の課題の、Backlogにある（確定した）日付。失敗したらここへ戻す */
-const base = new Map<string, DateChange>()
+/** 書き込み中の課題の、Backlogにある（確定した）値。失敗したらここへ戻す */
+const base = new Map<string, Edit>()
 
-function setDates(changes: DateChange[]): void {
-  const m = new Map(changes.map(c => [c.key, c]))
-  set(s => ({ issues: s.issues.map(i => (m.has(i.key) ? { ...i, start: m.get(i.key)!.start, due: m.get(i.key)!.due } : i)) }))
+function setIssues(edits: Edit[]): void {
+  const m = new Map<string, Edit>()
+  for (const e of edits) m.set(e.key, mergeEdit(m.get(e.key) ?? { key: e.key }, e))
+  set(s => ({
+    issues: s.issues.map(i => {
+      const e = m.get(i.key)
+      if (!e) return i
+      const n = applyEdit(i, e)
+      // 状態を変えたら色も合わせる（追加した状態はBacklogの色）
+      if ('status' in e) n.statusColor = s.meta[i.projectKey]?.statuses.find(x => x.name === e.status)?.color
+      return n
+    })
+  }))
 }
 
-function writeDates(changes: DateChange[]): void {
-  if (!changes.length) return
+/** 書き込みに使う情報（担当者・状態のID、課題キー→ID、先行課題の属性） */
+export function projectMeta(projectKey: string): ProjectMeta | null {
+  const s = get(), m = s.meta[projectKey]
+  if (!m) return null
+  const ids = idMaps.get(projectKey)
+  const byKey = new Map<string, number>()
+  if (ids) for (const [id, k] of ids) byKey.set(k, id)
+  // デモは課題番号を仮のIDにする
+  const idOf = (k: string) => (DEMO ? (s.issues.some(i => i.key === k) ? Number(k.split('-')[1]) : undefined) : byKey.get(k))
+  return { ...m, predField: s.load[projectKey]?.map?.predecessors ?? null, idOf }
+}
+
+function writeEdits(edits: Edit[]): void {
   const byKey = new Map(get().issues.map(i => [i.key, i]))
-  const wants = changes.filter(c => byKey.has(c.key)).map(c => ({ key: c.key, start: c.start, due: c.due }))
+  const wants = edits.filter(e => byKey.has(e.key) && fieldsOf(e).length)
   if (!wants.length) return
-  setDates(wants)
+  setIssues(wants)
   if (DEMO) return
   for (const w of wants) {
-    // 続けて同じ課題を変えたときも、戻す先は最初の（Backlogにある）日付
-    if (!base.has(w.key)) base.set(w.key, { key: w.key, start: byKey.get(w.key)!.start, due: byKey.get(w.key)!.due })
-    pending.set(w.key, w)
+    // 続けて同じ課題を変えたときも、戻す先は最初の（Backlogにある）値。初めて変える項目だけ足す
+    const cur = byKey.get(w.key)!
+    const b = base.get(w.key) ?? { key: w.key }
+    base.set(w.key, mergeEdit(before(cur, w), b))
+    pending.set(w.key, mergeEdit(pending.get(w.key) ?? { key: w.key }, w))
   }
   queue.push(...wants)
   const keys = new Set(wants.map(w => w.key))
@@ -344,11 +393,21 @@ function writeDates(changes: DateChange[]): void {
   worker ??= run()
 }
 
+const fresh = (raw: BIssue, p: Project) => toIssue(raw, p.key, idMaps.get(p.key) ?? new Map(), get().load[p.key]?.map ?? resolveMap(undefined, []))
+
 /** 1件書き込む。通信が切れたときは、実際に保存されたかをBacklogに聞き直す */
-async function patch(p: Project, want: DateChange): Promise<BIssue> {
+async function patch(p: Project, want: Edit): Promise<BIssue> {
   const path = `/api/v2/issues/${encodeURIComponent(want.key)}`
+  const m = projectMeta(p.key)
+  if (!m) throw new ApiFail({ kind: 'other', message: 'プロジェクトの情報を読み込めていません' })
+  let form: Form
   try {
-    return await call<BIssue>(originOf(p), path, undefined, datePatch(want))
+    form = editForm(want, m)
+  } catch (e) {
+    throw new ApiFail({ kind: 'input', message: e instanceof EditError ? e.message : String(e) })
+  }
+  try {
+    return await call<BIssue>(originOf(p), path, undefined, form)
   } catch (e) {
     if (!(e instanceof ApiFail) || e.error.kind !== 'net') throw e
     let now: BIssue
@@ -358,9 +417,15 @@ async function patch(p: Project, want: DateChange): Promise<BIssue> {
       throw e
     }
     // 応答だけ届かず、保存はされていた
-    if (ymd(now.startDate) === want.start && ymd(now.dueDate) === want.due) return now
+    if (applied(fresh(now, p), want)) return now
     throw new NotSaved(e.error, now)
   }
+}
+
+/** 失敗の一覧に足す。同じ課題の失敗はまとめる（再試行で両方を送る） */
+function addFailed(list: Failed[], f: Failed): Failed[] {
+  const old = list.find(x => x.key === f.key)
+  return [...list.filter(x => x !== old), old ? { ...f, want: mergeEdit(old.want, f.want) } : f]
 }
 
 async function run(): Promise<void> {
@@ -374,41 +439,88 @@ async function run(): Promise<void> {
       const p = get().projects.find(x => x.key === is?.projectKey)
       if (!is || !p) throw new ApiFail({ kind: 'notfound', message: '課題が見つかりません' })
       const raw = await patch(p, want)
-      const fresh = toIssue(raw, p.key, idMaps.get(p.key) ?? new Map(), get().load[p.key]?.map ?? resolveMap(undefined, []))
-      const done = { key: want.key, start: fresh.start, due: fresh.due }
-      saved.set(want.key, { change: done, at: Date.now() })
+      const now = fresh(raw, p)
+      saved.set(want.key, { edit: mergeEdit(saved.get(want.key)?.edit ?? { key: want.key }, before(now, want)), at: Date.now() })
+      // 先に失敗した同じ課題の変更のうち、今回書いた項目は解決済み
+      set(s => {
+        if (!s.save) return {}
+        const f = s.save.failed.find(x => x.key === want.key)
+        if (!f) return {}
+        const rest: Edit = { key: want.key }
+        for (const k of fieldsOf(f.want)) if (!(k in want)) (rest as Record<string, unknown>)[k] = f.want[k]
+        return { save: { ...s.save, failed: fieldsOf(rest).length ? s.save.failed.map(x => (x === f ? { ...f, want: rest } : x)) : s.save.failed.filter(x => x !== f) } }
+      })
       if (later()) {
-        base.set(want.key, done)
+        // 保存できた項目は、戻す先もBacklogの今の値にする
+        base.set(want.key, mergeEdit(base.get(want.key) ?? { key: want.key }, before(now, want)))
       } else {
         base.delete(want.key)
         pending.delete(want.key)
         // 保存した結果（Backlogが返した課題）で置き換える
-        set(s => ({ issues: s.issues.map(i => (i.key === fresh.key ? fresh : i)) }))
+        set(s => ({ issues: s.issues.map(i => (i.key === now.key ? now : i)) }))
       }
     } catch (e) {
       const error = asError(e)
       const cur = e instanceof NotSaved ? e.current : null
-      // この後にまた変えていれば、そちらの結果に任せる（失敗としては出さない）
+      // この後にまた変えていれば、画面の値はそちらの結果に任せる（失敗は知らせる）
+      failed = { key: want.key, summary: is?.summary ?? '', error, want }
       if (!later()) {
-        // 通信が切れて聞き直せたときはBacklogの今の日付、それ以外は書き込む前の日付へ戻す
-        const back = cur ? { key: want.key, start: ymd(cur.startDate), due: ymd(cur.dueDate) } : base.get(want.key)
+        // 通信が切れて聞き直せたときはBacklogの今の値、それ以外は書き込む前の値へ戻す
+        const p = get().projects.find(x => x.key === is?.projectKey)
+        const back = cur && p ? before(fresh(cur, p), base.get(want.key) ?? want) : base.get(want.key)
         base.delete(want.key)
         pending.delete(want.key)
-        if (back) setDates([back])
-        failed = { key: want.key, summary: is?.summary ?? '', error, want }
+        if (back) setIssues([back])
       }
     }
-    set(s => ({ save: s.save && { ...s.save, done: s.save.done + 1, failed: failed ? [...s.save.failed.filter(f => f.key !== failed!.key), failed] : s.save.failed } }))
+    set(s => ({ save: s.save && { ...s.save, done: s.save.done + 1, failed: failed ? addFailed(s.save.failed, failed) : s.save.failed } }))
   }
   worker = null
   // 全部うまくいけば保存の表示は消す（失敗があれば残す）
   set(s => ({ save: s.save && s.save.failed.length ? { ...s.save, running: false } : null }))
 }
 
+/** 課題を追加する（すぐBacklogに作り、返ってきた課題を足す）。デモでは手元だけで足す */
+export async function createIssue(projectKey: string, d: Draft): Promise<{ ok: true; issue: Issue } | { ok: false; error: ApiError }> {
+  const p = get().projects.find(x => x.key === projectKey)
+  const m = projectMeta(projectKey)
+  if (!p || !m) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
+  let form: Form
+  try {
+    form = draftForm(d, m)
+  } catch (e) {
+    return { ok: false, error: { kind: 'input', message: e instanceof EditError ? e.message : String(e) } }
+  }
+  let issue: Issue
+  if (DEMO) {
+    const n = Math.max(0, ...get().issues.filter(i => i.projectKey === projectKey).map(i => Number(i.key.split('-')[1]) || 0)) + 1
+    issue = {
+      key: `${projectKey}-${n}`, projectKey, summary: d.summary.trim(), assignee: d.assignee, status: '未対応', milestoneId: d.milestoneId, parentKey: d.parentKey,
+      start: d.start, due: d.due, actualStart: null, actualEnd: null, estimatedHours: d.estimatedHours, actualHours: null, predecessors: [],
+      issueType: m.types.find(t => t.id === d.typeId)?.name ?? null, categories: [], priority: d.priority
+    }
+  } else {
+    try {
+      const raw = await call<BIssue>(originOf(p), '/api/v2/issues', undefined, form, 'POST')
+      const ids = idMaps.get(projectKey) ?? new Map<number, string>()
+      ids.set(raw.id, raw.issueKey)
+      idMaps.set(projectKey, ids)
+      issue = fresh(raw, p)
+    } catch (e) {
+      const error = asError(e)
+      // 応答だけ届かなかった場合は作られている。押し直して二重に作らないよう知らせる
+      if (error.kind === 'net') return { ok: false, error: { ...error, message: '通信が切れました。作られている場合があるので、再取得して確かめてから追加し直してください' } }
+      return { ok: false, error }
+    }
+  }
+  set(s => ({ issues: [...s.issues, issue] }))
+  return { ok: true, issue }
+}
+
 // ───── 撮影用の状態（?sim=…。デモのときだけ） ─────
 if (SIM) {
   const KAN = 'KAN'
-  const failed = (key: string): Failed => ({ key, summary: DEMO_ISSUES.find(i => i.key === key)!.summary, error: { kind: 'perm', message: '' }, want: { key, start: null, due: null } })
+  const failed = (key: string): Failed => ({ key, summary: DEMO_ISSUES.find(i => i.key === key)!.summary, error: { kind: 'perm', message: '' }, want: { key } })
   const at1042 = new Date(`${DEMO_TODAY}T10:42:00`).getTime()
   const patch: Record<string, () => Partial<DataState>> = {
     setup: () => ({ spaces: [], projects: [] }),

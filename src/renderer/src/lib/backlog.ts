@@ -1,6 +1,5 @@
 // Backlog API の返す値を画面用の型に直す／画面での変更を Backlog へ送る形に直す（通信はしない）
 import type { Issue, Milestone, Priority, StatusName } from './types.ts'
-import type { DateChange } from './shift.ts'
 import type { ApiError } from '../../../shared/bridge.ts'
 
 // ───── Backlog API の型（使う項目だけ） ─────
@@ -65,7 +64,7 @@ export function ymd(v: unknown): string | null {
 }
 
 /** 状態：標準の4つ（ID 1〜4）は名前を変えていても画面の名前にそろえる。追加した状態はそのままの名前 */
-const STD_STATUS: Record<number, StatusName> = { 1: '未対応', 2: '処理中', 3: '処理済み', 4: '完了' }
+export const STD_STATUS: Record<number, StatusName> = { 1: '未対応', 2: '処理中', 3: '処理済み', 4: '完了' }
 /** 優先度：ID 2 高、3 中、4 低 */
 const PRIORITY: Record<number, Priority> = { 2: '高', 3: '中', 4: '低' }
 
@@ -110,11 +109,6 @@ export function toIssue(raw: BIssue, projectKey: string, idToKey: Map<number, st
 /** マイルストーン（アーカイブ済みは出さない）。期日がなければnull */
 export function toMilestones(versions: BVersion[], projectKey: string): Milestone[] {
   return versions.filter(v => !v.archived).map(v => ({ id: v.id, projectKey, name: v.name, due: ymd(v.releaseDueDate) }))
-}
-
-/** 日程の変更を課題の更新APIの項目に直す（空にするときは空文字） */
-export function datePatch(c: Pick<DateChange, 'start' | 'due'>): Record<string, string> {
-  return { startDate: c.start ?? '', dueDate: c.due ?? '' }
 }
 
 /** 取得済みの課題に、差分で取った課題を重ねる（キーが同じものは置き換え、新しいものは足す） */

@@ -1,4 +1,5 @@
 // メインプロセスと画面の間でやりとりする型（APIキーそのものは画面に渡さない）
+import type { Form } from './writes'
 
 /** 登録したスペース。origin は 'https://example.backlog.jp' */
 export interface Space {
@@ -14,7 +15,7 @@ export type ApiErrorKind = 'net' | 'auth' | 'perm' | 'notfound' | 'limit' | 'inp
 export interface ApiError { kind: ApiErrorKind; status?: number; message: string }
 export type ApiResult<T = unknown> = { ok: true; data: T } | { ok: false; error: ApiError }
 
-export type Method = 'GET' | 'PATCH'
+export type Method = 'GET' | 'PATCH' | 'POST'
 export type Query = Record<string, string | number | (string | number)[]>
 
 export interface Bridge {
@@ -25,7 +26,7 @@ export interface Bridge {
   /** スペースを追加（すでにあればAPIキーを差し替える）。接続を確かめてから保存する */
   addSpace(url: string, apiKey: string): Promise<ApiResult<Space>>
   removeSpace(origin: string): Promise<void>
-  api<T = unknown>(origin: string, method: Method, path: string, query?: Query, form?: Record<string, string>): Promise<ApiResult<T>>
+  api<T = unknown>(origin: string, method: Method, path: string, query?: Query, form?: Form): Promise<ApiResult<T>>
   /** 保存先を選んでもらって保存する。やめたときは null */
   saveFile(name: string, kind: 'html' | 'xlsx', data: string | Uint8Array): Promise<string | null>
   /** 保存したファイルを開く・フォルダで表示する */

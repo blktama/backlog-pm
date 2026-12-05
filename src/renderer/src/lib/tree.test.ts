@@ -80,3 +80,14 @@ test('マイルストーン未設定の課題は最後のグループ', () => {
   const last = rows.filter(r => r.kind === 'ms').pop()
   assert.ok(last && last.kind === 'ms' && last.milestone === null)
 })
+
+test('マイルストーン・種別・キーワードで絞る（どれもAND、マイルストーンなし＝0）', () => {
+  const keys = (f: Filters) => buildRows(DEMO_ISSUES, DEMO_MILESTONES, { ...NO_FILTERS, ...f }, { ...opt, flat: true }).flatMap(r => (r.kind === 'issue' ? [r.issue.key] : []))
+  const ms = DEMO_MILESTONES.find(m => m.projectKey === 'KAN' && m.name === '基本設計完了')!
+  const inMs = keys({ ...NO_FILTERS, milestones: [ms.id] })
+  assert.ok(inMs.length > 0 && inMs.every(k => DEMO_ISSUES.find(i => i.key === k)!.milestoneId === ms.id))
+  assert.ok(keys({ ...NO_FILTERS, milestones: [0] }).every(k => DEMO_ISSUES.find(i => i.key === k)!.milestoneId === null))
+  assert.deepEqual(keys({ ...NO_FILTERS, keyword: 'api設計' }).sort(), DEMO_ISSUES.filter(i => /API設計/i.test(i.summary)).map(i => i.key).sort())
+  assert.deepEqual(keys({ ...NO_FILTERS, keyword: 'kan-14' }), ['KAN-14'])
+  assert.ok(keys({ ...NO_FILTERS, types: ['要望'] }).every(k => DEMO_ISSUES.find(i => i.key === k)!.issueType === '要望'))
+})

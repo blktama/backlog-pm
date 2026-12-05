@@ -13,9 +13,15 @@ export interface Filters {
   /** 状態の条件に加えて「今週完了した課題」も含める */
   doneThisWeek: boolean
   sort: { key: SortKey; asc: boolean } | null
+  /** マイルストーンのID（0＝マイルストーンなし）。null＝条件なし。古い保存値にはないので省略可 */
+  milestones?: number[] | null
+  /** 種別の名前 */
+  types?: string[] | null
+  /** キーワード（件名・課題キーに含む） */
+  keyword?: string | null
 }
 
-export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null }
+export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null }
 
 export type Row =
   | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
@@ -47,7 +53,7 @@ export interface BuildOptions {
 const NONE = 'ms:none'
 export const msRowId = (m: Milestone | null) => (m ? `ms:${m.id}` : NONE)
 
-/** 条件に合うか（担当者 AND 状態。各条件の中はOR） */
+/** 条件に合うか（担当者・状態・マイルストーン・種別・キーワードのAND。各条件の中はOR） */
 export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
   if (f.assignees) {
     const who = i.assignee ?? '未割当'
@@ -59,6 +65,10 @@ export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
     const doneThisWeek = f.doneThisWeek && i.status === '完了' && !!i.actualEnd && toDay(i.actualEnd) >= mon && toDay(i.actualEnd) <= mon + 6
     if (!f.statuses.includes(i.status) && !doneThisWeek) return false
   }
+  if (f.milestones && !f.milestones.includes(i.milestoneId ?? 0)) return false
+  if (f.types && !f.types.includes(i.issueType ?? '')) return false
+  const kw = f.keyword?.trim().toLowerCase()
+  if (kw && !i.summary.toLowerCase().includes(kw) && !i.key.toLowerCase().includes(kw)) return false
   return true
 }
 

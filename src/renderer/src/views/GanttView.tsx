@@ -4,32 +4,34 @@ import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { Minimap } from '../components/Minimap.tsx'
 import { Legend } from '../components/Legend.tsx'
-import { GanttBody, type Col, type DragPreview } from '../components/GanttBody.tsx'
+import { GanttBody, type Col, type DragPreview, type EditCol, type EditingCell } from '../components/GanttBody.tsx'
+import { ActionBar, AddIssueDialog, CondMenu, PredsDialog, RowMenu, SaveViewPop, ValuePicker, type CondKind, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
-import { refresh, today, useData, useIssues } from '../store/data.ts'
-import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
+import { createIssue, projectMeta, refresh, today, useData, useIssues } from '../store/data.ts'
+import { DEMO, MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SaveToast, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, SORT_LABEL, type Filters } from '../lib/tree.ts'
+import { buildRows, matches, SORT_LABEL, type Filters } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
-import { amount, doneMessage, fmtAmount, fmtCount, planShift, type DateChange, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
+import { amount, doneMessage, fmtAmount, fmtCount, planShift, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
+import { before, canParent, parseHours, type Draft, type Edit } from '../lib/edit.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ExcelDialog, ExportMenu, baseName } from '../components/Export.tsx'
 import { sheetRange, sheetRows } from '../lib/report.ts'
 import { buildXlsx } from '../lib/excel.ts'
 import { snapshotHtml } from '../lib/snapshot.ts'
-import { fetchedText } from '../lib/backlog.ts'
+import { errorText, fetchedText } from '../lib/backlog.ts'
 
 const WEEK = ['日', '月', '火', '水', '木', '金', '土']
 const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
 
 /** 条件チップの表示（担当者は短い名前、状態は「完了以外」などにまとめる） */
-function chips(f: Filters, names: Map<string, string>): { id: FilterId; label: string; value: string }[] {
+function chips(f: Filters, names: Map<string, string>, msNames: Map<number, string>): { id: FilterId; label: string; value: string }[] {
   const out: { id: FilterId; label: string; value: string }[] = []
   if (f.assignees) out.push({ id: 'assignee', label: '担当者', value: f.assignees.map(a => names.get(a) ?? a).join(', ') })
   if (f.statuses) {
@@ -37,6 +39,9 @@ function chips(f: Filters, names: Map<string, string>): { id: FilterId; label: s
     const base = f.statuses.length === rest.length && rest.every(s => f.statuses!.includes(s)) ? '完了以外' : f.statuses.join(', ')
     out.push({ id: 'status', label: '状態', value: base + (f.doneThisWeek ? ' + 完了(今週)' : '') })
   }
+  if (f.milestones) out.push({ id: 'milestone', label: 'マイルストーン', value: f.milestones.map(id => (id === 0 ? 'なし' : msNames.get(id) ?? '（削除済み）')).join(', ') })
+  if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })
+  if (f.keyword?.trim()) out.push({ id: 'keyword', label: 'キーワード', value: f.keyword.trim() })
   if (f.sort) out.push({ id: 'sort', label: 'ソート', value: `${SORT_LABEL[f.sort.key]} ${f.sort.asc ? '↑' : '↓'}` })
   return out
 }
@@ -291,7 +296,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
 
   // ───── 日程の変更（バーのドラッグ・←→キー）。変えたらトーストを出し、「取り消し」で元の日付に戻す ─────
   const byKey = useMemo(() => new Map(issues.map(i => [i.key, i])), [issues])
-  type Toast = { id: number; text: string; undo?: DateChange[]; file?: string; err?: boolean }
+  type Toast = { id: number; text: string; undo?: Edit[]; file?: string; err?: boolean }
   // 撮影用（?sim=export-done）：出力できたところ
   const [toast, setToast] = useState<Toast | null>(SIM === 'export-done' ? { id: 1, text: `${project.name}_ガント_${toIso(today).replaceAll('-', '')}.xlsx を保存しました`, file: '-' } : null)
   // マウスを乗せている間は消さない（取り消しを押そうとしている途中で消えないように）
@@ -311,9 +316,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     const items = planShift(cur, keys, edge, n, unit, alone)
     if (!items.length || readOnlyRef.current) return
     const prev = nudge && nudgeRef.current?.sig === nudge && toast?.id === nudgeRef.current.toastId ? toast : null
-    const before = new Map((prev?.undo ?? []).map(c => [c.key, c]))
+    const before = new Map<string, Edit>((prev?.undo ?? []).map(c => [c.key, c]))
     for (const c of items) if (!before.has(c.key)) before.set(c.key, { key: c.key, start: curByKey.get(c.key)!.start, due: curByKey.get(c.key)!.due })
-    useData.getState().writeDates(items)
+    useData.getState().writeEdits(items.map(({ key, start, due }) => ({ key, start, due })))
     const total = prev ? nudgeRef.current!.total + n : n
     const id = prev ? prev.id : Date.now()
     nudgeRef.current = nudge ? { sig: nudge, total, toastId: id } : null
@@ -328,7 +333,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   }, [failedCount])
   const undo = () => {
     if (!toast?.undo) return
-    useData.getState().writeDates(toast.undo)
+    useData.getState().writeEdits(toast.undo)
     nudgeRef.current = null
     setToast({ id: Date.now(), text: '元に戻しました' })
   }
@@ -476,6 +481,225 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
+  // ───── 課題の編集（セル・操作バー・右クリック・行のドラッグ・追加・先行課題） ─────
+  const meta = useData(s => s.meta[projectKey])
+  const canEdit = !readOnly && !!meta
+  const pickData = useMemo<PickData | null>(() => (meta ? { meta, milestones, issues, names } : null), [meta, milestones, issues, names])
+  /** 変えた課題の表し方（1件ならキーと空白、複数なら件数） */
+  const who = (keys: string[]) => (keys.length === 1 ? `${keys[0]} ` : `${keys.length}件`)
+  /** 変える（すぐ画面に出してBacklogへ書き込む）。トーストの「取り消し」で前の値に戻す */
+  const editIssues = (edits: Edit[], text: string) => {
+    if (readOnlyRef.current) return
+    const cur = new Map(useIssues.getState().issues.map(i => [i.key, i]))
+    const list = edits.filter(e => cur.has(e.key))
+    if (!list.length) return
+    const undoList = list.map(e => before(cur.get(e.key)!, e))
+    useData.getState().writeEdits(list)
+    nudgeRef.current = null
+    setToastHold(false)
+    setToast({ id: Date.now(), text, undo: undoList })
+  }
+  const pickText = (kind: PickKind, keys: string[], v: PickValue) => {
+    const w = who(keys)
+    if (kind === 'assignee') return `${w}の担当者を${v === null ? '未割当' : names.get(String(v)) ?? String(v)}にしました`
+    if (kind === 'status') return `${w}を「${v}」にしました`
+    if (kind === 'milestone') return v === null ? `${w}をマイルストーンなしにしました` : `${w}を「${msNames.get(v as number) ?? ''}」に移しました`
+    return v === null ? `${w}を親から外しました` : `${w}を ${v} の子にしました`
+  }
+  const applyPick = (kind: PickKind, keys: string[], v: PickValue) => {
+    const cur = new Map(issues.map(i => [i.key, i]))
+    const field = ({ assignee: 'assignee', status: 'status', milestone: 'milestoneId', parent: 'parentKey' } as const)[kind]
+    // 値が変わらない課題は送らない。親は1階層までなので付けられない課題は外す
+    const parent = kind === 'parent' && v !== null ? cur.get(v as string) : undefined
+    const edits = keys.flatMap((k): Edit[] => {
+      const i = cur.get(k)
+      if (!i || i[field] === v) return []
+      if (kind === 'parent' && v !== null && (!parent || !canParent(i, parent, issues))) return []
+      return [{ key: k, [field]: v }]
+    })
+    if (edits.length) editIssues(edits, pickText(kind, edits.map(e => e.key), v))
+    else if (keys.length) setToast({ id: Date.now(), text: kind === 'parent' && v !== null ? '親にできない課題です（親子は1階層まで）' : '変わる課題はありませんでした' })
+  }
+  // 開いている選択肢（セル・操作バー）と、編集中のセル
+  const [pick, setPick] = useState<{ kind: PickKind; keys: string[]; x: number; y: number; anchor?: HTMLElement; above?: boolean } | null>(null)
+  const [editing, setEditing] = useState<EditingCell | null>(null)
+  const closePick = useCallback(() => {
+    setPick(null)
+    setEditing(e => (e?.col === 'hours' ? e : null))
+  }, [])
+  const onCellClick = (e: React.MouseEvent, is: Issue, col: EditCol, sum: boolean) => {
+    if (!canEdit || dragRef.current) return
+    const r = e.currentTarget.getBoundingClientRect()
+    if (col === 'hours') {
+      // 親課題の工数は子の合計なので、ここでは変えない
+      if (sum) return
+      setPick(null)
+      setEditing({ key: is.key, col, part: e.clientY - r.top < r.height / 2 ? 'est' : 'act' })
+      return
+    }
+    setEditing({ key: is.key, col })
+    setPick({ kind: col, keys: [is.key], x: r.left, y: r.bottom + 4, anchor: e.currentTarget as HTMLElement })
+  }
+  const onHoursCommit = (is: Issue, est: string, act: string) => {
+    setEditing(null)
+    const e = parseHours(est), a = parseHours(act)
+    if (e === undefined || a === undefined) {
+      setToast({ id: Date.now(), text: '工数は数で入れてください（例：8、2.5）', err: true })
+      return
+    }
+    const edit: Edit = { key: is.key }
+    if (e !== is.estimatedHours) edit.estimatedHours = e
+    if (a !== is.actualHours) edit.actualHours = a
+    if (Object.keys(edit).length > 1) editIssues([edit], `${is.key} の工数を変えました`)
+  }
+  const endEdit = useCallback(() => setEditing(null), [])
+  // 選択中の課題（今のプロジェクトにあるものだけ、表示の順）
+  const selKeys = useMemo(() => issues.filter(i => selected.has(i.key)).map(i => i.key), [issues, selected])
+  const pickOf = (keys: string[]) => issues.filter(i => keys.includes(i.key))
+  // 行の右クリック
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; keys: string[] } | null>(null)
+  const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  const onRowMenu = (e: React.MouseEvent, is: Issue) => {
+    e.preventDefault()
+    if (!canEdit || dragRef.current) return
+    setPick(null)
+    setRowMenu({ x: e.clientX + 2, y: e.clientY + 2, keys: selected.has(is.key) ? selKeys : [is.key] })
+  }
+  const issueUrl = (key: string) => (project.host && !DEMO ? `https://${project.host}/view/${encodeURIComponent(key)}` : null)
+  const openIssue = (is: Issue) => {
+    const u = issueUrl(is.key)
+    if (u) window.open(u)
+  }
+  // 先行課題の編集・課題の追加
+  const [predsFor, setPredsFor] = useState<string | null>(null)
+  const closePreds = useCallback(() => setPredsFor(null), [])
+  const [adding, setAdding] = useState(false)
+  const closeAdd = useCallback(() => setAdding(false), [])
+  const addIssue = async (d: Draft): Promise<string | null> => {
+    const r = await createIssue(projectKey, d)
+    if (!r.ok) return errorText(r.error)
+    setAdding(false)
+    const shownNow = matches(r.issue, useUi.getState().filters, today, me)
+    setToast({ id: Date.now(), text: `${r.issue.key} を追加しました${shownNow ? '' : '（今の条件では表示されません）'}` })
+    return null
+  }
+  // 条件・表示の保存
+  const [cond, setCond] = useState<{ x: number; y: number; anchor: HTMLElement; initial?: CondKind } | null>(null)
+  const closeCond = useCallback(() => setCond(null), [])
+  const openCond = (el: HTMLElement, initial?: CondKind) => {
+    const r = el.getBoundingClientRect()
+    setCond(c => (c && c.anchor === el ? null : { x: r.left, y: r.bottom + 6, anchor: el, initial }))
+  }
+  const types = useMemo(() => [...new Set(issues.flatMap(i => (i.issueType ? [i.issueType] : [])))], [issues])
+  const [saveV, setSaveV] = useState<{ x: number; y: number; anchor: HTMLElement } | null>(null)
+  const closeSaveV = useCallback(() => setSaveV(null), [])
+
+  // 行のドラッグ：課題に重ねると子に、マイルストーンの見出しに重ねると移す
+  type RowDrop = { id: string; label: string; done: string; edits: Edit[] }
+  const [rowDrag, setRowDrag] = useState<{ grab: Issue; keys: string[]; x: number; y: number; drop: RowDrop | null } | null>(null)
+  const endRowDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => endRowDrag.current?.(), [])
+  const dropAt = (keys: string[], cx: number, cy: number): RowDrop | null => {
+    const el = document.elementFromPoint(cx, cy)?.closest<HTMLElement>('.gbody [data-key], .gbody [data-ms]')
+    if (!el) return null
+    const all = useIssues.getState().issues.filter(i => i.projectKey === projectKey)
+    const cur = new Map(all.map(i => [i.key, i]))
+    const list = keys.flatMap(k => cur.get(k) ?? [])
+    const w = who(keys)
+    if (el.dataset.key) {
+      const t = cur.get(el.dataset.key)
+      if (!t || keys.includes(t.key) || !list.every(i => canParent(i, t, all))) return null
+      const edits = list.filter(i => i.parentKey !== t.key).map(i => ({ key: i.key, parentKey: t.key }))
+      return edits.length ? { id: t.key, label: `${t.key} ${t.summary} の子にする`, done: `${w}を ${t.key} の子にしました`, edits } : null
+    }
+    const id = el.dataset.ms!
+    const ms = id === 'ms:none' ? null : Number(id.slice(3))
+    // 子の課題はマイルストーンへ移すときに親から外す（見出しの下に出るように）
+    const loose = (i: Issue) => !!i.parentKey && !keys.includes(i.parentKey)
+    const edits = list.filter(i => i.milestoneId !== ms || loose(i)).map((i): Edit => ({ key: i.key, milestoneId: ms, ...(loose(i) ? { parentKey: null } : {}) }))
+    if (!edits.length) return null
+    const name = ms === null ? 'マイルストーンなし' : `◆ ${msNames.get(ms) ?? ''}`
+    return { id, label: `${name} へ移す`, done: `${w}を ${name} へ移しました`, edits }
+  }
+  const onRowGrab = (e: React.PointerEvent, is: Issue) => {
+    if (e.button !== 0 || !canEdit || e.ctrlKey || e.metaKey || e.shiftKey || dragRef.current) return
+    endRowDrag.current?.()
+    const keys = selected.has(is.key) ? selKeys : [is.key]
+    const x0 = e.clientX, y0 = e.clientY, el = scroller.current!, wrap = wrapRef.current!
+    let cx = x0, cy = y0, started = false, raf = 0, last: RowDrop | null = null
+    const update = () => {
+      if (!started) {
+        if (Math.hypot(cx - x0, cy - y0) < 5) return
+        started = true
+        dragRef.current = true
+        setToast(null)
+        setPick(null)
+        setRowMenu(null)
+        document.documentElement.classList.add('row-drag')
+      }
+      last = dropAt(keys, cx, cy)
+      const r = wrap.getBoundingClientRect()
+      setRowDrag({ grab: is, keys, x: cx - r.left, y: cy - r.top, drop: last })
+    }
+    // 上下の端に近づいたら自動でスクロール
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      if (!started) return
+      const r = el.getBoundingClientRect(), top = r.top + 44
+      const v = cy < top + 30 ? -Math.ceil((top + 30 - cy) / 3) : cy > r.bottom - 30 ? Math.ceil((cy - r.bottom + 30) / 3) : 0
+      if (!v) return
+      const b = el.scrollTop
+      el.scrollTop += v
+      if (el.scrollTop !== b) update()
+    }
+    raf = requestAnimationFrame(tick)
+    const move = (ev: PointerEvent) => {
+      cx = ev.clientX
+      cy = ev.clientY
+      update()
+    }
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || !started) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      end(false)
+    }
+    const end = (commit: boolean) => {
+      cancelAnimationFrame(raf)
+      endRowDrag.current = null
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', cancel)
+      removeEventListener('blur', cancel)
+      removeEventListener('keydown', key, true)
+      if (!started) return
+      // 離した直後のクリック（行の選択）より後に戻す
+      setTimeout(() => { dragRef.current = false })
+      document.documentElement.classList.remove('row-drag')
+      setRowDrag(null)
+      if (commit && last) editIssues(last.edits, last.done)
+    }
+    const up = (ev: PointerEvent) => end(ev.button === 0)
+    const cancel = () => end(false)
+    endRowDrag.current = cancel
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', cancel)
+    addEventListener('blur', cancel)
+    addEventListener('keydown', key, true)
+  }
+  const lifted = useMemo(() => new Set(rowDrag?.keys ?? []), [rowDrag?.keys])
+  // ガント本体に渡す編集の関数（毎回同じもの）
+  const editLatest = useRef({ onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue })
+  editLatest.current = { onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue }
+  const editStable = useMemo(() => ({
+    cellClick: (e: React.MouseEvent, is: Issue, col: EditCol, sum: boolean) => editLatest.current.onCellClick(e, is, col, sum),
+    hoursCommit: (is: Issue, est: string, act: string) => editLatest.current.onHoursCommit(is, est, act),
+    rowMenu: (e: React.MouseEvent, is: Issue) => editLatest.current.onRowMenu(e, is),
+    rowGrab: (e: React.PointerEvent, is: Issue) => editLatest.current.onRowGrab(e, is),
+    openIssue: (is: Issue) => editLatest.current.openIssue(is)
+  }), [])
+
   // 入力途中の年（例：0002年）などは保存しない
   const setOrigin = (iso: string) => {
     const d = toDay(iso)
@@ -493,6 +717,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const closeXl = useCallback(() => setXlList(null), [])
   const fileBase = `${project.name}_ガント_${toIso(today).replaceAll('-', '')}`
   /** 出力する課題：今の表示条件に合うもの（たたんでいる子も含める） */
+  // 編集の選択肢・メニュー・ダイアログが開いている間も←→で日付を動かさない
+  nudgeKey.current.menuOpen ||= !!(pick || rowMenu || cond || saveV || adding || predsFor || xlList)
   const exportIssues = () => buildRows(issues, milestones, ui.filters, { flat: true, collapsed: new Set(), today, me }).flatMap(r => (r.kind === 'issue' ? [r.issue] : []))
   const onSaved = (path: string | null) => {
     if (path) setToast({ id: Date.now(), text: `${baseName(path)} を保存しました`, file: path })
@@ -523,7 +749,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       sub: 'ガント',
       color: project.color,
       meta: [project.host ?? '', fetchedText(ld?.fetchedAt), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
-      cond: chips(ui.filters, names).map(c => `${c.label}：${c.value}`),
+      cond: chips(ui.filters, names, msNames).map(c => `${c.label}：${c.value}`),
       note: `表示：${ZOOM_LABEL[zoom]}`
     }, body, view.left)
     onSaved(await window.bpm!.saveFile(fileBase, 'html', html))
@@ -586,7 +812,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <i className="ti ti-download" />
           出力
         </button>
-        <Btn icon="plus" pri>課題を追加</Btn>
+        <button className="btn pri" disabled={!canEdit} title={canEdit ? undefined : '読み込みが終わると追加できます'} onClick={() => setAdding(true)}>
+          <i className="ti ti-plus" />
+          課題を追加
+        </button>
       </TopBar>
 
       <div className="bar2">
@@ -599,20 +828,27 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <span style={{ width: 1, height: 16, background: 'var(--line)', margin: '0 4px' }} />
           </>
         )}
-        {chips(ui.filters, names).map(c => (
-          <span key={c.id} className="chip">
+        {chips(ui.filters, names, msNames).map(c => (
+          <span key={c.id} className={`chip ${cond?.initial === c.id ? 'on' : ''}`} role="button" tabIndex={0} title="条件を変える" onClick={e => pickData && openCond(e.currentTarget, c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
             {c.label} <b>{c.value}</b>
-            <i className="ti ti-x" title="条件を外す" onClick={() => ui.removeFilter(c.id)} />
+            <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); ui.removeFilter(c.id) }} />
           </span>
         ))}
-        <span className="chip add">
+        <span className={`chip add ${cond && !cond.initial ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => pickData && openCond(e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
           <i className="ti ti-plus" />
           条件
         </span>
         <div className="sp" />
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
         <Seg items={[['t', 'ツリー'], ['f', 'フラット']]} value={ui.flat ? 'f' : 't'} onChange={v => ui.setFlat(v === 'f')} />
-        <Btn icon="bookmark">表示を保存</Btn>
+        <button className={`btn ${saveV ? 'on' : ''}`} onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect()
+          // 右端をボタンの右端に揃える（幅280px）
+          setSaveV(saveV ? null : { x: r.right - 280, y: r.bottom + 6, anchor: e.currentTarget })
+        }}>
+          <i className="ti ti-bookmark" />
+          表示を保存
+        </button>
       </div>
       {ld?.error && <StaleBanner error={ld.error} fetchedAt={ld.fetchedAt} onRetry={() => void refresh('full', projectKey)} />}
 
@@ -662,7 +898,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           {loading ? <SkeletonRows cols={cols} width={Math.floor(TABLE_W + tw)} />
           : !rows.length ? (
             issues.length ? (
-              <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: () => (['assignee', 'status', 'sort'] as const).forEach(id => ui.removeFilter(id)) }}>
+              <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: () => (['assignee', 'status', 'milestone', 'type', 'keyword', 'sort'] as const).forEach(id => ui.removeFilter(id)) }}>
                 このプロジェクトには課題が {issues.length}件 あります。条件をゆるめると表示されます。
               </Blank>
             ) : (
@@ -686,6 +922,15 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             drag={preview}
             onBarDown={stable.barDown}
             failed={failed}
+            editing={editing}
+            onCellClick={canEdit ? editStable.cellClick : undefined}
+            onHoursCommit={editStable.hoursCommit}
+            onEditEnd={endEdit}
+            onRowMenu={editStable.rowMenu}
+            onRowGrab={canEdit ? editStable.rowGrab : undefined}
+            lifted={lifted}
+            dropOn={rowDrag?.drop?.id ?? null}
+            onOpenIssue={DEMO || !project.host ? undefined : editStable.openIssue}
           />}
         </div>
         {/* 右クリックした日の列を、ヘッダの下から下端まで薄く示す */}
@@ -695,6 +940,21 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         })()}
         {/* 表とガントの境目（ドラッグで件名列の幅を変える）。たたんでいるときは出さない */}
         {/* ドラッグ中、カーソル横に動かす量と件数 */}
+        {rowDrag && (
+          <>
+            <div className="rowghost" style={{ left: rowDrag.x + 14, top: rowDrag.y + 10 }}>
+              <span className="key">{rowDrag.grab.key}</span>
+              {rowDrag.grab.summary}
+              {rowDrag.keys.length > 1 ? <span className="nm">ほか{rowDrag.keys.length - 1}件</span> : rowDrag.grab.assignee && <span className="nm">{names.get(rowDrag.grab.assignee)}</span>}
+            </div>
+            {rowDrag.drop && (
+              <div className="dragpill" style={{ left: rowDrag.x + 16, top: Math.max(48, rowDrag.y - 44) }}>
+                <b>{rowDrag.drop.label}</b>
+                <span className="dim">Esc やめる</span>
+              </div>
+            )}
+          </>
+        )}
         {drag && pill && <DragPill key={drag.edge} drag={drag} items={dragItems} x={pill.x} y={pill.y} />}
         {!ui.folded && (
           <div className={`splitter ${dragging ? 'on' : ''}`} style={{ left: TABLE_W - 1, top: 44 }} title="ドラッグで表の幅を調整" onPointerDown={onSplitDown} />
@@ -750,10 +1010,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <span><kbd>←</kbd><kbd>→</kbd>選択中を1日ずつ</span>
         </div>
       )}
-      {save && !drag ? (
-        <SaveToast save={save} onRetry={() => useData.getState().retryFailed()} onClose={() => useData.getState().dismissFailed()} />
-      ) : toast && !drag && (
-        <div key={toast.id} className="toast" role="status" onMouseEnter={() => setToastHold(true)} onMouseLeave={() => setToastHold(false)}>
+      {save && !drag && <SaveToast save={save} onRetry={() => useData.getState().retryFailed()} onClose={() => useData.getState().dismissFailed()} />}
+      {toast && !drag && (!save?.running || toast.err) && (
+        <div key={toast.id} className={`toast ${save ? 'up' : ''}`} role="status" onMouseEnter={() => setToastHold(true)} onMouseLeave={() => setToastHold(false)}>
           {toast.err ? <span className="ngc"><i className="ti ti-exclamation-mark" /></span> : <span className="okc"><i className="ti ti-check" /></span>}
           {toast.text}
           {toast.undo && <button type="button" onClick={undo}>取り消し</button>}
@@ -766,6 +1025,47 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         </div>
       )}
 
+      {selKeys.length > 0 && !drag && !rowDrag && !adding && !predsFor && canEdit && (
+        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} onClear={() => setSelected(new Set())} onOpen={(k, el) => {
+          if (pick?.above && pick.kind === k) return setPick(null)
+          const bar = el.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect()
+          setPick({ kind: k, keys: selKeys, x: r.left, y: bar.top - 8, anchor: el, above: true })
+        }} />
+      )}
+      {pick && pickData && (
+        <ValuePicker kind={pick.kind} x={pick.x} y={pick.y} anchor={pick.anchor} above={pick.above} targets={pickOf(pick.keys)} data={pickData}
+          onPick={v => { applyPick(pick.kind, pick.keys, v); closePick() }} onClose={closePick} />
+      )}
+      {rowMenu && pickData && (
+        <RowMenu x={rowMenu.x} y={rowMenu.y} targets={pickOf(rowMenu.keys)} data={pickData}
+          canOpen={rowMenu.keys.length === 1 && !!issueUrl(rowMenu.keys[0])}
+          predOk={rowMenu.keys.length === 1 && projectMeta(projectKey)?.predField != null}
+          onOpen={() => { const u = issueUrl(rowMenu.keys[0]); if (u) window.open(u); closeRowMenu() }}
+          onPick={(k, v) => { applyPick(k, rowMenu.keys, v); closeRowMenu() }}
+          onPreds={() => { setPredsFor(rowMenu.keys[0]); closeRowMenu() }}
+          onClose={closeRowMenu} />
+      )}
+      {predsFor && byKey.get(predsFor) && (
+        <PredsDialog issue={byKey.get(predsFor)!} issues={issues} onCancel={closePreds} onSave={keys => {
+          const is = byKey.get(predsFor)!
+          setPredsFor(null)
+          if (keys.join() !== (is.predecessors ?? []).join()) editIssues([{ key: is.key, predecessors: keys }], `${is.key} の先行課題を変えました`)
+        }} />
+      )}
+      {adding && pickData && (
+        <AddIssueDialog projectName={project.name} projectKey={projectKey} data={pickData} onSubmit={addIssue} onCancel={closeAdd} />
+      )}
+      {cond && pickData && (
+        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={ui.filters} me={me} data={pickData} types={types}
+          onChange={p => ui.setFilters(p)} onClose={closeCond} />
+      )}
+      {saveV && (
+        <SaveViewPop x={saveV.x} y={saveV.y} anchor={saveV.anchor} current={ui.view} onClose={closeSaveV} onSave={name => {
+          ui.saveView(name, zoom, projectKey)
+          setSaveV(null)
+          setToast({ id: Date.now(), text: `「${name}」として保存しました（左のメニューから開けます）` })
+        }} />
+      )}
       <Legend forecast={ui.forecast} dates={!ui.folded && (ui.columns.includes('start') || ui.columns.includes('end'))} />
       {outMenu && <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={guard(exportHtml)} onExcel={() => setXlList(exportIssues())} />}
       {xlList && (

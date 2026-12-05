@@ -2,14 +2,20 @@
 // 外側を押す・Esc・ウィンドウの切替で閉じる。画面の端からはみ出さないよう位置を寄せる
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 
-/** anchor：メニューを開いたボタン。押したときはボタン側で開閉するので「外側」とみなさない */
-export function Menu({ x, y, width, anchor, onClose, children, className = 'colmenu' }: { x: number; y: number; width?: number; anchor?: HTMLElement; onClose: () => void; children: ReactNode; className?: string }) {
+/**
+ * anchor：メニューを開いたボタン。押したときはボタン側で開閉するので「外側」とみなさない。
+ * above：y をメニューの下端にする（画面下の操作バーから上へ開く）
+ */
+export function Menu({ x, y, width, anchor, above, onClose, children, className = 'colmenu' }: { x: number; y: number; width?: number; anchor?: HTMLElement; above?: boolean; onClose: () => void; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect()
-    setPos({ left: Math.max(8, Math.min(x, innerWidth - r.width - 8)), top: Math.max(8, Math.min(y, innerHeight - r.height - 8)) })
-  }, [x, y])
+    const top = above ? y - r.height : y
+    const next = { left: Math.max(8, Math.min(x, innerWidth - r.width - 8)), top: Math.max(8, Math.min(top, innerHeight - r.height - 8)) }
+    // 中身が変わって大きさが変わったときも位置を直す（同じ位置なら描き直さない）
+    setPos(p => (p.left === next.left && p.top === next.top ? p : next))
+  })
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Node

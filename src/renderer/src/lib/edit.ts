@@ -1,0 +1,137 @@
+// 課題の変更（画面で変えた項目だけを持つ）と、それをBacklogの更新・追加の項目に直す処理（通信はしない）
+import type { Issue, StatusName } from './types.ts'
+import type { Form } from '../../../shared/writes.ts'
+
+/** 書き換えられる項目 */
+export const EDIT_FIELDS = ['start', 'due', 'assignee', 'status', 'estimatedHours', 'actualHours', 'milestoneId', 'parentKey', 'predecessors'] as const
+export type EditField = (typeof EDIT_FIELDS)[number]
+
+/** 課題の変更。key と、変える項目だけを持つ */
+export type Edit = { key: string } & Partial<Pick<Issue, EditField>>
+
+/** Backlogの状態（プロジェクトごと）・種別 */
+export interface StatusDef { id: number; name: StatusName; color?: string }
+export interface TypeDef { id: number; name: string }
+/** プロジェクトの、書き込みに使う情報 */
+export interface ProjectMeta {
+  projectId: number
+  users: { id: number; name: string }[]
+  statuses: StatusDef[]
+  types: TypeDef[]
+  /** 先行課題の属性ID（対応付けが「なし」ならnull） */
+  predField: number | null
+  /** 課題キー→課題ID（親課題の指定に使う） */
+  idOf: (key: string) => number | undefined
+}
+
+/** 優先度（Backlogで決まっているID） */
+export const PRIORITY_ID = { 高: 2, 中: 3, 低: 4 } as const
+
+/** 変更に入っている項目 */
+export const fieldsOf = (e: Edit): EditField[] => EDIT_FIELDS.filter(f => f in e)
+
+/** 課題に変更を重ねる */
+export function applyEdit(i: Issue, e: Edit): Issue {
+  const out: Issue = { ...i }
+  for (const f of fieldsOf(e)) (out as unknown as Record<string, unknown>)[f] = e[f]
+  return out
+}
+
+/** 変更した項目の、今の値（取り消し・失敗したときに戻すため） */
+export function before(i: Issue, e: Edit): Edit {
+  const out: Edit = { key: i.key }
+  for (const f of fieldsOf(e)) (out as Record<string, unknown>)[f] = i[f]
+  return out
+}
+
+/** 2つの変更をまとめる（後のほうが勝つ） */
+export const mergeEdit = (a: Edit, b: Edit): Edit => ({ ...a, ...b })
+
+const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b)
+
+/** 課題が変更どおりの値になっているか（通信が切れたとき、保存されたかを確かめる） */
+export const applied = (i: Issue, e: Edit): boolean => fieldsOf(e).every(f => same(i[f], e[f]))
+
+class EditError extends Error {}
+
+/** 変更をBacklogの更新の項目にする。担当者・状態・親課題が見つからなければ例外 */
+export function editForm(e: Edit, m: ProjectMeta): Form {
+  const f: Form = {}
+  const num = (v: number | null | undefined) => (v == null ? '' : String(v))
+  if ('start' in e) f.startDate = e.start ?? ''
+  if ('due' in e) f.dueDate = e.due ?? ''
+  if ('assignee' in e) {
+    if (e.assignee == null) f.assigneeId = ''
+    else {
+      const u = m.users.find(x => x.name === e.assignee)
+      if (!u) throw new EditError(`担当者「${e.assignee}」はこのプロジェクトのメンバーではありません`)
+      f.assigneeId = String(u.id)
+    }
+  }
+  if ('status' in e) {
+    const s = m.statuses.find(x => x.name === e.status)
+    if (!s) throw new EditError(`状態「${e.status}」が見つかりません`)
+    f.statusId = String(s.id)
+  }
+  if ('estimatedHours' in e) f.estimatedHours = num(e.estimatedHours)
+  if ('actualHours' in e) f.actualHours = num(e.actualHours)
+  if ('milestoneId' in e) f['milestoneId[]'] = e.milestoneId == null ? [] : [String(e.milestoneId)]
+  if ('parentKey' in e) {
+    if (e.parentKey == null) f.parentIssueId = ''
+    else {
+      const id = m.idOf(e.parentKey)
+      if (id === undefined) throw new EditError(`親課題 ${e.parentKey} が見つかりません`)
+      f.parentIssueId = String(id)
+    }
+  }
+  if ('predecessors' in e) {
+    if (m.predField == null) throw new EditError('「先行課題」の属性が対応付けられていません（設定画面）')
+    f[`customField_${m.predField}`] = (e.predecessors ?? []).join(',')
+  }
+  return f
+}
+export { EditError }
+
+/** 追加する課題の入力 */
+export interface Draft {
+  summary: string
+  typeId: number
+  priority: keyof typeof PRIORITY_ID
+  assignee: string | null
+  milestoneId: number | null
+  parentKey: string | null
+  start: string | null
+  due: string | null
+  estimatedHours: number | null
+}
+
+/** 追加の項目にする（空の項目は送らない） */
+export function draftForm(d: Draft, m: ProjectMeta): Form {
+  const f: Form = { projectId: String(m.projectId), summary: d.summary.trim(), issueTypeId: String(d.typeId), priorityId: String(PRIORITY_ID[d.priority]) }
+  const e: Edit = { key: '' }
+  if (d.assignee) e.assignee = d.assignee
+  if (d.milestoneId != null) e.milestoneId = d.milestoneId
+  if (d.parentKey) e.parentKey = d.parentKey
+  if (d.start) e.start = d.start
+  if (d.due) e.due = d.due
+  if (d.estimatedHours != null) e.estimatedHours = d.estimatedHours
+  return { ...f, ...editForm(e, m) }
+}
+
+/**
+ * 親課題にできる課題か（Backlogは1階層まで）。
+ * 親にする課題は親を持たず、子にする課題は子を持たない。自分自身は不可
+ */
+export function canParent(child: Issue, parent: Issue, all: Issue[]): boolean {
+  if (child.key === parent.key || child.projectKey !== parent.projectKey) return false
+  if (parent.parentKey) return false
+  return !all.some(i => i.parentKey === child.key)
+}
+
+/** 工数の入力（空なら未設定、数でなければ undefined＝受け付けない）。0.25 単位までに丸めない（Backlogは小数2桁まで） */
+export function parseHours(s: string): number | null | undefined {
+  const t = s.trim().replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+  if (t === '') return null
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(t)) return undefined
+  return Number(t)
+}

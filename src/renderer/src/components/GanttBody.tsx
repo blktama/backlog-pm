@@ -1,5 +1,5 @@
 // ガントの本体：表（課題の列）＋時間軸上のバー。画面に入る行と範囲だけ描く（仮想化）
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { type Day, toDay, fmtMD } from '../lib/date.ts'
 import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
 import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
@@ -23,7 +23,7 @@ const STATUS: Record<string, [string, string]> = {
 }
 
 /** スペースで追加した状態は、Backlogの状態の色を薄く敷いて文字をその色にする */
-function statusStyle(is: Issue): { background: string; color: string } {
+export function statusStyle(is: Pick<Issue, 'status' | 'statusColor'>): { background: string; color: string } {
   const c = STATUS[is.status]
   if (c) return { background: c[0], color: c[1] }
   const col = /^#[0-9a-f]{6}$/i.test(is.statusColor ?? '') ? is.statusColor! : '#6B6A66'
@@ -63,7 +63,28 @@ interface Props {
   failed?: ReadonlySet<string>
   /** 予定バーを押した（edge：中央なら move、両端なら start / end） */
   onBarDown: (e: React.PointerEvent, issue: Issue, edge: Edge) => void
+  // ───── 編集（なければ編集できない表示だけ。出力したHTMLなど） ─────
+  /** 編集中のセル（枠を付ける。工数はその場で入力） */
+  editing?: EditingCell | null
+  /** 担当・状態・マイルストーン・工数のセルを押した */
+  onCellClick?: (e: React.MouseEvent, issue: Issue, col: EditCol, sum: boolean) => void
+  /** 工数の入力を確定した（入力のまま。数かどうかは受け取る側で見る） */
+  onHoursCommit?: (issue: Issue, est: string, act: string) => void
+  onEditEnd?: () => void
+  /** 行の右クリック */
+  onRowMenu?: (e: React.MouseEvent, issue: Issue) => void
+  /** キー・件名のセルを押した（行のドラッグの始まり） */
+  onRowGrab?: (e: React.PointerEvent, issue: Issue) => void
+  /** 行のドラッグ中：持ち上げた行と、置き先（課題キーかマイルストーン行のID） */
+  lifted?: ReadonlySet<string>
+  dropOn?: string | null
+  /** Backlogで開く（行にマウスを乗せると件名の右にアイコン） */
+  onOpenIssue?: (issue: Issue) => void
 }
+
+/** その場で編集できる列 */
+export type EditCol = 'assignee' | 'status' | 'milestone' | 'hours'
+export interface EditingCell { key: string; col: EditCol; part?: 'est' | 'act' }
 
 /** 渡すものが変わらなければ描き直さない（ドラッグ中、カーソル横の表示だけ動くとき） */
 export const GanttBody = memo(function GanttBody(p: Props) {
@@ -131,7 +152,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     if (r.kind === 'ms') {
       const due = r.milestone?.due ? toDay(r.milestone.due) : null
       rowEls.push(
-        <div key={r.id} className="rw grp" style={{ top, width: tableW + tw }}>
+        <div key={r.id} className={`rw grp ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw }}>
           <div className="cols">
             <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
               <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
@@ -230,14 +251,25 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         <span className={bad ? 'bad' : ''}>{bottom || '\u00a0'}</span>
       </span>
     )
+    const editingHere = (c: EditCol) => p.editing?.key === is.key && p.editing.col === c
     const cell = (id: Col['id']): ReactNode => {
       switch (id) {
         case 'check': return <span className="ck" onClick={() => p.onToggleSelect(is.key)} />
         case 'key': return <span className="key">{is.key}</span>
-        case 'name': return name
+        case 'name': return (
+          <>
+            {name}
+            {p.onOpenIssue && hoverRow === is.key && !p.lifted?.size && (
+              <i className="ti ti-external-link opn" role="button" tabIndex={0} title="Backlogで開く" onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); p.onOpenIssue!(is) }}
+                onKeyDown={e => { if (e.key === 'Enter') p.onOpenIssue!(is) }} />
+            )}
+          </>
+        )
         case 'assignee': return is.assignee ? <span className="nm" title={is.assignee}>{p.names.get(is.assignee)}</span> : null
         case 'status': return <span className="st" style={statusStyle(is)}>{is.status}</span>
-        case 'hours': return two(r.est === null ? '' : (r.sum ? 'Σ' : '') + r.est, r.act === null ? '' : String(r.act), r.act !== null && r.est !== null && r.act > r.est)
+        case 'hours':
+          if (editingHere('hours') && p.onHoursCommit) return <HoursEdit issue={is} part={p.editing!.part ?? 'est'} onCommit={p.onHoursCommit} onCancel={p.onEditEnd!} />
+          return two(r.est === null ? '' : (r.sum ? 'Σ' : '') + r.est, r.act === null ? '' : String(r.act), r.act !== null && r.est !== null && r.act > r.est)
         case 'start': return ps ? two(fmtMD(ps.start), ac ? fmtMD(ac.start) : '', !!ac && ac.start > ps.start) : null
         case 'end': return ps ? two(fmtMD(ps.end), ac && !ac.running ? fmtMD(ac.end) : '', !!ac && !ac.running && ac.end > ps.end) : null
         case 'diff': {
@@ -256,17 +288,30 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     rowEls.push(
       <div
         key={is.key}
-        className={`rw ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''}`}
+        data-key={is.key}
+        className={`rw ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''}`}
         style={{ top, width: tableW + tw }}
         onMouseEnter={() => setHoverRow(is.key)}
         onMouseLeave={() => setHoverRow(null)}
+        onContextMenu={p.onRowMenu && (e => p.onRowMenu!(e, is))}
       >
         <div className="cols">
-          {cols.map(c => (
-            <div key={c.id} className="c" style={{ width: c.width, ...(c.id === 'check' ? { textAlign: 'center' } : {}) }}>
-              {cell(c.id)}
-            </div>
-          ))}
+          {cols.map(c => {
+            const ec = (c.id === 'assignee' || c.id === 'status' || c.id === 'milestone' || c.id === 'hours') && p.onCellClick ? c.id : null
+            const grab = (c.id === 'key' || c.id === 'name') && p.onRowGrab
+            const ed = ec !== null && editingHere(ec)
+            return (
+              <div
+                key={c.id}
+                className={`c ${ed ? 'edit' : ''} ${grab ? 'drag' : ''}`}
+                style={{ width: c.width, ...(c.id === 'check' ? { textAlign: 'center' } : {}), ...(c.id === 'name' ? { position: 'relative' } : {}) }}
+                onClick={ec && !ed ? e => p.onCellClick!(e, is, ec, r.sum) : undefined}
+                onPointerDown={grab ? e => { if (!(e.target as HTMLElement).closest('.tog, .opn')) p.onRowGrab!(e, is) } : undefined}
+              >
+                {cell(c.id)}
+              </div>
+            )
+          })}
         </div>
         <div className="tl" style={{ width: tw }}>{bars}</div>
       </div>
@@ -326,5 +371,44 @@ function Tooltip({ issue: is, x, y, today, showForecast, view, tableW }: { issue
         </>
       )}
     </div>
+  )
+}
+
+/** 工数のその場入力（上段＝予定、下段＝実績）。Enterで確定、Escでやめる、外を押しても確定 */
+function HoursEdit({ issue, part, onCommit, onCancel }: { issue: Issue; part: 'est' | 'act'; onCommit: (i: Issue, est: string, act: string) => void; onCancel: () => void }) {
+  const [est, setEst] = useState(issue.estimatedHours == null ? '' : String(issue.estimatedHours))
+  const [act, setAct] = useState(issue.actualHours == null ? '' : String(issue.actualHours))
+  const box = useRef<HTMLSpanElement>(null)
+  const done = useRef(false)
+  const commit = () => {
+    if (done.current) return
+    done.current = true
+    onCommit(issue, est, act)
+  }
+  const key = (e: React.KeyboardEvent) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') commit()
+    if (e.key === 'Escape') {
+      done.current = true
+      onCancel()
+    }
+  }
+  // 右横に操作のヒント（モック edit-hours）。表の外にはみ出すので画面に固定して置く
+  const [hint, setHint] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    const c = box.current?.closest('.c')?.getBoundingClientRect()
+    if (c) setHint({ left: c.right + 8, top: c.top + 2 })
+  }, [])
+  return (
+    <span className="two" ref={box} onBlur={e => { if (!box.current?.contains(e.relatedTarget as Node)) commit() }}>
+      {hint && (
+        <span className="dragpill hhint" style={hint}>
+          <span>上段 予定 ／ 下段 実績（h）</span>
+          <span className="dim">Enter 保存　Esc やめる</span>
+        </span>
+      )}
+      <input aria-label="予定時間（h）" inputMode="decimal" value={est} autoFocus={part === 'est'} onChange={e => setEst(e.target.value)} onKeyDown={key} onFocus={e => e.target.select()} />
+      <input aria-label="実績時間（h）" inputMode="decimal" value={act} autoFocus={part === 'act'} onChange={e => setAct(e.target.value)} onKeyDown={key} onFocus={e => e.target.select()} />
+    </span>
   )
 }

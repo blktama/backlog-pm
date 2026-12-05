@@ -3,6 +3,7 @@ import { app, safeStorage } from 'electron'
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ApiError, ApiResult, Method, Query, Space } from '../shared/bridge'
+import { encodeForm, type Form } from '../shared/writes'
 
 interface Stored extends Space { key: string }
 
@@ -55,7 +56,7 @@ export function normalizeOrigin(input: string): string | null {
 const fail = (kind: ApiError['kind'], message: string, status?: number): ApiResult<never> => ({ ok: false, error: { kind, message, status } })
 
 /** APIの呼び出し（APIキーはここで付ける） */
-async function request<T>(origin: string, apiKey: string, method: Method, path: string, query: Query = {}, form?: Record<string, string>): Promise<ApiResult<T>> {
+async function request<T>(origin: string, apiKey: string, method: Method, path: string, query: Query = {}, form?: Form): Promise<ApiResult<T>> {
   // 呼べるのは Backlog API v2 だけ
   if (!/^\/api\/v2\/[A-Za-z0-9_\-/.]+$/.test(path) || path.includes('..')) return fail('input', `使えないAPIです: ${path}`)
   const qs = new URLSearchParams()
@@ -69,7 +70,7 @@ async function request<T>(origin: string, apiKey: string, method: Method, path: 
     res = await fetch(`${origin}${path}?${qs}`, {
       method,
       headers: form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined,
-      body: form ? new URLSearchParams(form).toString() : undefined,
+      body: form ? encodeForm(form) : undefined,
       // 転送先へ APIキーごと送らないよう、リダイレクトはたどらない
       redirect: 'error',
       signal: AbortSignal.timeout(30_000)
@@ -119,7 +120,7 @@ async function storeKey(space: Space, key: string): Promise<void> {
   save(i >= 0 ? all.map((x, j) => (j === i ? stored : x)) : [...all, stored])
 }
 
-export async function api<T>(origin: string, method: Method, path: string, query?: Query, form?: Record<string, string>): Promise<ApiResult<T>> {
+export async function api<T>(origin: string, method: Method, path: string, query?: Query, form?: Form): Promise<ApiResult<T>> {
   const s = load().find(x => x.origin === origin)
   if (!s) return fail('auth', 'スペースが登録されていません')
   let key: string

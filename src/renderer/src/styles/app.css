@@ -412,3 +412,92 @@ body.snap .app{grid-template-columns:1fr}
 .cb input{position:absolute;opacity:0;pointer-events:none}
 .cb:has(input:focus-visible) .ck{outline:2px solid var(--accent);outline-offset:2px}
 .toast button.dim{color:var(--tx2);font-weight:400}
+/* ───── 編集（区切り8：セル編集・選択肢・行メニュー・行のドラッグ・課題の追加・条件・表示の保存・先行課題） ───── */
+.colmenu .o.on{background:var(--hover)}
+.colmenu .o .sub{margin-left:auto;color:var(--tx3);font-size:13px}
+.colmenu .o .cur{margin-left:auto;color:var(--tx);font-size:14px}
+.colmenu .o .dim{color:var(--tx3)}
+.colmenu .srch{width:100%;border:0;border-bottom:1px solid var(--line);padding:5px 7px 8px;font:inherit;font-size:12px;outline:0;margin-bottom:4px;background:none}
+.colmenu.pick{width:208px}
+.colmenu .ms{color:var(--ms)}
+.c.edit .two input{width:100%;border:0;padding:0;font:inherit;line-height:12.5px;background:none;outline:0;color:var(--tx)}
+.c.edit .two input:first-child{color:var(--tx2)}
+.c .opn{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--tx3);background:inherit;padding-left:4px}
+.rw.lift{opacity:.35}
+.rw.drop{background:#EAF1FE;box-shadow:inset 0 0 0 1.5px var(--accent)}
+.rowghost{position:absolute;z-index:8;background:#fff;border-radius:8px;box-shadow:0 14px 30px #00000030,0 2px 6px #00000014;height:32px;display:flex;align-items:center;gap:10px;padding:0 14px 0 12px;font-size:12px;transform:rotate(-1.2deg)}
+.rowghost .key{margin-right:2px}
+.dlg.add{width:540px}
+.dlg .row .inp{margin:0;flex:1;height:30px}
+.dlg .row .dd{min-width:0;flex:1}
+.dlg .row .pair{display:flex;gap:8px;align-items:center;flex:1}
+.dlg .row .pair label{width:auto}
+.dlg .req{color:var(--late);margin-left:2px}
+.pop.savev{width:280px;padding:12px}
+.pop.savev h5{margin:0 0 8px;font-size:12.5px}
+.pop.savev .inp{margin:0 0 8px;height:30px}
+.pop.savev p{margin:0 0 10px;color:var(--tx3);font-size:11.5px;line-height:1.5}
+.pop.savev .ft{display:flex;justify-content:flex-end;gap:6px}
+.dlg.preds{width:480px}
+.prl{padding:0 20px 4px}
+.prl > .o{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px 0 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
+.prl > .o span:nth-child(2){flex:1}
+.prl > .o em{font-style:normal;color:var(--tx3);font-size:11.5px}
+.prl > .o i{color:var(--tx3);font-size:15px}
+.prl .add{position:relative;margin-top:10px}
+.prl .add .inp{margin:0;height:32px}
+.prl .add .colmenu{position:absolute;left:0;right:0;top:36px;width:auto}
+.pop .ms{color:var(--ms)}
+.pop .o em{margin-left:auto;font-style:normal;color:var(--tx3);font-size:11px}
+.pop .o em + i{margin-left:6px}
+.prl .add .colmenu .o em{margin-left:auto}
+.prl .add .colmenu .key{margin-right:6px}
+/* 実装で足したもの：選択肢・メニューの操作感 */
+.pop .o, .colmenu .o{cursor:default}
+.pop .o:hover, .colmenu .o:not(.off):hover{background:var(--hover)}
+.pop .o.off{color:var(--tx3)}
+.pop .scroll{max-height:300px;overflow:auto}
+.pop .empty{padding:6px 7px;color:var(--tx3)}
+.colmenu .o{position:relative}
+.colmenu .subp{position:absolute;top:-6px;left:calc(100% + 2px)}
+.colmenu .kw{width:100%;height:28px;border:1px solid var(--line2);border-radius:6px;padding:0 8px;font:inherit;outline:0;margin:2px 0 4px}
+.colmenu .kw:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2f6feb22}
+.c.edit{position:relative}
+.c .opn:hover{color:var(--tx)}
+.rw .c.drag{cursor:grab}
+html.row-drag, html.row-drag *{cursor:grabbing!important}
+.dlg .row select.dd, .dlg .row input.dd{flex:1;min-width:0;background:#fff;font:inherit;color:var(--tx)}
+.dlg .row .inp input{border:0;outline:0;font:inherit;flex:1;min-width:0;background:none}
+.dlg .formerr{margin:0 20px 10px 128px}
+.chip .lbl{cursor:default}
+.actionbar a{cursor:default}
+.actionbar a:hover{background:#ffffff14}
+.prl .add .inp input{border:0;outline:0;font:inherit;flex:1;background:none}
+.nav.sub a .x{margin-left:auto;font-size:13px;color:var(--tx3);visibility:hidden}
+.nav.sub a:hover .x{visibility:visible}
+/* デザインレビューで直した分 */
+.dragpill.hhint{position:fixed;z-index:30;padding:5px 9px;font-size:11.5px;line-height:normal}
+.c .dragpill.hhint, .c .dragpill.hhint > span{color:#fff}
+.c .dragpill.hhint > span.dim{color:#ffffff99}
+.c.edit .two input{border-radius:2px}
+.c.edit .two input:focus{box-shadow:0 1px 0 var(--accent)}
+.rw .cols{--rb:var(--panel)}
+.rw.hov .cols{--rb:#FAFAF9}
+.rw.sel .cols{--rb:var(--sel)}
+.c .opn{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:6px;right:4px;padding:0 0 0 6px;box-sizing:content-box;background:linear-gradient(90deg,transparent 0,var(--rb) 6px);cursor:pointer}
+.c .opn:hover{color:var(--tx);background:linear-gradient(90deg,transparent 0,var(--rb) 6px,var(--hover) 6px)}
+.c .opn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pop .o.kb{background:var(--hover)}
+.pop .o.on:not(.kb){font-weight:600}
+.pop .kbonly{position:absolute;width:0;height:0;opacity:0;border:0;padding:0}
+.colmenu .o:focus-visible,.pop .o:focus-visible{background:var(--hover);outline:2px solid var(--accent);outline-offset:-2px}
+.actionbar a:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.chip[role=button]{cursor:pointer}
+.chip[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.prl > .o span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prl > .o i[role=button]{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:6px;cursor:pointer}
+.prl > .o i[role=button]:hover{background:var(--hover);color:var(--tx)}
+.prl > .o i[role=button]:focus-visible{outline:2px solid var(--accent)}
+.dlg .row .dd{height:30px}
+.rowghost{pointer-events:none}
+.toast.up{bottom:112px}
