@@ -8,6 +8,12 @@ A desktop Gantt chart app for [Backlog](https://backlog.com/) (by Nulab) that sh
 
 ![ガント画面 / Gantt view](mockups/gantt.png)
 
+> **非公式ツールです。** 株式会社ヌーラボおよびBacklogとは関係がなく、公式に提供・保証されたものではありません。BacklogのAPIを使ってデータを読み書きします。利用は自己責任でお願いします（作者は一切の責任を負いません）。
+>
+> **Unofficial tool.** Not affiliated with, endorsed by, or supported by Nulab Inc. or Backlog. It reads and writes your data through the Backlog API. Use at your own risk; the author accepts no liability.
+
+ライセンス / License: [MIT](LICENSE)
+
 ---
 
 ## 日本語
