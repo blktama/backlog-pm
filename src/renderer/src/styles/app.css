@@ -620,4 +620,3 @@ html.side-drag .app{transition:none}
 .dlg.add{width:min(820px,calc(100vw - 80px))}
 .dlg.add .ta{min-height:200px;max-height:50vh}
 .chip.btnchip{cursor:pointer}.chip.btnchip:hover,.chip.btnchip.on{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line2)}
-.bar2 .seg{margin-left:4px}
