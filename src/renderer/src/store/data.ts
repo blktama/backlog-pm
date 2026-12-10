@@ -369,17 +369,17 @@ export function moveProject(from: string, to: string, after: boolean): void {
 
 let extSeq = 0
 /**
- * 登録していないプロジェクトの課題のうち、メンバー（登録したプロジェクトの参加者）が担当しているものを読む。
+ * 登録していないプロジェクトの課題のうち、people（登録したプロジェクトで課題を担当している人）が担当しているものを読む。
  * 担当者でまとめて問い合わせる（100件ずつ）。since 以降に期限がある課題だけ（ヒートマップの期間に入るもの）。
  * 取れるのは APIキーの持ち主が参加しているプロジェクトの課題だけ。実績のカスタム属性は対応付けがないので使わない
  */
-export async function loadExternal(since: string): Promise<void> {
+export async function loadExternal(since: string, people: string[]): Promise<void> {
   const seq = ++extSeq
   set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined } }))
   if (DEMO) {
     const st = get()
     const registered = new Set(st.projects.map(p => p.key))
-    const issues = DEMO_EXT_ISSUES.filter(i => !registered.has(i.projectKey) && (i.due ?? '') >= since)
+    const issues = DEMO_EXT_ISSUES.filter(i => !registered.has(i.projectKey) && people.includes(i.assignee ?? '') && (i.due ?? '') >= since)
     const projects = [...new Set(issues.map(i => i.projectKey))].map(k => ({ key: k, name: DEMO_ALL_PROJECTS.find(p => p.key === k)?.name ?? k, host: DEMO_SPACE.host }))
     if (seq === extSeq) set({ ext: { state: 'ok', issues, projects } })
     return
@@ -392,7 +392,8 @@ export async function loadExternal(since: string): Promise<void> {
     for (const sp of st.spaces) {
       const mine = st.projects.filter(p => p.host === sp.host)
       const registered = new Set(mine.flatMap(p => (p.id != null ? [p.id] : [])))
-      const ids = [...new Set(mine.flatMap(p => st.meta[p.key]?.users.map(u => u.id) ?? []))]
+      // プロジェクトに参加しているだけの人は問い合わせない（名前で照らし合わせる）
+      const ids = [...new Set(mine.flatMap(p => st.meta[p.key]?.users.filter(u => people.includes(u.name)).map(u => u.id) ?? []))]
       if (!ids.length) continue
       const raws: BIssue[] = []
       for (let offset = 0; ; offset += 100) {

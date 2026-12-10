@@ -45,6 +45,13 @@ export function MembersView() {
   const weeks = useMemo(() => weekStarts(origin, WEEKS), [origin])
 
   const spaceMembers = useData(s => s.members)
+  // 登録外の課題を見る人：登録したプロジェクト（条件で選んだもの）で課題を担当している人だけ。
+  // プロジェクトに参加しているだけの人は出さない（Backlogでは関係の薄い人も参加していることが多い）
+  const managed = useMemo(
+    () => [...new Set(loadIssues(all, { projects: prefs.projects, statuses: null }).map(i => i.assignee!))].sort(),
+    [all, prefs.projects]
+  )
+  const managedKey = managed.join('\n')
   // 登録していないプロジェクトの課題（オンのときだけ読む。ヒートマップの最初の週の前の週以降に期限があるもの）
   const ext = useData(s => s.ext)
   const ready = useData(s => s.ready)
@@ -53,9 +60,9 @@ export function MembersView() {
   useEffect(() => {
     if (!prefs.external || !ready) return
     // プロジェクトの読み込みが続くあいだは待ってから1回だけ読む
-    const t = setTimeout(() => void loadExternal(since), 400)
+    const t = setTimeout(() => void loadExternal(since, managedKey ? managedKey.split('\n') : []), 400)
     return () => clearTimeout(t)
-  }, [prefs.external, ready, since, loadTick])
+  }, [prefs.external, ready, since, loadTick, managedKey])
   // 負荷に数える課題と、それを持つ人（ヒートマップとガントで同じ基準）
   const issues = useMemo(() => {
     const mine = loadIssues(all, { projects: prefs.projects, statuses: prefs.statuses })
@@ -63,9 +70,9 @@ export function MembersView() {
     // 登録外：メンバーが担当している課題。Backlogで足した状態は、未完了の状態を選んでいれば数える
     const st = prefs.statuses
     const others = loadIssues(ext.issues, { projects: null, statuses: null }).filter(i =>
-      spaceMembers.includes(i.assignee!) && (!st || st.includes(i.status) || (!ALL_STATUS.includes(i.status) && st.some(x => x !== '完了'))))
+      managed.includes(i.assignee!) && (!st || st.includes(i.status) || (!ALL_STATUS.includes(i.status) && st.some(x => x !== '完了'))))
     return [...mine, ...others]
-  }, [all, prefs.projects, prefs.statuses, prefs.external, ext.issues, spaceMembers])
+  }, [all, prefs.projects, prefs.statuses, prefs.external, ext.issues, managed])
   // プロジェクトはコードでなく名前で出す。登録外のプロジェクトは灰色の点
   const registered = useData(s => s.projects)
   const pjList = useMemo(
@@ -332,7 +339,7 @@ export function MembersView() {
         {prefs.external && ext.state === 'loading' && <span className="extnote"><i className="ti ti-loader-2 spin" />登録外のプロジェクトを読み込み中…</span>}
         {prefs.external && ext.state === 'error' && (
           <span className="extnote bad" title={ext.error?.message}><i className="ti ti-alert-triangle" />登録外のプロジェクトを読み込めませんでした（{errorText(ext.error!)}）
-            <a onClick={() => void loadExternal(since)}>再試行</a></span>
+            <a onClick={() => void loadExternal(since, managed)}>再試行</a></span>
         )}
         <div className="sp" />
         <button type="button" className={`btn ${saveV ? 'on' : ''}`} onClick={e => {
