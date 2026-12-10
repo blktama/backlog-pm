@@ -12,6 +12,9 @@ interface SettingsState {
   picked: Record<string, PickedProject[]>
   /** 'origin|プロジェクトID' ごとの対応付け。null は「なし」を選んだ */
   maps: Record<string, Partial<FieldMap>>
+  /** 左メニューのプロジェクトの並び順（プロジェクトキー。ドラッグで並べ替えた順） */
+  order: string[]
+  setOrder: (keys: string[]) => void
   setPicked: (origin: string, list: PickedProject[]) => void
   setMap: (origin: string, projectId: number, field: keyof FieldMap, id: number | null) => void
   forget: (origin: string) => void
@@ -24,6 +27,8 @@ export const useSettings = create<SettingsState>()(
     set => ({
       picked: {},
       maps: {},
+      order: [],
+      setOrder: keys => set({ order: keys }),
       setPicked: (origin, list) => set(s => ({ picked: { ...s.picked, [origin]: list } })),
       setMap: (origin, projectId, field, id) =>
         set(s => {

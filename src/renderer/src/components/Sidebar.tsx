@@ -1,7 +1,7 @@
 // 左メニュー（プロジェクト一覧・メンバー・保存した表示）。Ctrl+Bでたたむとアイコンだけのレールになる
 import { useState } from 'react'
 import { SIDE_W, useUi } from '../store/ui.ts'
-import { hideProject, showProject, useData } from '../store/data.ts'
+import { hideProject, moveProject, showProject, useData } from '../store/data.ts'
 import { Menu } from './Menu.tsx'
 import { likeMatch } from '../lib/names.ts'
 import { keyLabel } from '../store/mode.ts'
@@ -25,8 +25,25 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const cur = (key: string) => (screen.kind === 'gantt' || screen.kind === 'plan') && screen.projectKey === key
   const me = spaces[0]
   // 名前だけを1行で出す（長い名前は省略し、マウスを乗せると全体）。たたんだときはキーの頭4文字
+  // ドラッグで並べ替える（同じスペースの中だけ）。drop＝落とす先（そのプロジェクトの前か後ろ）
+  const [drag, setDrag] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ key: string; after: boolean } | null>(null)
+  const endDrag = () => { setDrag(null); setDrop(null) }
   const item = (p: Project) => (
-    <a key={p.key} className={cur(p.key) ? 'on' : ''} title={p.name} onClick={() => setScreen({ kind: screen.kind === 'plan' ? 'plan' : 'gantt', projectKey: p.key })}>
+    <a key={p.key} className={`${cur(p.key) ? 'on' : ''} ${drag === p.key ? 'dragging' : ''} ${drop?.key === p.key ? (drop.after ? 'dropa' : 'dropb') : ''}`} title={p.name}
+      draggable={!rail}
+      onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.key); setDrag(p.key) }}
+      onDragOver={e => {
+        const from = projects.find(x => x.key === drag)
+        if (!from || from.host !== p.host) return
+        e.preventDefault()
+        const r = e.currentTarget.getBoundingClientRect()
+        const after = e.clientY > r.top + r.height / 2
+        if (drop?.key !== p.key || drop.after !== after) setDrop({ key: p.key, after })
+      }}
+      onDrop={e => { e.preventDefault(); if (drag && drop) moveProject(drag, drop.key, drop.after); endDrag() }}
+      onDragEnd={endDrag}
+      onClick={() => setScreen({ kind: screen.kind === 'plan' ? 'plan' : 'gantt', projectKey: p.key })}>
       <span className="dot" style={{ background: p.color }} />
       <span className="pnm">{p.name}</span>
       <em>{p.key.slice(0, 4)}</em>

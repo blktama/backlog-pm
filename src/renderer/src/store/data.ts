@@ -263,6 +263,8 @@ async function loadSpaces(): Promise<void> {
       projects.push({ key: p.key, name: p.name, id: p.id, host: s.host, color: PROJECT_COLORS[projects.length % PROJECT_COLORS.length] })
     }
   }
+  // 色を決めたあとで、左メニューで並べ替えた順にする（並べ替えても色は変わらない）
+  sortByOrder(projects, useSettings.getState().order)
   const keys = new Set(projects.map(p => p.key))
   set(st => ({
     spaceProjects,
@@ -333,6 +335,24 @@ export async function removeSpace(origin: string): Promise<void> {
   await window.bpm!.removeSpace(origin)
   useSettings.getState().forget(origin)
   await refresh('full')
+}
+
+/** 並べ替えた順に並べる（順番を決めていないプロジェクトは後ろに、元の順のまま） */
+function sortByOrder(projects: Project[], order: string[]): void {
+  const rank = (k: string) => { const n = order.indexOf(k); return n < 0 ? Infinity : n }
+  const idx = new Map(projects.map((p, i) => [p.key, i]))
+  projects.sort((a, b) => rank(a.key) - rank(b.key) || idx.get(a.key)! - idx.get(b.key)!)
+}
+
+/** 左のメニューでプロジェクトを並べ替える（from のプロジェクトを to のプロジェクトの前／後ろへ） */
+export function moveProject(from: string, to: string, after: boolean): void {
+  if (from === to) return
+  const keys = get().projects.map(p => p.key).filter(k => k !== from)
+  const at = keys.indexOf(to)
+  if (at < 0) return
+  keys.splice(after ? at + 1 : at, 0, from)
+  useSettings.getState().setOrder(keys)
+  set(s => ({ projects: keys.map(k => s.projects.find(p => p.key === k)!).filter(Boolean) }))
 }
 
 /** 左のメニューにプロジェクトを足す（そのプロジェクトだけ読み込む） */

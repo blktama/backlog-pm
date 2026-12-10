@@ -13,7 +13,7 @@ import { DEMO, MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SaveToast, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, matches, SORT_LABEL, type Filters } from '../lib/tree.ts'
+import { buildRows, effectiveFilters, matches, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
@@ -48,6 +48,9 @@ function chips(f: Filters, names: Map<string, string>, msNames: Map<number, stri
 
 /** 起点へ戻したとき、表の右端から起点までの余白（px） */
 const ORIGIN_PAD = 40
+
+/** 列の見出しを押したときの並べ替え（並べ替えられる列だけ） */
+const COL_SORT: Partial<Record<string, SortKey>> = { key: 'key', assignee: 'assignee', status: 'status', start: 'start', end: 'due' }
 
 export function GanttView({ projectKey }: { projectKey: string }) {
   const ui = useUi()
@@ -85,11 +88,19 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const issues = useMemo(() => allIssues.filter(i => i.projectKey === projectKey), [allIssues, projectKey])
   const allMilestones = useData(s => s.milestones)
   const milestones = useMemo(() => allMilestones.filter(m => m.projectKey === projectKey), [allMilestones, projectKey])
+  // このプロジェクトの状態（Backlogの並び順。読めなければ標準の4つと課題に出てくる状態）
+  const metaStatuses = useData(s => s.meta[projectKey]?.statuses)
+  const statusOrder = useMemo(
+    () => (metaStatuses ? metaStatuses.map(s => s.name) : [...new Set([...STD_STATUS_ORDER, ...issues.map(i => i.status)])]),
+    [metaStatuses, issues]
+  )
+  // 条件のうち、このプロジェクトで効くもの（ほかのプロジェクトで足した状態は外す。条件自体は消さない）
+  const filters = useMemo(() => effectiveFilters(ui.filters, statusOrder), [ui.filters, statusOrder])
   // 行（ツリー・フィルタ・ソート）
   const collapsed = useMemo(() => new Set(prefs.collapsed ?? []), [prefs.collapsed])
   const rows = useMemo(
-    () => buildRows(issues, milestones, ui.filters, { flat: ui.flat, collapsed, today, me }),
-    [issues, milestones, ui.filters, ui.flat, collapsed, me]
+    () => buildRows(issues, milestones, filters, { flat: ui.flat, collapsed, today, me, statusOrder }),
+    [issues, milestones, filters, ui.flat, collapsed, me, statusOrder]
   )
   // 開いたときの位置：表示条件に合う課題のうち、一番古い予定の開始日（なければ今週の月曜）
   const origin = useMemo(() => {
@@ -589,7 +600,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     const r = await createIssue(projectKey, d)
     if (!r.ok) return errorText(r.error)
     setAdding(false)
-    const shownNow = matches(r.issue, useUi.getState().filters, today, me)
+    const shownNow = matches(r.issue, effectiveFilters(useUi.getState().filters, statusOrder), today, me)
     setToast({ id: Date.now(), text: `${r.issue.key} を追加しました${shownNow ? '' : '（今の条件では表示されません）'}` })
     return null
   }
@@ -724,7 +735,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   /** 出力する課題：今の表示条件に合うもの（たたんでいる子も含める） */
   // 編集の選択肢・メニュー・ダイアログが開いている間も←→で日付を動かさない
   nudgeKey.current.menuOpen ||= !!(pick || rowMenu || cond || saveV || adding || predsFor || xlList)
-  const exportIssues = () => buildRows(issues, milestones, ui.filters, { flat: true, collapsed: new Set(), today, me }).flatMap(r => (r.kind === 'issue' ? [r.issue] : []))
+  const exportIssues = () => buildRows(issues, milestones, filters, { flat: true, collapsed: new Set(), today, me, statusOrder }).flatMap(r => (r.kind === 'issue' ? [r.issue] : []))
   const onSaved = (path: string | null) => {
     if (path) setToast({ id: Date.now(), text: `${baseName(path)} を保存しました`, file: path })
   }
@@ -754,7 +765,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       sub: 'ガント',
       color: project.color,
       meta: [project.host ?? '', fetchedText(ld?.fetchedAt), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
-      cond: chips(ui.filters, names, msNames).map(c => `${c.label}：${c.value}`),
+      cond: chips(filters, names, msNames).map(c => `${c.label}：${c.value}`),
       note: `表示：${ZOOM_LABEL[zoom]}`
     }, body, view.left)
     onSaved(await window.bpm!.saveFile(fileBase, 'html', html))
@@ -820,7 +831,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <span style={{ width: 1, height: 16, background: 'var(--line)', margin: '0 4px' }} />
           </>
         )}
-        {chips(ui.filters, names, msNames).map(c => (
+        {chips(filters, names, msNames).map(c => (
           <span key={c.id} className={`chip ${cond?.initial === c.id ? 'on' : ''}`} role="button" tabIndex={0} title="条件を変える" onClick={e => pickData && openCond(e.currentTarget, c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
             {c.label} <b>{c.value}</b>
             <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); ui.removeFilter(c.id) }} />
@@ -868,7 +879,13 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <div className="hd" style={{ width: Math.floor(TABLE_W + tw) }} onContextMenu={onHeaderMenu}>
             <div className="cols">
               {cols.map(c => (
-                <div key={c.id} className="c" style={{ width: c.width }}>
+                <div key={c.id} className={`c ${COL_SORT[c.id] ? 'sortable' : ''}`} style={{ width: c.width }}
+                  title={COL_SORT[c.id] ? `${SORT_LABEL[COL_SORT[c.id]!]}で並べ替え（もう一度押すと逆順）` : undefined}
+                  onClick={COL_SORT[c.id] ? () => {
+                    const k = COL_SORT[c.id]!
+                    const cur = ui.filters.sort
+                    ui.setFilters({ sort: { key: k, asc: cur?.key === k ? !cur.asc : true } })
+                  } : undefined}>
                   {c.id === 'check' ? (
                     <i
                       className={`ti ti-columns-3 colbtn ${menu?.kind === 'cols' ? 'on' : ''}`}
@@ -879,6 +896,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
                       }}
                     />
                   ) : c.label}
+                  {COL_SORT[c.id] && ui.filters.sort?.key === COL_SORT[c.id] && <i className={`ti ti-arrow-${ui.filters.sort?.asc ? 'up' : 'down'} sarr`} />}
                   {/* 件名の右端：ドラッグで件名の幅を変える（ダブルクリックで元に戻す） */}
                   {c.id === 'name' && (
                     <span className={`csz ${dragging ? 'on' : ''}`} title="ドラッグで件名の幅を変える（ダブルクリックで元に戻す）"

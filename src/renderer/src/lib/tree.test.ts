@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { buildRows, NO_FILTERS, type Filters, type Row } from './tree.ts'
+import { buildRows, comparator, effectiveFilters, NO_FILTERS, type Filters, type Row } from './tree.ts'
 import { DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
 
 // デモデータのうち、モックと見比べる基幹刷新（KAN）だけ
@@ -90,4 +90,21 @@ test('マイルストーン・種別・キーワードで絞る（どれもAND�
   assert.deepEqual(keys({ ...NO_FILTERS, keyword: 'api設計' }).sort(), DEMO_ISSUES.filter(i => /API設計/i.test(i.summary)).map(i => i.key).sort())
   assert.deepEqual(keys({ ...NO_FILTERS, keyword: 'kan-14' }), ['KAN-14'])
   assert.ok(keys({ ...NO_FILTERS, types: ['要望'] }).every(k => DEMO_ISSUES.find(i => i.key === k)!.issueType === '要望'))
+})
+
+test('ほかのプロジェクトで足した状態は効かせない（条件自体は残す）', () => {
+  const names = ['未対応', '処理中', '処理済み', '完了']
+  const f: Filters = { ...NO_FILTERS, statuses: ['処理中', 'レビュー待ち'] }
+  assert.deepEqual(effectiveFilters(f, names).statuses, ['処理中'])
+  assert.deepEqual(effectiveFilters(f, [...names, 'レビュー待ち']), f)
+  // 効く状態がひとつもなければ状態では絞らない
+  assert.equal(effectiveFilters({ ...NO_FILTERS, statuses: ['レビュー待ち'] }, names).statuses, null)
+  assert.deepEqual(f.statuses, ['処理中', 'レビュー待ち'])
+})
+
+test('状態で並べ替える：プロジェクトの状態の順、知らない状態は後ろ', () => {
+  const order = ['未対応', 'レビュー待ち', '処理中', '完了']
+  const is = ['完了', '謎', '処理中', 'レビュー待ち', '未対応'].map((st, n) => ({ ...DEMO_ISSUES[n], status: st }))
+  assert.deepEqual([...is].sort(comparator({ key: 'status', asc: true }, order)).map(i => i.status), ['未対応', 'レビュー待ち', '処理中', '完了', '謎'])
+  assert.deepEqual([...is].sort(comparator({ key: 'status', asc: false }, order)).map(i => i.status)[0], '謎')
 })

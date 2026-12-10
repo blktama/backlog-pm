@@ -2,8 +2,8 @@
 import { type Day, toDay, mondayOf } from './date.ts'
 import type { Issue, Milestone, StatusName } from './types.ts'
 
-export type SortKey = 'due' | 'start' | 'actualEnd' | 'key' | 'assignee'
-export const SORT_LABEL: Record<SortKey, string> = { due: '完了予定日', start: '開始日', actualEnd: '実績終了日', key: '課題キー', assignee: '担当者' }
+export type SortKey = 'due' | 'start' | 'actualEnd' | 'key' | 'assignee' | 'status'
+export const SORT_LABEL: Record<SortKey, string> = { due: '完了予定日', start: '開始日', actualEnd: '実績終了日', key: '課題キー', assignee: '担当者', status: '状態' }
 
 export interface Filters {
   /** 担当者（フルネーム。'未割当' と '自分' も可）。null＝条件なし */
@@ -48,6 +48,23 @@ export interface BuildOptions {
   today: Day
   /** 「自分」のフルネーム */
   me: string
+  /** 状態の並び順（プロジェクトの状態の順。なければ標準の4つ） */
+  statusOrder?: readonly string[]
+}
+
+/** 標準の状態の順 */
+export const STD_STATUS_ORDER: readonly string[] = ['未対応', '処理中', '処理済み', '完了']
+
+/**
+ * そのプロジェクトで効く条件にする。状態はプロジェクトごとに追加できるので、
+ * このプロジェクトにない状態は外す（条件自体は消さずに持っておき、別のプロジェクトでは効く）。
+ * 効く状態がひとつも残らなければ、状態では絞らない
+ */
+export function effectiveFilters(f: Filters, statusNames: readonly string[]): Filters {
+  if (!f.statuses) return f
+  const eff = f.statuses.filter(s => statusNames.includes(s))
+  if (eff.length === f.statuses.length) return f
+  return { ...f, statuses: eff.length ? eff : null }
 }
 
 const NONE = 'ms:none'
@@ -79,11 +96,13 @@ export function compareKey(a: string, b: string): number {
 }
 
 /** 並べ替えの比較。日付・担当者が未設定のものは昇順・降順にかかわらず末尾。同順位はキー順 */
-export function comparator(sort: Filters['sort']): (a: Issue, b: Issue) => number {
+export function comparator(sort: Filters['sort'], statusOrder: readonly string[] = STD_STATUS_ORDER): (a: Issue, b: Issue) => number {
   const key = sort?.key ?? 'start'
   const dir = sort ? (sort.asc ? 1 : -1) : 1
-  const val = (i: Issue): string | null =>
-    key === 'due' ? i.due : key === 'start' ? i.start : key === 'actualEnd' ? i.actualEnd : key === 'assignee' ? i.assignee : null
+  // 状態はプロジェクトの状態の順（知らない状態は後ろ）
+  const rank = (s: string) => { const n = statusOrder.indexOf(s); return n < 0 ? statusOrder.length : n }
+  const val = (i: Issue): string | number | null =>
+    key === 'due' ? i.due : key === 'start' ? i.start : key === 'actualEnd' ? i.actualEnd : key === 'assignee' ? i.assignee : key === 'status' ? rank(i.status) : null
   return (a, b) => {
     if (key !== 'key') {
       const va = val(a), vb = val(b)
@@ -101,7 +120,7 @@ const sum = (xs: (number | null)[]): number | null => (xs.some(x => x !== null) 
 
 export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, o: BuildOptions): Row[] {
   const ok = (i: Issue) => matches(i, f, o.today, o.me)
-  const cmp = comparator(f.sort)
+  const cmp = comparator(f.sort, o.statusOrder)
   const keys = new Set(issues.map(i => i.key))
   const children = new Map<string, Issue[]>()
   for (const i of issues) if (i.parentKey && keys.has(i.parentKey)) children.set(i.parentKey, [...(children.get(i.parentKey) ?? []), i])
