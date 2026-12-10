@@ -626,3 +626,6 @@ html.side-drag .app{transition:none}
 .nav a.dragging{opacity:.45}
 .nav a.dropb{box-shadow:inset 0 2px 0 var(--accent)}
 .nav a.dropa{box-shadow:inset 0 -2px 0 var(--accent)}
+/* 何もない所をつかんでスクロール：手のひら（バーの上は今までどおり） */
+.gscroll .tl{cursor:grab}
+.gscroll.panning,.gscroll.panning *{cursor:grabbing!important;user-select:none}
