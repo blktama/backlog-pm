@@ -510,7 +510,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
 }
 
 /** 表示を保存（モック save-view） */
-export function SaveViewPop({ x, y, anchor, current, onSave, onClose }: { x: number; y: number; anchor?: HTMLElement; current: string | null; onSave: (name: string) => void; onClose: () => void }) {
+export function SaveViewPop({ x, y, anchor, current, onSave, onClose, note = '今の条件・並べ替え・列・表示単位を' }: { x: number; y: number; anchor?: HTMLElement; current: string | null; onSave: (name: string) => void; onClose: () => void; note?: string }) {
   const [name, setName] = useState(current ?? '')
   const ok = name.trim().length > 0
   return (
@@ -518,7 +518,7 @@ export function SaveViewPop({ x, y, anchor, current, onSave, onClose }: { x: num
       <form onSubmit={e => { e.preventDefault(); if (ok) { onSave(name.trim()); onClose() } }}>
         <h5>表示を保存</h5>
         <div className="inp"><input autoFocus value={name} maxLength={40} placeholder="表示の名前" onChange={e => setName(e.target.value)} /></div>
-        <p>今の条件・並べ替え・列・表示単位を、左メニューの「保存した表示」に足します。同じ名前なら上書きします。</p>
+        <p>{note}、左メニューの「保存した表示」に足します。同じ名前なら上書きします。</p>
         <div className="ft">
           <button type="button" className="btn" onClick={onClose}>やめる</button>
           <button type="submit" className="btn pri" disabled={!ok}>保存</button>

@@ -16,6 +16,7 @@ import type { Issue, StatusName } from '../lib/types.ts'
 import { planStyle } from '../components/GanttBody.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
+import { SaveViewPop } from '../components/Edit.tsx'
 import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
 
@@ -32,6 +33,10 @@ const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完
 export function MembersView() {
   const prefs: MembersPrefs = useUi(s => s.members)
   const setMembers = useUi(s => s.setMembers)
+  const curView = useUi(s => s.view)
+  const saveMembersView = useUi(s => s.saveMembersView)
+  /** 表示を保存のポップ */
+  const [saveV, setSaveV] = useState<{ x: number; y: number; anchor: HTMLElement } | null>(null)
   const all = useIssues(s => s.issues)
   const saved = prefs.origin ? toDay(prefs.origin) : NaN
   // ヒートマップは週単位なので起点はその週の月曜に揃える
@@ -301,7 +306,19 @@ export function MembersView() {
         <Seg items={[['open', '未完了だけ'], ['all', 'すべて']] as ['open' | 'all', string][]}
           value={prefs.statuses && sameSet(prefs.statuses, NOT_DONE) ? 'open' : prefs.statuses ? ('' as 'open') : 'all'}
           onChange={v => setMembers({ statuses: v === 'open' ? NOT_DONE : null })} />
+        <div className="sp" />
+        <button type="button" className={`btn ${saveV ? 'on' : ''}`} onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setSaveV(saveV ? null : { x: r.right - 280, y: r.bottom + 6, anchor: e.currentTarget })
+        }}>
+          <i className="ti ti-bookmark" />
+          表示を保存
+        </button>
       </div>
+      {saveV && (
+        <SaveViewPop x={saveV.x} y={saveV.y} anchor={saveV.anchor} current={curView} note="今の条件（プロジェクト・状態・課題数／予定時間）を"
+          onClose={() => setSaveV(null)} onSave={name => { saveMembersView(name); setSaveV(null) }} />
+      )}
       {cond && (() => {
         const r = cond.el.getBoundingClientRect()
         return (

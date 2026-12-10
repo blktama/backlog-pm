@@ -51,6 +51,9 @@ export interface SavedView {
   overlay: boolean
   columns: ColId[]
   zoom: Zoom
+  /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件で開く */
+  screen?: 'members'
+  members?: Pick<MembersPrefs, 'projects' | 'statuses' | 'metric'>
 }
 
 /** メンバー画面の表示（起点は画面ごとに記憶） */
@@ -108,6 +111,8 @@ interface UiState {
   setFilters: (p: Partial<Filters>) => void
   /** 今の表示を名前を付けて保存（同じ名前は上書き）。zoom は今のプロジェクトの表示単位 */
   saveView: (name: string, zoom: Zoom, projectKey: string) => void
+  /** メンバー画面の今の条件（プロジェクト・状態・課題数／予定時間）を保存 */
+  saveMembersView: (name: string) => void
   /** 保存した表示に切り替える。表示単位は渡したプロジェクトに当てる */
   applyView: (name: string, projectKey: string | null) => void
   removeView: (name: string) => void
@@ -164,7 +169,8 @@ export const useUi = create<UiState>()(
       members: MEMBERS_PREFS,
       excelCols: ['assignee', 'plan'],
       toggleExcelCol: c => set(s => ({ excelCols: s.excelCols.includes(c) ? s.excelCols.filter(x => x !== c) : [...s.excelCols, c] })),
-      setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p } })),
+      // 条件（プロジェクト・状態・数え方）を変えたら、保存した表示からは外れる
+      setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p }, view: 'projects' in p || 'statuses' in p || 'metric' in p ? null : s.view })),
       plan: DEFAULT_PLAN,
       setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p } })),
       setScreen: screen => set({ screen }),
@@ -191,10 +197,18 @@ export const useUi = create<UiState>()(
           const i = s.views.findIndex(x => x.name === name)
           return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
         }),
+      saveMembersView: name =>
+        set(s => {
+          const { projects, statuses, metric } = s.members
+          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', screen: 'members', members: { projects, statuses, metric } }
+          const i = s.views.findIndex(x => x.name === name)
+          return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
+        }),
       applyView: (name, projectKey) =>
         set(s => {
           const v = s.views.find(x => x.name === name)
           if (!v) return {}
+          if (v.screen === 'members') return { view: name, members: { ...MEMBERS_PREFS, ...s.members, ...v.members } }
           const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom } } : s.gantt
           // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す
           const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null } : {}) }
