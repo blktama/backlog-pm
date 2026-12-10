@@ -61,6 +61,11 @@ test('追加の項目（空は送らない）', () => {
   const f = draftForm({ summary: ' レビュー ', typeId: 5, priority: '中', assignee: '田中 翔', milestoneId: null, parentKey: 'KAN-10', start: '2026-12-07', due: null, estimatedHours: 8 }, meta)
   assert.deepEqual(f, { projectId: '7', summary: 'レビュー', issueTypeId: '5', priorityId: '3', assigneeId: '12', parentIssueId: '1010', startDate: '2026-12-07', estimatedHours: '8' })
   assert.equal(postAllowed('/api/v2/issues', f), true)
+  // 詳細説明：入れたときだけ送る。追加では通すが、更新では通さない
+  const g = draftForm({ summary: 'a', description: '1行目\n2行目', typeId: 5, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null }, meta)
+  assert.equal(g.description, '1行目\n2行目')
+  assert.equal(postAllowed('/api/v2/issues', g), true)
+  assert.equal('description' in draftForm({ summary: 'a', description: '  ', typeId: 5, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null }, meta), false)
 })
 
 test('メインプロセスの検査：書き込める項目と形だけ通す', () => {

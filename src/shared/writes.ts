@@ -29,6 +29,10 @@ const POST_REQUIRED: Record<string, (v: string | string[]) => boolean> = {
   issueTypeId: v => typeof v === 'string' && /^\d{1,12}$/.test(v),
   priorityId: v => typeof v === 'string' && /^\d{1,12}$/.test(v)
 }
+/** 追加だけで書ける項目（任意のもの）。詳細説明は追加のときだけ書ける（既存の課題の説明は書き換えない） */
+const POST_OPTIONAL: Record<string, (v: string | string[]) => boolean> = {
+  description: v => typeof v === 'string' && v.length <= 100000
+}
 /** カスタム属性（先行課題＝文字列）。課題キーをカンマ区切りで */
 const customOk = (k: string, v: string | string[]) => /^customField_\d{1,12}$/.test(k) && typeof v === 'string' && /^[A-Z0-9_,\-]{0,1000}$/.test(v)
 
@@ -50,7 +54,7 @@ export function patchAllowed(path: string, form: unknown): form is Form {
 export function postAllowed(path: string, form: unknown): form is Form {
   if (path !== '/api/v2/issues' || !plain(form)) return false
   if (!Object.keys(POST_REQUIRED).every(k => Object.hasOwn(form, k) && POST_REQUIRED[k](form[k]))) return false
-  return Object.keys(form).every(k => (rule(POST_REQUIRED, k) ?? rule(COMMON, k))?.(form[k]) ?? customOk(k, form[k]))
+  return Object.keys(form).every(k => (rule(POST_REQUIRED, k) ?? rule(POST_OPTIONAL, k) ?? rule(COMMON, k))?.(form[k]) ?? customOk(k, form[k]))
 }
 
 /** 送る形（application/x-www-form-urlencoded）にする。空の配列は「空にする」として名前だけ送る */

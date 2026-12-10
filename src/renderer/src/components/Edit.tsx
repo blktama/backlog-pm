@@ -264,6 +264,10 @@ export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCanc
             <label htmlFor="ai-sum">件名<span className="req">*</span></label>
             <div className="inp"><input id="ai-sum" autoFocus value={d.summary} maxLength={255} onChange={e => set({ summary: e.target.value })} /></div>
           </div>
+          <div className="row top">
+            <label htmlFor="ai-desc">詳細</label>
+            <textarea id="ai-desc" className="ta" rows={4} placeholder="詳細説明（任意）" value={d.description ?? ''} onChange={e => set({ description: e.target.value })} />
+          </div>
           <div className="row">
             <label htmlFor="ai-type">種別<span className="req">*</span></label>
             <div className="pair">

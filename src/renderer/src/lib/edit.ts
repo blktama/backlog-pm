@@ -95,6 +95,8 @@ export { EditError }
 /** 追加する課題の入力 */
 export interface Draft {
   summary: string
+  /** 詳細説明（空なら送らない） */
+  description?: string
   typeId: number
   priority: keyof typeof PRIORITY_ID
   assignee: string | null
@@ -108,6 +110,7 @@ export interface Draft {
 /** 追加の項目にする（空の項目は送らない） */
 export function draftForm(d: Draft, m: ProjectMeta): Form {
   const f: Form = { projectId: String(m.projectId), summary: d.summary.trim(), issueTypeId: String(d.typeId), priorityId: String(PRIORITY_ID[d.priority]) }
+  if (d.description?.trim()) f.description = d.description
   const e: Edit = { key: '' }
   if (d.assignee) e.assignee = d.assignee
   if (d.milestoneId != null) e.milestoneId = d.milestoneId

@@ -15,21 +15,24 @@ export const GH = 30
 /** 行の外側に余分に描く量(px) */
 const OVERSCAN = 240
 
-/** 状態の色（背景・文字）。Backlog側の状態色に合わせる想定 */
-const STATUS: Record<string, [string, string]> = {
-  未対応: ['#FCE8E7', '#B23A36'],
-  処理中: ['#E4EEFD', '#2B5FB8'],
-  処理済み: ['#FDF1DC', '#94600F'],
-  完了: ['#E3F4EA', '#21794D']
+/** Backlogの標準の状態の色（Backlogの画面と同じ色相にそろえる） */
+const STATUS_HUE: Record<string, string> = { 未対応: '#ED8077', 処理中: '#4488C5', 処理済み: '#5EB5A6', 完了: '#A1AF2F' }
+
+/** 状態の色。標準の4つはBacklogと同じ色、スペースで追加した状態はBacklogに設定された色 */
+export function statusHue(is: Pick<Issue, 'status' | 'statusColor'>): string {
+  return STATUS_HUE[is.status] ?? (/^#[0-9a-f]{6}$/i.test(is.statusColor ?? '') ? is.statusColor! : '#8A8984')
 }
 
-/** スペースで追加した状態は、Backlogの状態の色を薄く敷いて文字をその色にする */
+/** 状態のラベル：その色を薄く敷き、文字は同じ色を暗くする */
 export function statusStyle(is: Pick<Issue, 'status' | 'statusColor'>): { background: string; color: string } {
-  const c = STATUS[is.status]
-  if (c) return { background: c[0], color: c[1] }
-  const col = /^#[0-9a-f]{6}$/i.test(is.statusColor ?? '') ? is.statusColor! : '#6B6A66'
-  // 明るい色でも読めるよう、文字は同じ色を暗くする（標準の4つと同じ「薄い地に濃い字」）
-  return { background: col + '22', color: `color-mix(in srgb, ${col} 60%, #000)` }
+  const col = statusHue(is)
+  return { background: `color-mix(in srgb, ${col} 20%, #fff)`, color: `color-mix(in srgb, ${col} 62%, #000)` }
+}
+
+/** 予定バーの色：状態の色を少し薄めて敷く（上に置く実績バーや文字が読めるように）。枠は状態の色そのもの */
+export function planStyle(is: Pick<Issue, 'status' | 'statusColor'>): React.CSSProperties {
+  const col = statusHue(is)
+  return { ['--bc' as string]: col, ['--bt' as string]: `color-mix(in srgb, ${col} 55%, #fff)` }
 }
 
 /** 表の列。check（チェック欄）と name（件名）は常に出す */
@@ -130,7 +133,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         const pp = pred && planSpan(pred)
         if (!pp) continue
         // 重ね表示では予定の枠の上辺を避けて、行の中ほどから出入りする
-        const dy = p.overlay ? 16 : 10
+        const dy = p.overlay ? 16 : 11
         const ax = tableW + x(pp.end) + ppd, ay = layout.at.get(k)! + dy
         const bx = tableW + x(sp.start), by = layout.at.get(succ.key)! + dy
         // 先行課題の期限が後続の開始と重なる（越える）なら強調
@@ -188,10 +191,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const onBar = (e: React.MouseEvent) => setTip({ issue: is, x: e.clientX, y: top })
     const bars: ReactNode[] = []
     if (ps) {
-      // 予定の色は状態で変える
-      const st = planState(is)
-      const cls = `${parent ? 'b p par' : p.overlay ? 'b po' : 'b p'} ${st}`
-      bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+      // 予定の色は状態の色（Backlogと同じ）
+      const cls = parent ? 'b p par' : p.overlay ? 'b po' : 'b p'
+      bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end), ...planStyle(is) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
     }
     if (ac) {
       const cls = `b ${ov ? 'ao' : 'a'} ${ac.late ? 'late' : ''} ${ac.running ? 'run' : ''}`
@@ -199,6 +201,11 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     }
     if (fc?.draw) {
       bars.push(<div key="f" className={`fc ${ov ? 'ov' : ''}`} style={{ left: x(fc.draw.start), width: w(fc.draw.start, fc.draw.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+    }
+    // 件名はバーに重ねず、予定・実績・見込みのうち一番右の端の後ろに置く（予実の2本と重なって読みにくくならないように）
+    const ends = [ps?.end, ac?.end, fc?.draw?.end].filter((d): d is Day => d != null)
+    if (ends.length) {
+      bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{is.summary}</span>)
     }
     if (ps) {
       // つかむ範囲：予定の期間 × 行の高さ（細いバーでもつかめるように）。両端はつまみ（開始・期限だけ変える）
@@ -228,7 +235,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       const pv = p.drag?.items.get(is.key)
       if (pv) {
         if (pv.kind === 'main' && p.drag!.edge !== 'move') {
-          const box = p.overlay ? { from: { top: 6, height: 20 }, rsz: { top: 7, height: 18 } } : { from: { top: 5, height: 9 }, rsz: { top: 6, height: 9 } }
+          const box = p.overlay ? { from: { top: 5, height: 22 }, rsz: { top: 6, height: 20 } } : { from: { top: 3, height: 16 }, rsz: { top: 4, height: 14 } }
           bars.push(<div key="gf" className="from" style={{ left: x(ps.start), width: W, ...box.from }} />)
           bars.push(<div key="gr" className={`rsz ${p.drag!.edge === 'start' ? 'l' : ''}`} style={{ left: x(pv.start), width: w(pv.start, pv.end), ...box.rsz }}><i /></div>)
         } else {
@@ -415,6 +422,3 @@ function HoursEdit({ issue, part, onCommit, onCancel }: { issue: Issue; part: 'e
     </span>
   )
 }
-
-/** 予定バーの状態のクラス（実績を入れない運用でも進み具合が分かるよう、未対応＝灰青、処理中＝青、処理済み・完了＝薄く） */
-export const planState = (i: Issue): string => (i.status === '処理中' ? 'st-run' : i.status === '処理済み' || i.status === '完了' ? 'st-done' : '')

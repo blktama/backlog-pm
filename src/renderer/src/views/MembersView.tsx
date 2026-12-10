@@ -13,7 +13,7 @@ import { actualSpan, planSpan } from '../lib/bars.ts'
 import { bucket, heat, level, loadIssues, memberOrder, SQ_COLORS, weekStarts, type Metric } from '../lib/load.ts'
 import { shortKey, shortNames } from '../lib/names.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
-import { planState } from '../components/GanttBody.tsx'
+import { planStyle } from '../components/GanttBody.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
@@ -150,8 +150,9 @@ export function MembersView() {
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
-            <div className={`b p ${planState(i)}`} style={{ left: x(ps.start), width: (ps.end - ps.start + 1) * PPD }} />
+            <div className="b p" style={{ left: x(ps.start), width: (ps.end - ps.start + 1) * PPD, ...planStyle(i) }} />
             {ac && <div className={`b a ${ac.late ? 'late' : ''} ${ac.running ? 'run' : ''}`} style={{ left: x(ac.start), width: (ac.end - ac.start + 1) * PPD }} />}
+            <span className="blab" style={{ left: x(Math.max(ps.end, ac?.end ?? ps.end)) + PPD + 6 }}>{i.summary}</span>
           </div>
         </div>
       )
