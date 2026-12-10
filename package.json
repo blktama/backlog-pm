@@ -31,6 +31,7 @@
           ]
         }
       ],
+      "icon": "build/icon.ico",
       "artifactName": "BacklogPM-${version}-win-x64.${ext}"
     },
     "mac": {
@@ -44,6 +45,7 @@
         }
       ],
       "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
       "identity": "-",
       "hardenedRuntime": false,
       "artifactName": "BacklogPM-${version}-mac-${arch}.${ext}"
