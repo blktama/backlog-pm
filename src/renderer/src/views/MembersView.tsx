@@ -2,6 +2,7 @@
 // 人（名前かマス）を押すと、ヒートマップをその人だけにして、下の広い場所にその人のガントを出す（「← 全員」で戻る）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { useUi, type MembersPrefs } from '../store/ui.ts'
 import { loadExternal, refresh, today, useData, useIssues } from '../store/data.ts'
@@ -86,6 +87,8 @@ export function MembersView() {
   const heatRef = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
+  // ガントの何もない所（バーの上も。ここでは動かせないので）をつかんでスクロール
+  const { panning, onPanDown } = usePan(scroller)
 
   const choose = (e: { currentTarget: Element }, member: string, w: Day | null) => {
     setTip(null)
@@ -471,7 +474,7 @@ export function MembersView() {
             )}
           </div>
           <div className="gwrap" ref={gridRef}>
-            <div className="grid gscroll" ref={scroller}>
+            <div className={`grid gscroll ${panning ? 'panning' : ''}`} ref={scroller} onPointerDown={onPanDown}>
               <div className="hd" style={{ width: NAME_COL + tw }}>
                 <div className="cols">
                   <div className="c" style={{ width: NAME_COL }}>プロジェクト / 課題</div>

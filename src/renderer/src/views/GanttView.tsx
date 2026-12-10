@@ -1,6 +1,7 @@
 // プロジェクトのガント（ツールバー・条件バー・ミニマップ・時間軸＋課題の行とバー）
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { Minimap } from '../components/Minimap.tsx'
 import { Legend } from '../components/Legend.tsx'
@@ -139,41 +140,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const dragRef = useRef(false)
   // スクロールのたびに描き直さないよう、1フレームに1回だけ、値が変わったときだけ反映する
   const frame = useRef(0)
-  // 何もない所（バー以外の時間軸の側）をつかんで、上下左右にスクロールする。
-  // 少し（4px未満）しか動かさなければクリックのまま
-  const [panning, setPanning] = useState(false)
-  const onPanDown = (e: React.PointerEvent) => {
-    const t = e.target as HTMLElement
-    if (e.button !== 0 || !t.closest('.tl') || t.closest('.hit, .hdl, .b, button, input, a')) return
-    const el = scroller.current
-    if (!el) return
-    const x0 = e.clientX, y0 = e.clientY, sl = el.scrollLeft, st = el.scrollTop
-    let moved = false
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - x0, dy = ev.clientY - y0
-      if (!moved) {
-        if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return
-        moved = true
-        setPanning(true)
-      }
-      ev.preventDefault()
-      el.scrollLeft = sl - dx
-      el.scrollTop = st - dy
-    }
-    const up = () => {
-      removeEventListener('pointermove', move)
-      removeEventListener('pointerup', up)
-      removeEventListener('pointercancel', up)
-      if (moved) {
-        setPanning(false)
-        // 動かした後のクリックは無視する（離した所の行やメニューが反応しないように）
-        addEventListener('click', ev => ev.stopPropagation(), { capture: true, once: true })
-      }
-    }
-    addEventListener('pointermove', move)
-    addEventListener('pointerup', up)
-    addEventListener('pointercancel', up)
-  }
+  // 何もない所（バー以外の時間軸の側）をつかんで、上下左右にスクロールする
+  const { panning, onPanDown } = usePan(scroller, t => !t.closest('.hit, .hdl, .b, button, input, a'))
   const sync = () => {
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
