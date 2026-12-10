@@ -4,11 +4,11 @@ export function Legend({ forecast, dates }: { forecast: boolean; dates?: boolean
   return (
     <div className="legend">
       <span>
-        {['#ED8077', '#4488C5', '#5EB5A6', '#A1AF2F'].map(c => <i key={c} className="lg" style={{ background: `color-mix(in srgb, ${c} 55%, #fff)`, marginRight: 1 }} />)}
+        {['open', 'run', 'fixed', 'closed'].map(c => <i key={c} className="lg" style={{ background: `color-mix(in srgb, var(--st-${c}) 55%, var(--panel))`, marginRight: 1 }} />)}
         予定（状態の色）
       </span>
       <span><i className="lg" style={{ background: 'var(--act)' }} />実績</span>
-      <span><i className="lg" style={{ background: 'repeating-linear-gradient(-45deg,var(--act) 0 4px,#5d7cab 4px 7px)' }} />実績（進行中）</span>
+      <span><i className="lg" style={{ background: 'repeating-linear-gradient(-45deg,var(--act) 0 4px,var(--act2) 4px 7px)' }} />実績（進行中）</span>
       <span><i className="lg" style={{ background: 'var(--late)' }} />予定超過</span>
       {forecast && <span><i className="lg fcl" />見込み</span>}
       <span><span style={{ color: 'var(--ms)' }}>◆</span>マイルストーン</span>

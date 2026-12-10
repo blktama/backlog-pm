@@ -9,7 +9,7 @@ import type { Project } from '../lib/types.ts'
 
 /** setup：まだBacklogにつないでいない（プロジェクトの場所に案内だけ出す） */
 export function Sidebar({ setup }: { setup?: boolean }) {
-  const { screen, setScreen, toggleRail, rail, view, views, applyView, removeView } = useUi()
+  const { screen, setScreen, toggleRail, rail, view, views, applyView, removeView, theme, toggleTheme } = useUi()
   const { projects, spaces, spaceProjects } = useData()
   // 保存した表示は、今のプロジェクト（ガント以外の画面なら先頭のプロジェクト）のガントで開く
   const openView = (name: string) => {
@@ -160,7 +160,9 @@ export function Sidebar({ setup }: { setup?: boolean }) {
             <b>{me.userName}</b>
             <small>{me.host}</small>
           </div>
-          <i className="ti ti-moon" />
+          <i className={`ti ti-${theme === 'dark' ? 'sun' : 'moon'}`} role="button" tabIndex={0}
+            aria-label={theme === 'dark' ? '明るい表示にする' : '暗い表示にする'} title={theme === 'dark' ? '明るい表示にする' : '暗い表示にする'}
+            onClick={toggleTheme} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleTheme())} />
           {settings}
         </div>
       )}

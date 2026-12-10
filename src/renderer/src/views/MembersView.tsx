@@ -360,7 +360,7 @@ export function MembersView() {
             Array.from({ length: 6 }, (_, r) => (
               <div key={r} className="sqr" aria-label={r === 0 ? '読み込み中' : undefined}>
                 <span className="who"><i className="sk" style={{ width: 88 }} /></span>
-                <div className="cells">{weeks.map(w => <i key={w} style={{ background: '#F3F2EF' }} />)}</div>
+                <div className="cells">{weeks.map(w => <i key={w} style={{ background: 'var(--wk)' }} />)}</div>
               </div>
             ))
           ) : members.length === 0 ? (

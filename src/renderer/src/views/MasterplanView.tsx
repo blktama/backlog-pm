@@ -332,11 +332,11 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         )}
       </div>
       <div className="legend">
-        <span><i className="lg" style={{ background: '#C9D3E3' }} />予定{one ? '' : '（最初の工程の開始〜最後の期日）'}</span>
-        <span><i className="lg" style={{ background: '#5C7CB0' }} />進んだ分（済んだ課題の予定時間の割合）</span>
+        <span><i className="lg" style={{ background: 'var(--mp-plan)' }} />予定{one ? '' : '（最初の工程の開始〜最後の期日）'}</span>
+        <span><i className="lg" style={{ background: 'var(--mp-prog)' }} />進んだ分（済んだ課題の予定時間の割合）</span>
         <span><i className="lg fcl" />見込み（今のままだと終わりそうな日）</span>
         <span><span style={{ color: 'var(--ms)' }}>◆</span>{one ? '期日' : '工程の期日（太字＝今の工程）'}</span>
-        {prefs.zig && <span><i className="lg" style={{ background: '#E0574F', height: 2 }} />イナズマ線（今日の時点の進み。左に折れると遅れ、右は先行）</span>}
+        {prefs.zig && <span><i className="lg" style={{ background: 'var(--zig)', height: 2 }} />イナズマ線（今日の時点の進み。左に折れると遅れ、右は先行）</span>}
         <div className="sp" />
         <span style={{ color: 'var(--tx3)' }}>今日 {fmtMD(today)}</span>
       </div>

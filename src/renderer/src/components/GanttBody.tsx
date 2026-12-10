@@ -16,23 +16,24 @@ export const GH = 30
 const OVERSCAN = 240
 
 /** Backlogの標準の状態の色（Backlogの画面と同じ色相にそろえる） */
-const STATUS_HUE: Record<string, string> = { 未対応: '#ED8077', 処理中: '#4488C5', 処理済み: '#5EB5A6', 完了: '#A1AF2F' }
+// 色は theme.css の変数（明るい・暗いで切り替わる）
+const STATUS_HUE: Record<string, string> = { 未対応: 'var(--st-open)', 処理中: 'var(--st-run)', 処理済み: 'var(--st-fixed)', 完了: 'var(--st-closed)' }
 
 /** 状態の色。標準の4つはBacklogと同じ色、スペースで追加した状態はBacklogに設定された色 */
 export function statusHue(is: Pick<Issue, 'status' | 'statusColor'>): string {
-  return STATUS_HUE[is.status] ?? (/^#[0-9a-f]{6}$/i.test(is.statusColor ?? '') ? is.statusColor! : '#8A8984')
+  return STATUS_HUE[is.status] ?? (/^#[0-9a-f]{6}$/i.test(is.statusColor ?? '') ? is.statusColor! : 'var(--st-other)')
 }
 
 /** 状態のラベル：その色を薄く敷き、文字は同じ色を暗くする */
 export function statusStyle(is: Pick<Issue, 'status' | 'statusColor'>): { background: string; color: string } {
   const col = statusHue(is)
-  return { background: `color-mix(in srgb, ${col} 20%, #fff)`, color: `color-mix(in srgb, ${col} 62%, #000)` }
+  return { background: `color-mix(in srgb, ${col} 20%, var(--panel))`, color: `color-mix(in srgb, ${col} 62%, var(--tx))` }
 }
 
 /** 予定バーの色：状態の色を少し薄めて敷く（上に置く実績バーや文字が読めるように）。枠は状態の色そのもの */
 export function planStyle(is: Pick<Issue, 'status' | 'statusColor'>): React.CSSProperties {
   const col = statusHue(is)
-  return { ['--bc' as string]: col, ['--bt' as string]: `color-mix(in srgb, ${col} 55%, #fff)` }
+  return { ['--bc' as string]: col, ['--bt' as string]: `color-mix(in srgb, ${col} 55%, var(--panel))` }
 }
 
 /** 表の列。check（チェック欄）と name（件名）は常に出す */
@@ -146,7 +147,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
   }, [rows, layout, axis, ppd, tableW, p.overlay])
   // 見えている縦範囲に掛かる矢印だけ描く
   const deps = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1).map(a => (
-    <path key={a.key} d={a.d} fill="none" stroke={a.hot ? '#D9534F' : '#8A97AD'} strokeWidth={1.3} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />
+    <path key={a.key} d={a.d} fill="none" style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={1.3} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />
   ))
 
   const rowEls: ReactNode[] = []
@@ -340,8 +341,8 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       {rowEls}
       <svg className="dep" width="10" height="10">
         <defs>
-          <marker id="ah" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#8A97AD" /></marker>
-          <marker id="ahot" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#D9534F" /></marker>
+          <marker id="ah" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" style={{ fill: 'var(--dep)' }} /></marker>
+          <marker id="ahot" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" style={{ fill: 'var(--late)' }} /></marker>
         </defs>
         {deps}
       </svg>

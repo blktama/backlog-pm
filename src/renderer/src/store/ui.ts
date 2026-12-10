@@ -67,6 +67,8 @@ interface UiState {
   screen: Screen
   /** 左メニューをたたんだ状態 */
   rail: boolean
+  /** 画面の明るさ（各PCに保存） */
+  theme: 'light' | 'dark'
   /** 予実の表示モード（上下2段／重ね表示） */
   overlay: boolean
   /** 見込みバーを表示する */
@@ -97,6 +99,7 @@ interface UiState {
   setPlan: (p: Partial<PlanPrefs>) => void
   setScreen: (s: Screen) => void
   toggleRail: () => void
+  toggleTheme: () => void
   setOverlay: (v: boolean) => void
   setForecast: (v: boolean) => void
   setFlat: (v: boolean) => void
@@ -145,6 +148,7 @@ export const useUi = create<UiState>()(
       // Backlogにつないだときの最初のプロジェクトは、画面側で先頭のプロジェクトにする
       screen: { kind: 'gantt', projectKey: DEMO ? 'KAN' : '' },
       rail: false,
+      theme: 'light',
       overlay: false,
       forecast: true,
       flat: false,
@@ -165,6 +169,7 @@ export const useUi = create<UiState>()(
       setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p } })),
       setScreen: screen => set({ screen }),
       toggleRail: () => set(s => ({ rail: !s.rail })),
+      toggleTheme: () => set(s => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
       setOverlay: overlay => set({ overlay }),
       setForecast: forecast => set({ forecast }),
       setFlat: flat => set({ flat }),

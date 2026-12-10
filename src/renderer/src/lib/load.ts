@@ -98,12 +98,12 @@ export function level(c: HeatCell, metric: Metric): number {
 
 /** セルの色（モックと同じ式：0は地の色、それ以外は段階ごとに濃く） */
 export function shade(lv: number): { background: string; color: string } {
-  if (lv <= 0) return { background: '#FAFAF8', color: 'var(--tx3)' }
-  return { background: `rgba(59,91,140,${Math.min(0.08 + lv * 0.11, 0.96).toFixed(3)})`, color: lv >= 5 ? '#fff' : 'var(--tx)' }
+  if (lv <= 0) return { background: 'var(--heat0)', color: 'var(--tx3)' }
+  return { background: `color-mix(in srgb, var(--act) ${(Math.min(0.08 + lv * 0.11, 0.96) * 100).toFixed(1)}%, transparent)`, color: lv >= 5 ? 'var(--on-ink)' : 'var(--tx)' }
 }
 
 /** 正方形のヒートマップの色（0＝地の色、1〜4＝だんだん濃く。GitHubの草のような5段階） */
-export const SQ_COLORS = ['#EEEDE9', '#C9D3E3', '#97A9C8', '#6681AD', '#3B5B8C']
+export const SQ_COLORS = ['var(--sq0)', 'var(--sq1)', 'var(--sq2)', 'var(--sq3)', 'var(--sq4)']
 /** 値（課題数、または予定時間÷8h）を5段階に：0／1／2〜3／4〜5／6以上 */
 export function bucket(lv: number): number {
   return lv <= 0 ? 0 : lv <= 1 ? 1 : lv <= 3 ? 2 : lv <= 5 ? 3 : 4

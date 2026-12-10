@@ -1,0 +1,72 @@
+/*
+  色の一覧（テーマ）。画面の色はすべてここの変数で決める。
+  自分好みにしたいときは、この値を書き換える（明るい＝:root、暗い＝[data-theme="dark"]）。
+  出力（PDF・画像・HTML・Excel）は報告用なので、いつも明るい色で作る。
+*/
+:root{
+  color-scheme: light;
+  /* 地と文字 */
+  --bg:#F7F7F5;        /* 左メニューなどの地 */
+  --panel:#FFFFFF;     /* 表・本文の地 */
+  --sub:#FBFBFA;       /* 見出し・ダイアログの下端などの薄い地 */
+  --pop:#FFFFFF;       /* メニュー・ダイアログ・通知 */
+  --field:#FFFFFF;     /* 入力欄 */
+  --line:#E7E6E2; --line2:#D9D8D3; /* 枠線（細い／濃い） */
+  --rowline:#F0EFEC;   /* 行の区切り */
+  --tx:#1F1F1E; --tx2:#6B6A66; --tx3:#9C9B96; /* 文字（本文／補足／薄い） */
+  --hover:#F1F0ED; --sel:#EEF3FF; --accent:#2F6FEB;
+  --grp:#FAFAF8;       /* マイルストーンの見出し行 */
+  --rowhov:#FAFAF9;    /* マウスが乗った行 */
+  --drop:#EAF1FE;      /* 行を落とす先 */
+  --fail-bg:#FDF1F0;   /* 保存に失敗した行 */
+  /* 濃い地のもの（主ボタン・ヒント・操作バー・チェック） */
+  --ink:#1F1F1E; --on-ink:#FFFFFF; --tip-late:#FF9B97;
+  /* 人・名前の札 */
+  --av-bg:#E6E4DE; --av-tx:#55534D; --tag-bg:#EEEDE9; --tag-tx:#45433E;
+  /* お知らせ */
+  --ok:#2E9D6A; --err:#C0392B;
+  --warn-bg:#FDF6E7; --warn-line:#F1E2C2; --warn-tx:#6E5520; --warn-ic:#B07A12; --warn-strong:#5A4415;
+  /* ガント */
+  --plan:#AEBDD3; --planLine:#8FA3C2; --planRun:#4F7BC4; --planDone:#D3DAE4;
+  --act:#3B5B8C; --act2:#5D7CAB;    /* 実績（縞の2色） */
+  --late:#D9534F; --late2:#E0726F;  /* 予定超過（縞の2色） */
+  --ms:#C98A1B;                     /* マイルストーン */
+  --fc:#A9B8CE;                     /* 見込み（点線） */
+  --from:#AFC0D8;                   /* ドラッグ前の位置 */
+  --dep:#8A97AD;                    /* 先行→後続の矢印 */
+  --wk:#F3F2EF; --hol:#F6EDED;      /* 土日・祝日 */
+  /* 状態の色（予定バー・状態の札）。Backlogの標準の4つ。ほかの状態はBacklogの色 */
+  --st-open:#ED8077; --st-run:#4488C5; --st-fixed:#5EB5A6; --st-closed:#A1AF2F; --st-other:#8A8984;
+  /* メンバーのヒートマップ（0〜4、だんだん濃く） */
+  --sq0:#EEEDE9; --sq1:#C9D3E3; --sq2:#97A9C8; --sq3:#6681AD; --sq4:#3B5B8C; --heat0:#FAFAF8;
+  /* 大線表 */
+  --mp-plan:#C9D3E3; --mp-prog:#5C7CB0; --mp-head:#FBFAF8; --mp-kid:#FCFBFA; --mp-col:#F1EFEB; --mp-late:#B0563F; --zig:#E0574F;
+  /* そのほか */
+  --scroll:#E4E3DF; --scroll2:#CFCEC9;  /* スクロールバー */
+  --sk1:#EDECE8; --sk2:#F5F4F1;         /* 読み込み中の帯 */
+  --scrim:#1F1F1E40;                    /* ダイアログの後ろ */
+}
+
+[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#1A1A19; --panel:#212120; --sub:#252524; --pop:#2A2A28; --field:#1C1C1B;
+  --line:#34332F; --line2:#45443F; --rowline:#2B2A28;
+  --tx:#E9E8E4; --tx2:#ABA9A3; --tx3:#7A7872;
+  --hover:#2D2C2A; --sel:#1E2A40; --accent:#5B8DF4;
+  --grp:#262624; --rowhov:#292927; --drop:#20304C; --fail-bg:#3A2524;
+  --ink:#E9E8E4; --on-ink:#1A1A19; --tip-late:#B83A33;
+  --av-bg:#3A3935; --av-tx:#D2D0C9; --tag-bg:#363530; --tag-tx:#D8D6CF;
+  --ok:#3FB27F; --err:#F0756C;
+  --warn-bg:#352D1F; --warn-line:#56472B; --warn-tx:#E2CB98; --warn-ic:#E2AA3E; --warn-strong:#F3DFAE;
+  --plan:#5A6B85; --planLine:#71839F; --planRun:#6E95D6; --planDone:#3A414C;
+  --act:#86A5D6; --act2:#5E7CAA;
+  --late:#E5625D; --late2:#B9504C;
+  --ms:#E0A646; --fc:#7787A0; --from:#6F84A5; --dep:#808DA5;
+  --wk:#252523; --hol:#2F2626;
+  --st-open:#E8756C; --st-run:#4F93D1; --st-fixed:#58B3A3; --st-closed:#A2B13A; --st-other:#8F8E88;
+  --sq0:#2B2A28; --sq1:#33425A; --sq2:#48608C; --sq3:#6886BE; --sq4:#9DB7E8; --heat0:#252523;
+  --mp-plan:#3D4A5F; --mp-prog:#7095D0; --mp-head:#252524; --mp-kid:#242422; --mp-col:#2B2A28; --mp-late:#E58C72; --zig:#F2665D;
+  --scroll:#3A3935; --scroll2:#4E4C47;
+  --sk1:#2B2A28; --sk2:#35342F;
+  --scrim:#00000088;
+}

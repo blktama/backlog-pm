@@ -168,7 +168,7 @@ export function SettingsView() {
                       <label key={p.id} className="o">
                         <input type="checkbox" checked={!!shown} onChange={() => togglePick(s, p)} />
                         <span className={`ck ${shown ? 'on' : ''}`} />
-                        <span className="dot" style={{ background: shown?.color ?? '#B9B7B0' }} />
+                        <span className="dot" style={{ background: shown?.color ?? 'var(--tx3)' }} />
                         {p.name}
                         <em>{p.key}</em>
                         {n != null && <small>{n}人</small>}

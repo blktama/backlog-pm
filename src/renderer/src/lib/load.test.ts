@@ -43,8 +43,8 @@ test('人×週の集計と色', () => {
   assert.deepEqual(a[0].byProject, [['X', 1], ['Y', 1]])
   assert.equal(a[0].hours, 40 + 4)
   assert.equal(level(a[0], 'hours'), 5.5)
-  assert.deepEqual(shade(0), { background: '#FAFAF8', color: 'var(--tx3)' })
-  assert.equal(shade(5).color, '#fff')
+  assert.deepEqual(shade(0), { background: 'var(--heat0)', color: 'var(--tx3)' })
+  assert.equal(shade(5).color, 'var(--on-ink)')
   assert.equal(memberOrder(['B', 'A'], [mk('1', { assignee: 'Z' }), mk('2'), mk('3', { assignee: 'B' })]).join(), 'B,A,Z')
 })
 

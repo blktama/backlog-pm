@@ -14,6 +14,11 @@ import { BROKEN, modKey } from './store/mode.ts'
 export function App() {
   const { screen, rail, toggleRail, setScreen, sideWidth } = useUi()
   const ready = useData(s => s.ready)
+  // 明るい／暗い：html の data-theme で theme.css の色を切り替える
+  const theme = useUi(s => s.theme)
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
   const noSpace = useData(s => s.spaces.length === 0)
   const projects = useData(s => s.projects)
 
