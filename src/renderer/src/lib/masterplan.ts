@@ -1,10 +1,9 @@
 // 大線表の集計（通信・描画はしない）：工程＝マイルストーンごとに、予定の期間・進み・見込み・イナズマ線の位置を出す
 import { toDay, type Day } from './date.ts'
-import { forecast, planSpan } from './bars.ts'
+import { forecast, isDone, planSpan } from './bars.ts'
 import type { Issue, Milestone } from './types.ts'
 
-/** 済んだ課題（処理済み・完了） */
-export const isDone = (i: Issue): boolean => i.status === '完了' || i.status === '処理済み'
+export { isDone }
 
 /** 工程の中の大きな課題（親課題、または親が同じ工程にない課題） */
 export interface PhaseItem {

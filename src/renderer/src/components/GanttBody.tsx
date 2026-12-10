@@ -282,7 +282,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
           if (editingHere('hours') && p.onHoursCommit) return <HoursEdit issue={is} part={p.editing!.part ?? 'est'} onCommit={p.onHoursCommit} onCancel={p.onEditEnd!} />
           return two(r.est === null ? '' : (r.sum ? 'Σ' : '') + r.est, r.act === null ? '' : String(r.act), r.act !== null && r.est !== null && r.act > r.est)
         case 'start': return ps ? two(fmtMD(ps.start), ac ? fmtMD(ac.start) : '', !!ac && ac.start > ps.start) : null
-        case 'end': return ps ? two(fmtMD(ps.end), ac && !ac.running ? fmtMD(ac.end) : '', !!ac && !ac.running && ac.end > ps.end) : null
+        case 'end': return ps ? two(fmtMD(ps.end), ac?.ended ? fmtMD(ac.end) : '', !!ac?.ended && ac.end > ps.end) : null
         case 'diff': {
           const d = diffCell(is, today)
           return <span style={d.tone === 'late' ? { color: 'var(--late)' } : d.tone === 'muted' ? { color: 'var(--tx3)' } : undefined}>{d.text}</span>
@@ -368,8 +368,8 @@ function Tooltip({ issue: is, x, y, today, showForecast, view, tableW }: { issue
       <br />
       <span className="k">予定</span>&nbsp; {ps ? span(ps.start, ps.end) : '未設定'}
       <br />
-      <span className="k">実績</span>&nbsp; {ac ? (ac.running ? `${fmtMD(ac.start)} 〜（進行中）` : span(ac.start, ac.end)) : '未着手'}
-      {ac && !ac.running && ps && (
+      <span className="k">実績</span>&nbsp; {ac ? (ac.running ? `${fmtMD(ac.start)} 〜（進行中）` : !ac.ended ? `${fmtMD(ac.start)} 〜（終了日の入力なし）` : span(ac.start, ac.end)) : '未着手'}
+      {ac?.ended && ps && (
         <>
           <br />
           <span className="k">終了</span>&nbsp; <span className={slip(ps.end, ac.end) > 0 ? 'r' : ''}>{diff(slip(ps.end, ac.end))}</span>

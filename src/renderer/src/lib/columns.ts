@@ -1,6 +1,6 @@
 // 表の列：選べる列の定義（並び順・見出し・幅）と、差異の表示
 import { type Day } from './date.ts'
-import { actualSpan, planSpan, slip } from './bars.ts'
+import { actualSpan, planSpan, slip, isDone } from './bars.ts'
 import type { Issue } from './types.ts'
 
 /** 選べる列（件名とチェック欄は常に出す） */
@@ -40,10 +40,10 @@ export function visibleCols(columns: ColId[], folded: boolean): ColId[] {
  */
 export function diffCell(is: Issue, today: Day): { text: string; tone: 'late' | 'muted' | null } {
   const ps = planSpan(is), ac = actualSpan(is, today)
-  if (ps && ac && !ac.running) {
+  if (ps && ac && ac.ended) {
     const d = slip(ps.end, ac.end)
     return { text: d > 0 ? `+${d}日` : d < 0 ? `${d}日` : '±0', tone: d > 0 ? 'late' : null }
   }
-  if (ps && !ac && is.status !== '完了' && today > ps.start) return { text: '未着手', tone: 'muted' }
+  if (ps && !ac && !isDone(is) && today > ps.start) return { text: '未着手', tone: 'muted' }
   return { text: '', tone: null }
 }

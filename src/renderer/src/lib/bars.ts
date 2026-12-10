@@ -4,6 +4,9 @@ import type { Issue } from './types.ts'
 
 export interface Span { start: Day; end: Day }
 
+/** 済んだ課題（処理済み・完了）。処理済みも完了と同じく終わったものとして描く */
+export const isDone = (i: Pick<Issue, 'status'>): boolean => i.status === '完了' || i.status === '処理済み'
+
 /** 予定：開始日〜期限日。片方だけなら1日分 */
 export function planSpan(i: Issue): Span | null {
   const s = i.start ? toDay(i.start) : null, e = i.due ? toDay(i.due) : null
@@ -13,20 +16,28 @@ export function planSpan(i: Issue): Span | null {
 }
 
 export interface Actual extends Span {
-  /** 実績終了日がない（進行中） */
+  /** 実績終了日がなく、まだ済んでいない（進行中。今日まで延ばす） */
   running: boolean
+  /** 実績終了日が入っている（済んでいても入っていなければ false） */
+  ended: boolean
   /** 終了（進行中なら今日）が期限日を過ぎている */
   late: boolean
 }
 
-/** 実績：実績開始日〜実績終了日（進行中は今日まで） */
+/**
+ * 実績：実績開始日〜実績終了日（進行中は今日まで）。
+ * 済んだ課題（処理済み・完了）で実績終了日がなければ、今日まで延ばさず予定の終わり（今日より先なら今日）まで描き、遅れの色にはしない
+ */
 export function actualSpan(i: Issue, today: Day): Actual | null {
   if (!i.actualStart) return null
   const s = toDay(i.actualStart)
-  const running = !i.actualEnd
-  const e = running ? Math.max(today, s) : Math.max(toDay(i.actualEnd!), s)
-  const late = !!i.due && e > toDay(i.due)
-  return { start: s, end: e, running, late }
+  const ended = !!i.actualEnd
+  const running = !ended && !isDone(i)
+  const e = ended ? Math.max(toDay(i.actualEnd!), s)
+    : running ? Math.max(today, s)
+    : Math.max(s, Math.min(today, i.due ? toDay(i.due) : s))
+  const late = (ended || running) && !!i.due && e > toDay(i.due)
+  return { start: s, end: e, running, ended, late }
 }
 
 /** 期間の営業日数（両端を含む。最低1） */
@@ -45,10 +56,10 @@ export interface Forecast {
  * 見込み：終わりそうな日。課題ごとに計算し、先行課題からの波及はしない
  * - 見込み終了 ＝ 実績開始（未着手で予定開始を過ぎていれば今日／次の営業日）＋ 予定の営業日数
  * - 見込み終了を過ぎても未完了なら今日まで延ばす
- * - 完了済み・予定開始前で未着手・予定日がない課題には出さない
+ * - 済んだ課題（処理済み・完了）・予定開始前で未着手・予定日がない課題には出さない
  */
 export function forecast(i: Issue, today: Day): Forecast | null {
-  if (i.actualEnd || i.status === '完了' || !i.start || !i.due) return null
+  if (i.actualEnd || isDone(i) || !i.start || !i.due) return null
   const ps = toDay(i.start), pe = toDay(i.due)
   const started = !!i.actualStart
   if (!started && today <= ps) return null

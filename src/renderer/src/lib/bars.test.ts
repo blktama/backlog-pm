@@ -77,3 +77,22 @@ test('差異の表示', () => {
   assert.deepEqual(diffCell({ ...base, start: '2026-12-10' }, T), { text: '', tone: null })
   assert.deepEqual(diffCell({ ...base, actualStart: '2026-12-07' }, T), { text: '', tone: null })
 })
+
+test('処理済み・完了は済んだものとして描く（見込みなし、実績を今日まで延ばさない）', () => {
+  const T2 = toDay('2026-12-15') // 予定の終わり（12/11）を過ぎた日
+  for (const status of ['処理済み', '完了']) {
+    const a = actualSpan({ ...base, status, actualStart: '2026-12-07' }, T2)!
+    assert.equal(a.running, false)
+    assert.equal(a.ended, false)
+    assert.equal(iso(a.end), '2026-12-11') // 予定の終わりまで
+    assert.equal(a.late, false)
+    assert.equal(forecast({ ...base, status, actualStart: '2026-12-07' }, T2), null)
+    assert.equal(diffCell({ ...base, status, actualStart: '2026-12-07' }, T2).text, '')
+  }
+  // 実績終了日が入っていれば、その日で遅れを出す
+  const b = actualSpan({ ...base, status: '処理済み', actualStart: '2026-12-07', actualEnd: '2026-12-14' }, T2)!
+  assert.equal(b.ended, true)
+  assert.equal(b.late, true)
+  // 処理中は今まで通り今日まで延ばす
+  assert.equal(iso(actualSpan({ ...base, status: '処理中', actualStart: '2026-12-07' }, T2)!.end), '2026-12-15')
+})
