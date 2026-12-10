@@ -19,6 +19,10 @@ export interface Milestone {
   name: string
   /** 期日 'YYYY-MM-DD'（未設定ならnull） */
   due: string | null
+  /** 開始日 'YYYY-MM-DD'（Backlogで設定していれば） */
+  start?: string | null
+  /** 説明（大線表の備考に出す） */
+  description?: string
 }
 
 export interface Issue {

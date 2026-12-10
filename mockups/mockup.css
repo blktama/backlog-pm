@@ -383,3 +383,41 @@ body.snap .app{grid-template-columns:1fr}
 .sqlg i{width:12px;height:12px;border-radius:3px;display:inline-block}
 .sqlg .sep{width:14px}
 .h2 .back{display:inline-flex;align-items:center;gap:4px;font-weight:400;color:var(--tx2);border:1px solid var(--line2);border-radius:7px;padding:2px 8px 2px 6px;cursor:pointer}
+
+/* 大線表 */
+.mp{--mpl:330px;margin:0 18px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;flex:none}
+.mph,.mpr{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.mph{height:34px;background:#FBFAF8;font-size:11.5px;color:var(--tx3);font-weight:500}
+.mpc{flex:none;display:flex;align-items:center;padding:0 10px;font-size:12.5px;white-space:nowrap;overflow:hidden}
+.mpc.mnm{width:170px;gap:5px}.mpc.mper{width:100px;color:var(--tx2);font-size:11.5px}.mpc.mcnt{width:60px;color:var(--tx2);font-size:11.5px;justify-content:flex-end}
+.mpc.mmemo{flex:1;min-width:0;border-left:1px solid var(--line);color:var(--tx2);font-size:11.5px;white-space:normal;line-height:1.45}
+.mph .mpc.mmemo{white-space:nowrap}
+.mpc.mnm i{color:var(--tx3);font-size:13px}
+.mpt{position:relative;flex:none;border-left:1px solid var(--line)}
+.mph .mpt .yr{color:var(--tx3);font-weight:400;margin-right:3px}
+.mph .mpt .thd{top:9px !important}
+.mpbody{position:relative}
+.mpbg{position:absolute;top:0;bottom:0;left:var(--mpl);pointer-events:none}
+.mcol{position:absolute;top:0;bottom:0;border-left:1px solid #F1EFEB}
+.mpr.kid{background:#FCFBFA}
+.mpr.kid .mpc.mnm{padding-left:36px;font-size:12px;color:var(--tx2);gap:8px}
+.mpr.kid .who{font-size:10.5px;color:var(--tx3)}
+.mpr.kid .nmk{overflow:hidden;text-overflow:ellipsis}
+.mpb{position:absolute;top:50%;height:14px;margin-top:-7px;border-radius:4px;background:#C9D3E3}
+.mpp{position:absolute;top:50%;height:14px;margin-top:-7px;border-radius:4px 0 0 4px;background:#5C7CB0}
+.mpb.k,.mpp.k{height:8px;margin-top:-4px}
+.mpf{position:absolute;top:50%;height:14px;margin-top:-7px;border:1.5px dashed #A9B8CE;border-left:0;border-radius:0 4px 4px 0}
+.mpt .dia{position:absolute}
+.zig{position:absolute;top:0;pointer-events:none;overflow:visible;z-index:3}
+.zig polyline{fill:none;stroke:#E0574F;stroke-width:2;stroke-linejoin:round}
+.mpbody .today{top:0;bottom:0;z-index:2}
+
+/* 大線表（全プロジェクト） */
+.mp.all{--mpl:360px}
+.mp.all .mpc.mnm{width:170px}.mp.all .mpc.mper{width:120px;line-height:1.5;flex-direction:column;align-items:flex-start;justify-content:center}.mp.all .mpc.mcnt{width:70px}
+.mpc.mnm .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.mpc.mper .fw{color:#B0563F;font-size:10.5px}
+.mpb.seg,.mpp.seg{top:20px;margin-top:0}
+.mpp.seg{border-radius:4px 0 0 4px}
+.mpl2{position:absolute;font-size:10px;line-height:13px;color:var(--tx3);white-space:nowrap;transform:translateX(-50%)}
+.mpl2.cur{color:var(--tx);font-weight:600}

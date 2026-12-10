@@ -13,15 +13,15 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const { projects, spaces, spaceProjects } = useData()
   // 保存した表示は、今のプロジェクト（ガント以外の画面なら先頭のプロジェクト）のガントで開く
   const openView = (name: string) => {
-    const key = screen.kind === 'gantt' && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
+    const key = (screen.kind === 'gantt' || screen.kind === 'plan') && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
     applyView(name, key ?? null)
     if (key) setScreen({ kind: 'gantt', projectKey: key })
   }
-  const cur = (key: string) => screen.kind === 'gantt' && screen.projectKey === key
+  const cur = (key: string) => (screen.kind === 'gantt' || screen.kind === 'plan') && screen.projectKey === key
   const me = spaces[0]
   // 名前だけを1行で出す（長い名前は省略し、マウスを乗せると全体）。たたんだときはキーの頭4文字
   const item = (p: Project) => (
-    <a key={p.key} className={cur(p.key) ? 'on' : ''} title={p.name} onClick={() => setScreen({ kind: 'gantt', projectKey: p.key })}>
+    <a key={p.key} className={cur(p.key) ? 'on' : ''} title={p.name} onClick={() => setScreen({ kind: screen.kind === 'plan' ? 'plan' : 'gantt', projectKey: p.key })}>
       <span className="dot" style={{ background: p.color }} />
       <span className="pnm">{p.name}</span>
       <em>{p.key.slice(0, 4)}</em>
@@ -125,6 +125,10 @@ export function Sidebar({ setup }: { setup?: boolean }) {
             <a className={screen.kind === 'members' ? 'on' : ''} title={rail ? 'メンバー' : undefined} onClick={() => setScreen({ kind: 'members' })}>
               <i className="ti ti-users" />
               メンバー
+            </a>
+            <a className={screen.kind === 'planAll' ? 'on' : ''} title={rail ? '大線表' : undefined} onClick={() => setScreen({ kind: 'planAll' })}>
+              <i className="ti ti-timeline" />
+              大線表
             </a>
           </nav>
         </>

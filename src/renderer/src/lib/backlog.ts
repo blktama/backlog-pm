@@ -5,7 +5,7 @@ import type { ApiError } from '../../../shared/bridge.ts'
 // ───── Backlog API の型（使う項目だけ） ─────
 export interface BUser { id: number; userId?: string | null; name: string }
 export interface BProject { id: number; projectKey: string; name: string; archived?: boolean }
-export interface BVersion { id: number; projectId: number; name: string; startDate: string | null; releaseDueDate: string | null; archived: boolean }
+export interface BVersion { id: number; projectId: number; name: string; description?: string | null; startDate: string | null; releaseDueDate: string | null; archived: boolean }
 /** typeId：1 文字列、2 文章、3 数値、4 日付、5〜8 リスト類 */
 export interface BCustomField { id: number; typeId: number; name: string }
 export interface BIssue {
@@ -108,7 +108,7 @@ export function toIssue(raw: BIssue, projectKey: string, idToKey: Map<number, st
 
 /** マイルストーン（アーカイブ済みは出さない）。期日がなければnull */
 export function toMilestones(versions: BVersion[], projectKey: string): Milestone[] {
-  return versions.filter(v => !v.archived).map(v => ({ id: v.id, projectKey, name: v.name, due: ymd(v.releaseDueDate) }))
+  return versions.filter(v => !v.archived).map(v => ({ id: v.id, projectKey, name: v.name, due: ymd(v.releaseDueDate), start: ymd(v.startDate), description: (v.description ?? '').trim() }))
 }
 
 /** 取得済みの課題に、差分で取った課題を重ねる（キーが同じものは置き換え、新しいものは足す） */

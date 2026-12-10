@@ -4,25 +4,30 @@ import { Menu } from './Menu.tsx'
 import { fmtYMD, type Day } from '../lib/date.ts'
 import { EXTRA_COLS, type ExtraCol } from '../lib/report.ts'
 
-/** 出力メニュー。出力ボタンの右端にそろえて下に出す。excel がなければHTMLだけ */
-export function ExportMenu({ anchor, onClose, onHtml, onExcel }: { anchor: HTMLElement; onClose: () => void; onHtml: () => void; onExcel?: () => void }) {
+/** 出力メニュー。出力ボタンの右端にそろえて下に出す。onPdf・onPng・onExcel がなければその項目は出さない */
+export function ExportMenu({ anchor, onClose, onHtml, onPdf, onPng, onExcel, excelNote }: {
+  anchor: HTMLElement; onClose: () => void; onHtml: () => void
+  onPdf?: () => void; onPng?: () => void; onExcel?: () => void
+  /** Excelの説明（既定は報告用の形式） */
+  excelNote?: string
+}) {
   const r = anchor.getBoundingClientRect()
   const pick = (f: () => void) => () => {
     onClose()
     f()
   }
+  const item = (icon: string, label: string, note: string, f: () => void) => (
+    <button type="button" className="o" role="menuitem" onClick={pick(f)}>
+      <i className={`ti ti-${icon}`} />
+      <div><b>{label}</b><small>{note}</small></div>
+    </button>
+  )
   return (
     <Menu className="pop outm" x={r.right - 330} y={r.bottom + 6} anchor={anchor} onClose={onClose}>
-      <button type="button" className="o" role="menuitem" onClick={pick(onHtml)}>
-        <i className="ti ti-file-type-html" />
-        <div><b>HTML</b><small>今の表示のまま1ファイルに。ブラウザで見られます</small></div>
-      </button>
-      {onExcel && (
-        <button type="button" className="o" role="menuitem" onClick={pick(onExcel)}>
-          <i className="ti ti-file-spreadsheet" />
-          <div><b>Excel…</b><small>報告用の形式（日付のガント付き）</small></div>
-        </button>
-      )}
+      {onPdf && item('file-type-pdf', 'PDF', '報告資料に。A3横の1枚に収めます', onPdf)}
+      {onPng && item('photo', '画像（PNG）', 'スライドやチャットに貼る用', onPng)}
+      {item('file-type-html', 'HTML', '今の表示のまま1ファイルに。ブラウザで見られます', onHtml)}
+      {onExcel && item('file-spreadsheet', onPdf ? 'Excel' : 'Excel…', excelNote ?? '報告用の形式（日付のガント付き）', onExcel)}
     </Menu>
   )
 }

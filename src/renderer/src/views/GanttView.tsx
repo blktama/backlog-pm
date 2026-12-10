@@ -11,7 +11,7 @@ import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
 import { createIssue, projectMeta, refresh, today, useData, useIssues } from '../store/data.ts'
 import { DEMO, MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SaveToast, SkeletonRows, StaleBanner } from '../components/states.tsx'
-import { type Day, dow, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../lib/date.ts'
+import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
 import { buildRows, matches, SORT_LABEL, type Filters } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
@@ -64,8 +64,6 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // 保存値が壊れていても固まらないよう、読むときに検査して既定値に戻す
   const zoom: Zoom = ZOOMS.includes(prefs.zoom) ? prefs.zoom : 'week'
   const ppd = PPD[zoom]
-  const saved = prefs.origin ? toDay(prefs.origin) : NaN
-  const origin = isValidDay(saved) ? saved : mondayOf(today)
 
   // 表の列（チェック・キー・件名・選んだ列）。たたむとキーと件名だけ
   const nameW = Number.isFinite(ui.nameWidth) ? Math.min(NAME_MAX, Math.max(NAME_MIN, ui.nameWidth)) : NAME_W
@@ -87,6 +85,19 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const issues = useMemo(() => allIssues.filter(i => i.projectKey === projectKey), [allIssues, projectKey])
   const allMilestones = useData(s => s.milestones)
   const milestones = useMemo(() => allMilestones.filter(m => m.projectKey === projectKey), [allMilestones, projectKey])
+  // 行（ツリー・フィルタ・ソート）
+  const collapsed = useMemo(() => new Set(prefs.collapsed ?? []), [prefs.collapsed])
+  const rows = useMemo(
+    () => buildRows(issues, milestones, ui.filters, { flat: ui.flat, collapsed, today, me }),
+    [issues, milestones, ui.filters, ui.flat, collapsed, me]
+  )
+  // 開いたときの位置：表示条件に合う課題のうち、一番古い予定の開始日（なければ今週の月曜）
+  const origin = useMemo(() => {
+    let min = Infinity
+    for (const r of rows) if (r.kind === 'issue') { const ps = planSpan(r.issue); if (ps && ps.start < min) min = ps.start }
+    return Number.isFinite(min) ? min : mondayOf(today)
+  }, [rows])
+  const hasRows = rows.some(r => r.kind === 'issue')
   const scroller = useRef<HTMLDivElement>(null)
   // left/top：スクロール位置、width：時間軸部分の幅、height：見えている高さ
   const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 })
@@ -131,18 +142,18 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // 表の幅が変わったら時間軸の幅も測り直す
   useEffect(sync, [TABLE_W])
 
-  // 起点を左端に表示（プロジェクト切替・起点変更時）
+  // 指定の日を左端に表示（開いたとき・読み込めたとき・「先頭へ」）
   const toDayLeft = (d: number) => {
     const el = scroller.current
     // 表の端にぴったり付けると列の境目に隠れて見えにくいので、少し右に置く
     if (el) el.scrollLeft = (d - range.start) * ppd - ORIGIN_PAD
   }
-  // 初回は表示幅が測れて時間軸が延びてから合わせ直す
+  // 初回は表示幅が測れて時間軸が延び、課題が読み込めてから合わせ直す
   const widthReady = view.width > 0
   useLayoutEffect(() => {
     toDayLeft(origin)
     sync()
-  }, [projectKey, prefs.origin, widthReady])
+  }, [projectKey, widthReady, hasRows])
 
   // ズーム変更時は基準の日（今日が見えていれば今日、なければ左端）の画面上の位置を保つ
   const anchor = useRef<{ day: number; offset: number } | null>(null)
@@ -197,12 +208,6 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     }
   }, [])
 
-  // 行（ツリー・フィルタ・ソート）
-  const collapsed = useMemo(() => new Set(prefs.collapsed ?? []), [prefs.collapsed])
-  const rows = useMemo(
-    () => buildRows(issues, milestones, ui.filters, { flat: ui.flat, collapsed, today, me }),
-    [issues, milestones, ui.filters, ui.flat, collapsed, me]
-  )
   // 短い名前は全プロジェクトの担当者で決める（プロジェクトを切り替えても同じ人は同じ表記）
   const names = useMemo(() => shortNames(allIssues.flatMap(i => (i.assignee ? [i.assignee] : []))), [allIssues])
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -705,11 +710,6 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     openIssue: (is: Issue) => editLatest.current.openIssue(is)
   }), [])
 
-  // 入力途中の年（例：0002年）などは保存しない
-  const setOrigin = (iso: string) => {
-    const d = toDay(iso)
-    if (isValidDay(d)) ui.setGantt(projectKey, { origin: toIso(d) })
-  }
 
   const failed = useMemo(() => new Set(save?.failed.map(f => f.key)), [save])
   const toSettings = () => ui.setScreen({ kind: 'settings' })
@@ -779,23 +779,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   return (
     <main className="main">
       <TopBar title={project.name} sub="ガント">
+        <Seg items={[['gantt', 'ガント'], ['plan', '大線表']] as ['gantt' | 'plan', string][]} value="gantt" onChange={v => v === 'plan' && useUi.getState().setScreen({ kind: 'plan', projectKey })} />
         <Seg items={ZOOMS.map(z => [z, ZOOM_LABEL[z]] as [Zoom, string])} value={zoom} onChange={z => changeZoom(z)} />
         <Seg items={[['2', '2段'], ['o', '重ね']]} value={ui.overlay ? 'o' : '2'} onChange={v => ui.setOverlay(v === 'o')} />
-        <label className="field" title="起点（左端の日付）。次回もここから表示">
-          <i className="ti ti-calendar" />
-          起点 <b>{fmtYMD(origin)}</b>
-          <input
-            type="date"
-            min="2000-01-01"
-            max="2100-12-31"
-            value={toIso(origin)}
-            onClick={e => {
-              try { e.currentTarget.showPicker() } catch { /* 表示できない環境では通常の入力にまかせる */ }
-            }}
-            onChange={e => setOrigin(e.target.value)}
-          />
-        </label>
-        <Btn icon="arrow-back-up" title="起点へ戻る" onClick={() => toDayLeft(origin)}>起点へ</Btn>
+        <Btn icon="arrow-bar-to-left" title="表示条件に合う一番古い課題が見える位置へ" onClick={() => toDayLeft(origin)}>先頭へ</Btn>
         <Btn icon="focus-2" title="今日が見える位置へ" onClick={goToday}>今日へ</Btn>
         <button
           className={`btn ${menu?.kind === 'range' ? 'on' : ''}`}
@@ -1005,7 +992,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       {menu?.kind === 'day' && (
         <Menu x={menu.x} y={menu.y} width={214} onClose={closeMenu}>
           <div className="t">{fmtMD(menu.day)}（{WEEK[dow(menu.day)]}）</div>
-          <MenuItem icon="arrow-bar-to-left" onClick={run(() => setOrigin(toIso(menu.day)))}>ここを起点にする</MenuItem>
+          <MenuItem icon="arrow-bar-to-left" onClick={run(() => toDayLeft(menu.day))}>ここを左端にする</MenuItem>
           <MenuItem icon="arrow-bar-right" onClick={run(() => selectFrom(menu.day))}>この日以降を選択</MenuItem>
           <div className="sep" />
           <MenuItem icon="focus-2" onClick={run(goToday)}>今日へ</MenuItem>

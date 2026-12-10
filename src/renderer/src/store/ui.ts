@@ -11,7 +11,23 @@ import type { ExtraCol } from '../lib/report.ts'
 /** 左のメニューの幅（既定・最小・最大） */
 export const SIDE_W = 208, SIDE_MIN = 150, SIDE_MAX = 420
 
-export type Screen = { kind: 'gantt'; projectKey: string } | { kind: 'members' } | { kind: 'settings' }
+export type Screen = { kind: 'gantt'; projectKey: string } | { kind: 'plan'; projectKey: string } | { kind: 'members' } | { kind: 'planAll' } | { kind: 'settings' }
+
+/** 大線表の表示（プロジェクトの大線表と全プロジェクトの大線表で共通） */
+export interface PlanPrefs {
+  /** 時間軸の区切り：月／四半期 */
+  unit: 'month' | 'quarter'
+  /** イナズマ線を出す */
+  zig: boolean
+  /** 表示する期間 'YYYY-MM'（未設定なら工程の全体が入るように自動） */
+  from: string | null
+  to: string | null
+  /** 開いた行（プロジェクトの大線表は「KEY:マイルストーンID」、全プロジェクトはプロジェクトのキー） */
+  open: string[]
+  /** 全プロジェクトの大線表に出すプロジェクト（null＝全部） */
+  projects: string[] | null
+}
+export const DEFAULT_PLAN: PlanPrefs = { unit: 'month', zig: true, from: null, to: null, open: [], projects: null }
 
 /** プロジェクトごとのガント表示（起点・ズームは画面ごとに記憶） */
 export interface GanttPrefs {
@@ -77,6 +93,8 @@ interface UiState {
   excelCols: ExtraCol[]
   toggleExcelCol: (c: ExtraCol) => void
   setMembers: (p: Partial<MembersPrefs>) => void
+  plan: PlanPrefs
+  setPlan: (p: Partial<PlanPrefs>) => void
   setScreen: (s: Screen) => void
   toggleRail: () => void
   setOverlay: (v: boolean) => void
@@ -143,6 +161,8 @@ export const useUi = create<UiState>()(
       excelCols: ['assignee', 'plan'],
       toggleExcelCol: c => set(s => ({ excelCols: s.excelCols.includes(c) ? s.excelCols.filter(x => x !== c) : [...s.excelCols, c] })),
       setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p } })),
+      plan: DEFAULT_PLAN,
+      setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p } })),
       setScreen: screen => set({ screen }),
       toggleRail: () => set(s => ({ rail: !s.rail })),
       setOverlay: overlay => set({ overlay }),

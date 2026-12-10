@@ -19,15 +19,15 @@ export const DEMO_PROJECTS: Project[] = [
 
 export const DEMO_MILESTONES: Milestone[] = [
   { id: 1, projectKey: 'KAN', name: '要件定義完了', due: '2026-11-27' },
-  { id: 2, projectKey: 'KAN', name: '基本設計完了', due: '2026-12-11' },
+  { id: 2, projectKey: 'KAN', name: '基本設計完了', due: '2026-12-11', description: '帳票の仕様が顧客確認待ち（回答 12/9 予定）' },
   { id: 3, projectKey: 'KAN', name: '詳細設計完了', due: '2026-12-25' },
-  { id: 4, projectKey: 'KAN', name: '実装完了', due: '2027-01-22' },
+  { id: 4, projectKey: 'KAN', name: '実装完了', due: '2027-01-22', description: '1月から1名追加の予定' },
   { id: 5, projectKey: 'KAN', name: '結合テスト完了', due: '2027-03-31' },
   { id: 6, projectKey: 'KAN', name: '本番移行', due: '2027-06-30' },
   { id: 11, projectKey: 'SAL', name: '実装', due: '2026-12-18' },
   { id: 12, projectKey: 'SAL', name: '受入テスト', due: '2027-01-15' },
   { id: 13, projectKey: 'SAL', name: 'リリース', due: '2027-01-29' },
-  { id: 21, projectKey: 'MOB', name: 'UI設計', due: '2026-12-25' },
+  { id: 21, projectKey: 'MOB', name: 'UI設計', due: '2026-12-25', description: 'デザイン会社の決定が2週間遅れ' },
   { id: 22, projectKey: 'MOB', name: 'β版', due: '2027-02-26' }
 ]
 

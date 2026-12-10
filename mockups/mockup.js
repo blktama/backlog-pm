@@ -288,6 +288,190 @@ function roadmap() {
     <div class="legend"><span><i class="lg" style="background:var(--plan)"></i>予定期間</span><span><i class="lg" style="background:var(--act)"></i>実績（今日まで）</span><span><span style="color:var(--ms)">◆</span>マイルストーン</span></div>`
 }
 
+// ───────── 大線表（プロジェクトの工程＝マイルストーン単位の全体予定。報告用） ─────────
+function masterplan() {
+  const origin = D('2026-10-01'), end = D('2027-07-31'), ppd = 2.55
+  const days = end - origin + 1, tw = Math.round(days * ppd)
+  const x = s => (D(s) - origin) * ppd
+  const t = x(TODAY) + ppd / 2
+  // 月の区切り
+  let hd = '', bg = ''
+  for (let n = origin; n <= end; n++) {
+    const d = new Date(n * 864e5)
+    if (d.getUTCDate() !== 1) continue
+    const L = (n - origin) * ppd, m = d.getUTCMonth() + 1
+    hd += `<div class="thd" style="left:${L + 6}px;top:${m === 1 || n === origin ? 6 : 6}px;color:var(--tx2);font-weight:500">${m === 1 || n === origin ? `<span class="yr">${d.getUTCFullYear()}年</span>` : ''}${m}月</div>`
+    bg += `<div class="mcol" style="left:${L}px"></div>`
+  }
+  // 工程（マイルストーン）。p＝進み（完了した課題の予定時間の割合）、f＝見込みの終わり、kids＝開いた工程の親課題
+  const PH = [
+    { n: '要件定義', s: '2026-10-05', e: '2026-11-27', done: 8, all: 8, p: 1 },
+    { n: '基本設計', s: '2026-11-02', e: '2026-12-11', done: 3, all: 5, p: 0.6, f: '2026-12-18', memo: '帳票の仕様が顧客確認待ち（回答 12/9 予定）' },
+    { n: '詳細設計', s: '2026-11-30', e: '2026-12-25', done: 1, all: 7, p: 0.2, open: true,
+      kids: [['API設計', '2026-12-09', '2026-12-25', 0.1, '田中'], ['画面詳細設計', '2026-11-30', '2026-12-18', 0.35, '佐藤'], ['DB詳細設計', '2026-12-07', '2026-12-22', 0.15, '高橋']] },
+    { n: '実装', s: '2026-12-21', e: '2027-02-19', done: 0, all: 14, p: 0, memo: '1月から1名追加の予定' },
+    { n: '結合テスト', s: '2027-02-22', e: '2027-03-31', done: 0, all: 6, p: 0 },
+    { n: '総合テスト・受入', s: '2027-04-01', e: '2027-05-28', done: 0, all: 4, p: 0 },
+    { n: '本番移行', s: '2027-06-01', e: '2027-06-30', done: 0, all: 3, p: 0 },
+  ]
+  const RH = 46, KH = 30
+  let rows = '', y = 0, pts = [`${t},0`]
+  const band = (s, e, p, f, kid) => {
+    const L = x(s), W = x(e) - L + ppd
+    let h = `<div class="mpb ${kid ? 'k' : ''}" style="left:${L}px;width:${W}px"></div>`
+    if (p > 0) h += `<div class="mpp ${kid ? 'k' : ''}" style="left:${L}px;width:${W * p}px"></div>`
+    if (f) h += `<div class="mpf" style="left:${L + W}px;width:${x(f) - x(e)}px"></div>`
+    return h
+  }
+  // イナズマ線：今日の線から各工程の「進んだ位置」へ折れて戻る。終わった工程と始まる前の工程は今日の線のまま
+  const zig = (s, e, p, top, h) => {
+    const started = D(s) <= D(TODAY)
+    const px = !started || p >= 1 ? t : x(s) + (x(e) - x(s) + ppd) * p
+    pts.push(`${t},${top}`, `${px},${top + h / 2}`, `${t},${top + h}`)
+  }
+  for (const ph of PH) {
+    zig(ph.s, ph.e, ph.p, y, RH)
+    rows += `<div class="mpr" style="height:${RH}px">
+      <div class="mpc mnm">${ph.kids ? `<i class="ti ti-chevron-${ph.open ? 'down' : 'right'}"></i>` : '<i class="ti ti-chevron-right" style="visibility:hidden"></i>'}<b>${ph.n}</b></div>
+      <div class="mpc mper">${fmt(D(ph.s))} 〜 ${fmt(D(ph.e))}</div>
+      <div class="mpc mcnt">${ph.done} / ${ph.all}件</div>
+      <div class="mpt" style="width:${tw}px">${band(ph.s, ph.e, ph.p, ph.f)}<div class="dia" style="left:${x(ph.e) + ppd / 2 - 5}px;top:${RH / 2 - 5}px"></div></div>
+      <div class="mpc mmemo">${ph.memo ?? ''}</div>
+    </div>`
+    y += RH
+    if (ph.open) for (const [n, s, e, p, who] of ph.kids) {
+      zig(s, e, p, y, KH)
+      rows += `<div class="mpr kid" style="height:${KH}px">
+        <div class="mpc mnm"><span class="nmk">${n}</span><span class="who">${who}</span></div>
+        <div class="mpc mper">${fmt(D(s))} 〜 ${fmt(D(e))}</div>
+        <div class="mpc mcnt"></div>
+        <div class="mpt" style="width:${tw}px">${band(s, e, p, null, true)}</div>
+        <div class="mpc mmemo"></div>
+      </div>`
+      y += KH
+    }
+  }
+  pts.push(`${t},${y}`)
+  const extra = `<div class="seg"><b>ガント</b><b class="on">大線表</b></div>
+    <div class="seg"><b class="on">月</b><b>四半期</b></div>
+    <div class="field"><i class="ti ti-calendar"></i>期間 <b>2026/10 〜 2027/07</b></div>
+    <span class="btn on"><i class="ti ti-bolt"></i>イナズマ線</span>
+    <span class="btn"><i class="ti ti-download"></i>出力</span>`
+  $main.innerHTML = topbar('基幹刷新', '大線表', extra) + `
+    <div class="mp">
+      <div class="mph">
+        <div class="mpc mnm">工程（マイルストーン）</div><div class="mpc mper">予定</div><div class="mpc mcnt">完了</div>
+        <div class="mpt" style="width:${tw}px">${hd}</div>
+        <div class="mpc mmemo">備考（マイルストーンの説明）</div>
+      </div>
+      <div class="mpbody">
+        <div class="mpbg" style="width:${tw}px">${bg}</div>
+        ${rows}
+        <svg class="zig" width="${tw}" height="${y}" style="left:var(--mpl)"><polyline points="${pts.join(' ')}" /></svg>
+        <div class="today" style="left:calc(var(--mpl) + ${t}px)"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="lg" style="background:#C9D3E3"></i>予定</span>
+      <span><i class="lg" style="background:#5C7CB0"></i>進んだ分（完了した課題の予定時間の割合）</span>
+      <span><i class="lg fcl"></i>見込み（今のままだと終わりそうな日）</span>
+      <span><span style="color:var(--ms)">◆</span>期日</span>
+      <span><i class="lg" style="background:#E0574F;height:2px"></i>イナズマ線（今日の時点の進み。左に折れると遅れ、右に折れると先行）</span>
+      <div class="sp"></div><span style="color:var(--tx3)">今日 12/05</span>
+    </div>`
+}
+
+// ───────── 大線表（全プロジェクト）：1行＝1プロジェクト。工程の帯を並べ、進み・見込み・イナズマ線を重ねる ─────────
+function masterplanAll() {
+  const origin = D('2026-09-01'), end = D('2027-09-30'), ppd = 2.05
+  const days = end - origin + 1, tw = Math.round(days * ppd)
+  const x = s => (D(s) - origin) * ppd
+  const t = x(TODAY) + ppd / 2
+  let hd = '', bg = ''
+  for (let n = origin; n <= end; n++) {
+    const d = new Date(n * 864e5)
+    if (d.getUTCDate() !== 1) continue
+    const L = (n - origin) * ppd, m = d.getUTCMonth() + 1
+    hd += `<div class="thd" style="left:${L + 5}px;color:var(--tx2);font-weight:500">${m === 1 || n === origin ? `<span class="yr">${d.getUTCFullYear()}年</span>` : ''}${m}月</div>`
+    bg += `<div class="mcol" style="left:${L}px"></div>`
+  }
+  // ph＝[工程, 開始, 期日, 進み]。cur＝今の工程、f＝見込みの終わり、memo＝今の工程のマイルストーンの説明
+  const PJ = [
+    { n: '基幹刷新', k: 'KAN', c: '#7FB4FF', done: 24, all: 47, p: 0.38, cur: '基本設計', f: '2027-07-07',
+      ph: [['要件定義', '2026-10-05', '2026-11-27', 1], ['基本設計', '2026-11-02', '2026-12-11', 0.6], ['詳細設計', '2026-11-30', '2026-12-25', 0.2], ['実装', '2026-12-21', '2027-02-19', 0], ['結合テスト', '2027-02-22', '2027-03-31', 0], ['総合テスト', '2027-04-01', '2027-05-28', 0], ['移行', '2027-06-01', '2027-06-30', 0]],
+      memo: '基本設計：帳票の仕様が顧客確認待ち（回答 12/9 予定）' },
+    { n: '販売管理', k: 'SAL', c: '#7DDBB1', done: 31, all: 40, p: 0.8,
+      ph: [['設計', '2026-09-01', '2026-10-30', 1], ['実装', '2026-11-02', '2026-12-18', 0.85], ['受入テスト', '2026-12-21', '2027-01-15', 0], ['リリース', '2027-01-18', '2027-01-29', 0]],
+      cur: '実装', memo: '' },
+    { n: 'モバイル対応', k: 'MOB', c: '#E9B872', done: 3, all: 26, p: 0.12, cur: 'UI設計', f: '2027-04-23',
+      ph: [['UI設計', '2026-11-16', '2026-12-25', 0.3], ['β版開発', '2026-12-28', '2027-02-26', 0], ['公開準備', '2027-03-01', '2027-03-31', 0]],
+      memo: 'UI設計：デザイン会社の決定が2週間遅れ' },
+    { n: '物流連携', k: 'LOG', c: '#F29CB4', done: 9, all: 18, p: 0.5, cur: '連携テスト',
+      ph: [['IF設計', '2026-10-01', '2026-11-13', 1], ['連携テスト', '2026-11-16', '2026-12-25', 0.45], ['本番切替', '2027-01-12', '2027-01-29', 0]],
+      memo: '' },
+    { n: '人事評価', k: 'HRE', c: '#C39BF5', done: 0, all: 12, p: 0, cur: '—',
+      ph: [['要件定義', '2027-01-11', '2027-03-12', 0], ['開発', '2027-03-15', '2027-07-30', 0], ['稼働準備', '2027-08-02', '2027-09-17', 0]],
+      memo: '1/11 キックオフ' },
+  ]
+  const RH = 84
+  let rows = '', y = 0, pts = [`${t},0`]
+  for (const pj of PJ) {
+    const s0 = pj.ph[0][1], e0 = pj.ph[pj.ph.length - 1][2]
+    // プロジェクト全体を1本の帯にし、工程の期日を◆で並べる（工程は期間が重なるので、帯を並べると読めない）
+    const curPh = pj.ph.find(p => p[0] === pj.cur)
+    const started = D(s0) <= D(TODAY)
+    // 進んだ位置：今の工程の開始＋その工程の進み（イナズマ線の折れる先と同じ）
+    const px = curPh && started ? x(curPh[1]) + (x(curPh[2]) - x(curPh[1]) + ppd) * curPh[3] : t
+    const L0 = x(s0), W0 = x(e0) - L0 + ppd
+    let tl = `<div class="mpb seg" style="left:${L0}px;width:${W0}px"></div>`
+    if (started) tl += `<div class="mpp seg" style="left:${L0}px;width:${px - L0}px"></div>`
+    if (pj.f) tl += `<div class="mpf" style="left:${L0 + W0}px;width:${x(pj.f) - x(e0)}px;top:20px;margin-top:0"></div>`
+    pj.ph.forEach(([n, s, e], i) => {
+      const cx = x(e) + ppd / 2
+      tl += `<div class="dia" style="left:${cx - 5}px;top:22px"></div>`
+      tl += `<div class="mpl2 ${n === pj.cur ? 'cur' : ''}" style="left:${cx}px;top:${36 + (i % 3) * 14}px">${n} ${fmt(D(e))}</div>`
+    })
+    pts.push(`${t},${y}`, `${px},${y + 27}`, `${t},${y + RH}`)
+    rows += `<div class="mpr" style="height:${RH}px">
+      <div class="mpc mnm"><i class="ti ti-chevron-right"></i><span class="dot" style="background:${pj.c}"></span><b>${pj.n}</b></div>
+      <div class="mpc mper">${fmt(D(s0))} 〜 ${fmt(D(e0))}${pj.f ? `<br><span class="fw">見込み ${fmt(D(pj.f))}</span>` : ''}</div>
+      <div class="mpc mcnt">${pj.done} / ${pj.all}件</div>
+      <div class="mpt" style="width:${tw}px">${tl}</div>
+      <div class="mpc mmemo">${pj.memo}</div>
+    </div>`
+    y += RH
+  }
+  pts.push(`${t},${y}`)
+  const extra = `<div class="seg"><b class="on">月</b><b>四半期</b></div>
+    <div class="field"><i class="ti ti-calendar"></i>期間 <b>2026/09 〜 2027/09</b></div>
+    <span class="btn on"><i class="ti ti-bolt"></i>イナズマ線</span>
+    <span class="btn"><i class="ti ti-download"></i>出力</span>`
+  $main.innerHTML = topbar('全プロジェクト', '大線表', extra) + `
+    <div class="bar2"><span class="chip">プロジェクト <b>5件</b><i class="ti ti-x"></i></span><span class="chip add"><i class="ti ti-plus"></i>条件</span><div class="sp"></div><span style="font-size:11.5px;color:var(--tx3)">▸ で工程を開く ／ 名前を押すとそのプロジェクトの大線表へ</span></div>
+    <div class="mp all">
+      <div class="mph">
+        <div class="mpc mnm">プロジェクト</div><div class="mpc mper">予定</div><div class="mpc mcnt">完了</div>
+        <div class="mpt" style="width:${tw}px">${hd}</div>
+        <div class="mpc mmemo">備考（今の工程の説明）</div>
+      </div>
+      <div class="mpbody">
+        <div class="mpbg" style="width:${tw}px">${bg}</div>
+        ${rows}
+        <svg class="zig" width="${tw}" height="${y}" style="left:var(--mpl)"><polyline points="${pts.join(' ')}" /></svg>
+        <div class="today" style="left:calc(var(--mpl) + ${t}px)"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="lg" style="background:#C9D3E3"></i>予定（最初の工程の開始〜最後の期日）</span>
+      <span><i class="lg" style="background:#5C7CB0"></i>進んだ分</span>
+      <span><i class="lg fcl"></i>見込み</span>
+      <span><span style="color:var(--ms)">◆</span>工程の期日（マイルストーン）</span>
+      <span><b style="color:var(--tx);font-weight:600">太字</b>＝今の工程</span>
+      <span><i class="lg" style="background:#E0574F;height:2px"></i>イナズマ線（今の工程の進み）</span>
+      <div class="sp"></div><span style="color:var(--tx3)">今日 12/05</span>
+    </div>`
+}
+
 // ───────── メンバー ─────────
 function members({ focus } = {}) {
   const P = ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣', '伊藤 大輔', '渡辺 彩']
@@ -905,4 +1089,4 @@ function preds() {
 
 const screen = location.hash.slice(1) || 'gantt'
 document.querySelectorAll('.nav a[data-s]').forEach(a => a.classList.toggle('on', a.dataset.s === screen.replace(/-(drag|cols|wide|full|ms|focus|allcols|nav|sq|person)$/, '').replace(/^(edit-cell|edit-hours|bulk-pick|row-menu|row-drag|add-issue|cond-add|save-view|preds)$/, 'gantt')))
-;({ gantt: () => gantt(), 'gantt-drag': () => gantt({ dialog: true }), 'gantt-cols': () => gantt({ cols: true }), 'gantt-ms': msGantt, 'gantt-full': () => { document.body.classList.add('rail'); gantt({ wide: true, fold: true }) }, 'gantt-wide': () => { document.body.classList.add('rail'); gantt({ cols: false, wide: true }) }, 'gantt-allcols': () => { document.body.classList.add('rail'); gantt({ wide: true, allcols: true }) }, 'gantt-nav': () => gantt({ nav: true }), roadmap, members, 'members-focus': () => members({ focus: true }), 'members-sq': () => membersSq(), 'members-person': () => membersSq({ person: '田中 翔' }), milestones, loading, empty, 'error-net': netError, 'error-auth': authError, saving, 'save-failed': saveFailed, setup, settings, 'export-menu': exportMenu, 'export-excel': exportExcel, 'export-done': exportDone, 'export-html': exportHtml, 'export-sheet': exportSheet, 'edit-cell': editCell, 'edit-hours': editHours, 'bulk-pick': bulkPick, 'row-menu': rowMenu, 'row-drag': rowDrag, 'add-issue': addIssue, 'cond-add': condAdd, 'save-view': saveView, preds })[screen]()
+;({ gantt: () => gantt(), 'gantt-drag': () => gantt({ dialog: true }), 'gantt-cols': () => gantt({ cols: true }), 'gantt-ms': msGantt, 'gantt-full': () => { document.body.classList.add('rail'); gantt({ wide: true, fold: true }) }, 'gantt-wide': () => { document.body.classList.add('rail'); gantt({ cols: false, wide: true }) }, 'gantt-allcols': () => { document.body.classList.add('rail'); gantt({ wide: true, allcols: true }) }, 'gantt-nav': () => gantt({ nav: true }), roadmap, masterplan, 'masterplan-all': masterplanAll, members, 'members-focus': () => members({ focus: true }), 'members-sq': () => membersSq(), 'members-person': () => membersSq({ person: '田中 翔' }), milestones, loading, empty, 'error-net': netError, 'error-auth': authError, saving, 'save-failed': saveFailed, setup, settings, 'export-menu': exportMenu, 'export-excel': exportExcel, 'export-done': exportDone, 'export-html': exportHtml, 'export-sheet': exportSheet, 'edit-cell': editCell, 'edit-hours': editHours, 'bulk-pick': bulkPick, 'row-menu': rowMenu, 'row-drag': rowDrag, 'add-issue': addIssue, 'cond-add': condAdd, 'save-view': saveView, preds })[screen]()

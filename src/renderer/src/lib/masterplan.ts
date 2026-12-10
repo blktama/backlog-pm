@@ -1,0 +1,155 @@
+// 大線表の集計（通信・描画はしない）：工程＝マイルストーンごとに、予定の期間・進み・見込み・イナズマ線の位置を出す
+import { toDay, type Day } from './date.ts'
+import { forecast, planSpan } from './bars.ts'
+import type { Issue, Milestone } from './types.ts'
+
+/** 済んだ課題（処理済み・完了） */
+export const isDone = (i: Issue): boolean => i.status === '完了' || i.status === '処理済み'
+
+/** 工程の中の大きな課題（親課題、または親が同じ工程にない課題） */
+export interface PhaseItem {
+  key: string
+  summary: string
+  assignee: string | null
+  start: Day
+  end: Day
+  /** 進み（0〜1） */
+  progress: number
+}
+
+export interface Phase {
+  /** マイルストーンのID（マイルストーンなしの課題をまとめた行は null） */
+  id: number | null
+  name: string
+  start: Day
+  end: Day
+  /** マイルストーンの期日（◆を描く。なければnull） */
+  due: Day | null
+  done: number
+  all: number
+  /** 進み（0〜1）：済んだ課題の予定時間の割合。予定時間がひとつもなければ件数の割合 */
+  progress: number
+  /** 見込みの終わり（予定の終わりより後になりそうなときだけ） */
+  forecast: Day | null
+  /** 備考（マイルストーンの説明） */
+  memo: string
+  items: PhaseItem[]
+}
+
+/**
+ * 進み：予定時間の重みで、済んだ分の割合。
+ * 予定時間のない課題は、予定時間のある課題の平均として数える（ひとつもなければ1件＝1）
+ */
+export function progressOf(issues: Issue[]): number {
+  if (!issues.length) return 0
+  const known = issues.map(i => i.estimatedHours).filter((h): h is number => h != null && h > 0)
+  const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1
+  const w = (i: Issue) => (i.estimatedHours != null && i.estimatedHours > 0 ? i.estimatedHours : avg)
+  const total = issues.reduce((a, i) => a + w(i), 0)
+  return total > 0 ? issues.filter(isDone).reduce((a, i) => a + w(i), 0) / total : 0
+}
+
+/**
+ * 課題の見込みの終わり。実績開始日を入れない運用でも、処理中の課題は予定どおりに始めたものとして数える
+ * （「今日から始める」とみなすと、処理中なのに見込みが大きく延びてしまうため）
+ */
+function issueForecast(i: Issue, today: Day): Day | null {
+  if (isDone(i)) return null
+  const j = i.status === '処理中' && !i.actualStart && i.start ? { ...i, actualStart: i.start } : i
+  return forecast(j, today)?.end ?? null
+}
+
+/** 工程の一覧（期日の早い順、マイルストーンなしは最後）。課題がひとつもない工程は期日だけで出す */
+export function buildPhases(issues: Issue[], milestones: Milestone[], today: Day): Phase[] {
+  const byMs = new Map<number | null, Issue[]>()
+  for (const i of issues) {
+    const k = i.milestoneId != null && milestones.some(m => m.id === i.milestoneId) ? i.milestoneId : null
+    const arr = byMs.get(k)
+    if (arr) arr.push(i)
+    else byMs.set(k, [i])
+  }
+  const out: Phase[] = []
+  const make = (id: number | null, name: string, list: Issue[], m?: Milestone): Phase | null => {
+    const spans = list.map(planSpan).filter(s => s != null)
+    const due = m?.due ? toDay(m.due) : null
+    const mStart = m?.start ? toDay(m.start) : null
+    const starts = [...spans.map(s => s.start), ...(mStart != null ? [mStart] : [])]
+    const ends = [...spans.map(s => s.end), ...(due != null ? [due] : [])]
+    if (!starts.length && !ends.length) return null
+    // 開始：マイルストーンの開始日があればそれ、なければ課題の最初の開始。期日しかなければ期日の1日
+    const start = mStart ?? (spans.length ? Math.min(...spans.map(s => s.start)) : Math.min(...ends))
+    // 終わり：期日と課題の最後の期限の遅いほう（課題の予定が期日を越えていれば、帯も◆を越えて見せる）
+    // 期日も課題の期限もなく開始日だけなら、開始日の1日として出す
+    const end = ends.length ? Math.max(...ends) : start
+    const fcs = list.map(i => issueForecast(i, today)).filter((d): d is Day => d != null)
+    const fc = fcs.length ? Math.max(...fcs) : null
+    // 大きな課題：親課題か、親がこの工程にない課題
+    const keys = new Set(list.map(i => i.key))
+    const items: PhaseItem[] = []
+    for (const i of list) {
+      if (i.parentKey && keys.has(i.parentKey)) continue
+      const fam = [i, ...list.filter(c => c.parentKey === i.key)]
+      const ss = fam.map(planSpan).filter(s => s != null)
+      if (!ss.length) continue
+      items.push({ key: i.key, summary: i.summary, assignee: i.assignee, start: Math.min(...ss.map(s => s.start)), end: Math.max(...ss.map(s => s.end)), progress: progressOf(fam.length > 1 ? fam.slice(1) : fam) })
+    }
+    items.sort((a, b) => a.start - b.start || a.end - b.end)
+    return {
+      id, name, start: Math.min(start, end), end, due,
+      done: list.filter(isDone).length, all: list.length,
+      progress: progressOf(list),
+      forecast: fc != null && fc > end ? fc : null,
+      memo: m?.description ?? '',
+      items
+    }
+  }
+  for (const m of milestones) {
+    const p = make(m.id, m.name, byMs.get(m.id) ?? [], m)
+    if (p) out.push(p)
+  }
+  out.sort((a, b) => a.end - b.end || a.start - b.start)
+  const loose = byMs.get(null)
+  if (loose?.length) {
+    const p = make(null, 'マイルストーンなし', loose)
+    if (p) out.push({ ...p, due: null })
+  }
+  return out
+}
+
+/** イナズマ線の折れる先：始まっていて終わっていない工程は「開始＋期間×進み」、それ以外は今日（その日の終わりまでを1日と数える） */
+export function zigDay(s: Day, e: Day, progress: number, today: Day): number {
+  if (s > today || progress >= 1) return today + 0.5
+  return s + (e - s + 1) * progress
+}
+
+/** プロジェクト全体（全プロジェクトの大線表の1行） */
+export interface ProjectLine {
+  start: Day
+  end: Day
+  done: number
+  all: number
+  forecast: Day | null
+  /** 今の工程（始まっていて、まだ済んでいない工程のうち期日の早いもの。始まる前・全部済んだならnull） */
+  current: Phase | null
+  /** 進んだ位置（イナズマ線の折れる先） */
+  at: number
+  phases: Phase[]
+}
+
+export function projectLine(phases: Phase[], today: Day): ProjectLine | null {
+  if (!phases.length) return null
+  const start = Math.min(...phases.map(p => p.start)), end = Math.max(...phases.map(p => p.end))
+  // 課題のない工程は進みが測れないので、今の工程にしない
+  const current = phases.find(p => p.id != null && p.all > 0 && p.start <= today && p.progress < 1) ?? null
+  const fcs = phases.map(p => p.forecast).filter((d): d is Day => d != null)
+  const fc = fcs.length ? Math.max(...fcs) : null
+  return {
+    start, end,
+    done: phases.reduce((a, p) => a + p.done, 0),
+    all: phases.reduce((a, p) => a + p.all, 0),
+    forecast: fc != null && fc > end ? fc : null,
+    current,
+    at: current ? zigDay(current.start, current.end, current.progress, today) : today + 0.5,
+    phases
+  }
+}

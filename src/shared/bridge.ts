@@ -29,6 +29,8 @@ export interface Bridge {
   api<T = unknown>(origin: string, method: Method, path: string, query?: Query, form?: Form): Promise<ApiResult<T>>
   /** 保存先を選んでもらって保存する。やめたときは null */
   saveFile(name: string, kind: 'html' | 'xlsx', data: string | Uint8Array): Promise<string | null>
+  /** HTMLをPDFか画像（PNG）にして、保存先を選んでもらって保存する。やめたときは null */
+  render(name: string, kind: 'pdf' | 'png', html: string): Promise<string | null>
   /** 保存したファイルを開く・フォルダで表示する */
   openFile(path: string): Promise<void>
   showFile(path: string): Promise<void>

@@ -15,6 +15,7 @@ import { shortKey, shortNames } from '../lib/names.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
 import { planStyle } from '../components/GanttBody.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
+import { Menu, MenuItem } from '../components/Menu.tsx'
 import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
 
@@ -26,6 +27,7 @@ const NAME_COL = 330
 const RH = 32
 const GH = 30
 const NOT_DONE: StatusName[] = ['未対応', '処理中', '処理済み']
+const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
 
 export function MembersView() {
   const prefs: MembersPrefs = useUi(s => s.members)
@@ -183,7 +185,20 @@ export function MembersView() {
 
   const tipCell = tip && cells.get(tip.member)?.[tip.wi]
   const projectsText = prefs.projects?.map(k => pjName.get(k) ?? k).join(', ')
-  const statusText = prefs.statuses && (prefs.statuses.length === NOT_DONE.length && NOT_DONE.every(s => prefs.statuses!.includes(s)) ? '完了以外' : prefs.statuses.join(', '))
+  const sameSet = (a: string[], b: string[]) => a.length === b.length && b.every(x => a.includes(x))
+  const statusText = !prefs.statuses || sameSet(prefs.statuses, ALL_STATUS) ? 'すべて' : sameSet(prefs.statuses, NOT_DONE) ? '未完了（完了以外）' : prefs.statuses.length ? prefs.statuses.join(', ') : 'なし'
+  // 条件のメニュー（状態・プロジェクト）
+  const [cond, setCond] = useState<{ kind: 'status' | 'project'; el: HTMLElement } | null>(null)
+  const curStatuses = prefs.statuses ?? ALL_STATUS
+  const toggleStatus = (st: StatusName) => {
+    const next = curStatuses.includes(st) ? curStatuses.filter(x => x !== st) : ALL_STATUS.filter(x => x === st || curStatuses.includes(x))
+    setMembers({ statuses: sameSet(next, ALL_STATUS) ? null : next })
+  }
+  const curProjects = prefs.projects ?? pjList.map(p => p.key)
+  const toggleProject = (k: string) => {
+    const next = curProjects.includes(k) ? curProjects.filter(x => x !== k) : pjList.map(p => p.key).filter(x => x === k || curProjects.includes(x))
+    setMembers({ projects: next.length === pjList.length ? null : next })
+  }
   const setOrigin = (iso: string) => {
     const d = toDay(iso)
     if (isValidDay(d)) setMembers({ origin: toIso(d) })
@@ -272,23 +287,44 @@ export function MembersView() {
       </TopBar>
 
       <div className="bar2">
-        {projectsText && (
-          <span className="chip">
-            プロジェクト <b>{projectsText}</b>
-            <i className="ti ti-x" title="条件を外す" onClick={() => setMembers({ projects: null })} />
-          </span>
-        )}
-        {statusText && (
-          <span className="chip">
-            状態 <b>{statusText}</b>
-            <i className="ti ti-x" title="条件を外す" onClick={() => setMembers({ statuses: null })} />
-          </span>
-        )}
-        <span className="chip add">
-          <i className="ti ti-plus" />
-          条件
+        {/* 条件：押すと選び直せる。状態は「未完了だけ」「すべて」をすぐ切り替えられる */}
+        <span className={`chip btnchip ${cond?.kind === 'project' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'project' ? null : { kind: 'project', el: e.currentTarget })}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCond({ kind: 'project', el: e.currentTarget }) } }}>
+          プロジェクト <b>{!prefs.projects ? 'すべて' : projectsText || 'なし'}</b>
+          {prefs.projects && <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); setMembers({ projects: null }) }} />}
         </span>
+        <span className={`chip btnchip ${cond?.kind === 'status' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'status' ? null : { kind: 'status', el: e.currentTarget })}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCond({ kind: 'status', el: e.currentTarget }) } }}>
+          状態 <b>{statusText}</b>
+          {prefs.statuses && <i className="ti ti-x" title="条件を外す（すべての状態）" onClick={e => { e.stopPropagation(); setMembers({ statuses: null }) }} />}
+        </span>
+        <Seg items={[['open', '未完了だけ'], ['all', 'すべて']] as ['open' | 'all', string][]}
+          value={prefs.statuses && sameSet(prefs.statuses, NOT_DONE) ? 'open' : prefs.statuses ? ('' as 'open') : 'all'}
+          onChange={v => setMembers({ statuses: v === 'open' ? NOT_DONE : null })} />
       </div>
+      {cond && (() => {
+        const r = cond.el.getBoundingClientRect()
+        return (
+          <Menu x={r.left} y={r.bottom + 6} width={230} anchor={cond.el} onClose={() => setCond(null)}>
+            {cond.kind === 'status' ? (
+              <>
+                <div className="t">数える課題の状態</div>
+                {ALL_STATUS.map(st => <MenuItem key={st} check={curStatuses.includes(st)} onClick={() => toggleStatus(st)}>{st}</MenuItem>)}
+                <div className="sep" />
+                <MenuItem icon="filter" onClick={() => setMembers({ statuses: NOT_DONE })}>未完了だけ（完了以外）</MenuItem>
+                <MenuItem icon="list" onClick={() => setMembers({ statuses: null })}>すべて</MenuItem>
+              </>
+            ) : (
+              <>
+                <div className="t">数えるプロジェクト</div>
+                {pjList.map(p => <MenuItem key={p.key} check={curProjects.includes(p.key)} onClick={() => toggleProject(p.key)}><span className="dot" style={{ background: p.color, width: 8, height: 8, borderRadius: '50%', display: 'inline-block', marginRight: 6 }} />{p.name}</MenuItem>)}
+                <div className="sep" />
+                <MenuItem icon="list" onClick={() => setMembers({ projects: null })}>すべて</MenuItem>
+              </>
+            )}
+          </Menu>
+        )
+      })()}
 
       {stale?.error && <StaleBanner error={stale.error} fetchedAt={stale.fetchedAt} onRetry={() => void refresh('full')} />}
       {!stale && broken.length > 0 && (

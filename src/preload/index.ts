@@ -10,6 +10,7 @@ const bridge: Bridge = {
   removeSpace: origin => ipcRenderer.invoke('bpm:removeSpace', origin),
   api: (origin, method, path, query, form) => ipcRenderer.invoke('bpm:api', origin, method, path, query, form),
   saveFile: (name, kind, data) => ipcRenderer.invoke('bpm:saveFile', name, kind, data),
+  render: (name, kind, html) => ipcRenderer.invoke('bpm:render', name, kind, html),
   openFile: path => ipcRenderer.invoke('bpm:openFile', path),
   showFile: path => ipcRenderer.invoke('bpm:showFile', path),
   fontData: urls => ipcRenderer.invoke('bpm:fontData', urls)

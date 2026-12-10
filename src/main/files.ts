@@ -1,12 +1,15 @@
 // 出力したファイルの保存・表示（メインプロセス側）。画面から開けるのは、このアプリが保存したファイルだけ
 import { app, BrowserWindow, dialog, shell } from 'electron'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, relative, isAbsolute, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const KINDS = {
   html: { name: 'HTMLファイル', ext: 'html' },
-  xlsx: { name: 'Excelブック', ext: 'xlsx' }
+  xlsx: { name: 'Excelブック', ext: 'xlsx' },
+  pdf: { name: 'PDF', ext: 'pdf' },
+  png: { name: 'PNG画像', ext: 'png' }
 } as const
 export type FileKind = keyof typeof KINDS
 
@@ -64,4 +67,47 @@ export async function fontData(urls: string[], root: string, devUrl?: string): P
     }
   }
   return out
+}
+
+/**
+ * 出力したHTML（このアプリが作ったもの）を見えないウィンドウで開き、PDFか画像にして保存する。
+ * そのウィンドウはページ移動・新しいウィンドウ・外への通信をしない（大きさを測るためだけにスクリプトは動かす）
+ */
+export async function renderFile(win: BrowserWindow | null, name: string, kind: 'pdf' | 'png', html: string): Promise<string | null> {
+  let dir: string | null = null
+  let off: BrowserWindow | null = null
+  try {
+    dir = await mkdtemp(join(tmpdir(), 'bpm-'))
+    const file = join(dir, 'out.html')
+    off = new BrowserWindow({ show: false, width: 1600, height: 400, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, partition: 'bpm-render' } })
+    off.webContents.on('will-navigate', e => e.preventDefault())
+    off.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // 読み込むのはこの一時ファイルとそこに埋め込んだものだけ（file: と data: 以外は止める）
+    off.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools):/.test(d.url) }))
+    await writeFile(file, html)
+    await off.loadFile(file)
+    // 画面では枠の中でスクロールさせている部分も、全部広げて描く（切れないように）
+    await off.webContents.insertCSS(`html,body{height:auto!important;overflow:visible!important}
+      .app{height:auto!important;min-height:0!important;display:block!important}
+      .main{height:auto!important;overflow:visible!important}
+      .mpwrap,.gscroll{overflow:visible!important;flex:none!important}`)
+    const size = (await off.webContents.executeJavaScript(
+      `document.fonts.ready.then(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])`
+    )) as [number, number]
+    const w = Math.min(3000, Math.max(800, Math.ceil(size[0]))), h = Math.min(6000, Math.max(400, Math.ceil(size[1])))
+    off.setContentSize(w, h)
+    await new Promise(r => setTimeout(r, 300))
+    let data: Buffer
+    if (kind === 'pdf') {
+      // A3横（1587×1122px）から余白（0.25インチ×2）を引いた範囲の1枚に収まるよう縮める
+      const scale = Math.max(0.1, Math.min(1, 1535 / w, 1070 / h))
+      data = await off.webContents.printToPDF({ landscape: true, printBackground: true, pageSize: 'A3', margins: { top: 0.25, bottom: 0.25, left: 0.25, right: 0.25 }, scale })
+    } else {
+      data = (await off.webContents.capturePage()).toPNG()
+    }
+    return await saveFile(win, name, kind, data)
+  } finally {
+    off?.destroy()
+    if (dir) void rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  }
 }

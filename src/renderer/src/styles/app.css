@@ -576,3 +576,53 @@ html.side-drag .app{transition:none}
 .dlg .row.top>label{padding-top:7px}
 .dlg .ta{flex:1;min-width:0;min-height:84px;max-height:240px;resize:vertical;font:inherit;font-size:13px;line-height:1.55;color:var(--tx);padding:7px 10px;border:1px solid var(--line2);border-radius:8px;background:#fff;outline:none}
 .dlg .ta:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2f6feb22}
+/* 大線表（モック masterplan / masterplan-all） */
+.mpwrap{flex:1;min-height:0;overflow:auto;padding:12px 18px}
+.mp{--mpl:330px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}
+.mph,.mpr{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.mpr:last-child{border-bottom:0}
+.mph{height:34px;background:#FBFAF8;font-size:11.5px;color:var(--tx3);font-weight:500}
+.mpc{flex:none;display:flex;align-items:center;padding:0 10px;font-size:12.5px;white-space:nowrap;overflow:hidden;min-width:0}
+.mpc.mnm{width:170px;gap:5px}.mpc.mper{width:100px;color:var(--tx2);font-size:11.5px}.mpc.mcnt{width:60px;color:var(--tx2);font-size:11.5px;justify-content:flex-end}
+.mp.all .mpc.mper{width:120px}.mp.all .mpc.mcnt{width:70px}
+.mpc.mper.col{flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.5}
+.mpc.mper .fw{color:#B0563F;font-size:10.5px}
+.mpc.mmemo{width:260px;border-left:1px solid var(--line);color:var(--tx2);font-size:11.5px;white-space:normal;line-height:1.45}
+.mph .mpc.mmemo{white-space:nowrap}
+.mpc.mnm i{color:var(--tx3);font-size:13px;flex:none}
+.mpc.mnm .tog{cursor:pointer;border-radius:4px}
+.mpc.mnm .tog:hover{color:var(--tx);background:var(--hover)}
+.mpc.mnm b{overflow:hidden;text-overflow:ellipsis}
+.mpc.mnm b.none{font-weight:400;color:var(--tx3)}
+.mpc.mnm .lnk{cursor:pointer}.mpc.mnm .lnk:hover{color:var(--accent);text-decoration:underline}
+.mpc.mnm .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.mpt{position:relative;flex:none;border-left:1px solid var(--line)}
+.mph .mpt .thd{top:10px;color:var(--tx2);font-weight:500}
+.mph .mpt .yr{color:var(--tx3);font-weight:400;margin-right:3px}
+.mpbody{position:relative}
+.mpbg{position:absolute;top:0;bottom:0;left:var(--mpl);pointer-events:none}
+.mcol{position:absolute;top:0;bottom:0;border-left:1px solid #F1EFEB}
+.mpr.kid,.mpr.sub{background:#FCFBFA}
+.mpr.sub .mpc.mnm{padding-left:30px}
+.mpr.kid .mpc.mnm{padding-left:36px;font-size:12px;color:var(--tx2);gap:8px}
+.mpr.kid .who{font-size:10.5px;color:var(--tx3);flex:none}
+.mpr.kid .nmk{overflow:hidden;text-overflow:ellipsis}
+.mpb{position:absolute;top:50%;height:14px;margin-top:-7px;border-radius:4px;background:#C9D3E3}
+.mpp{position:absolute;top:50%;height:14px;margin-top:-7px;border-radius:4px 0 0 4px;background:#5C7CB0}
+.mpb.k,.mpp.k{height:8px;margin-top:-4px}
+.mpf{position:absolute;top:50%;height:14px;margin-top:-7px;border:1.5px dashed #A9B8CE;border-left:0;border-radius:0 4px 4px 0;box-sizing:border-box}
+.mpb.seg,.mpp.seg,.mpf.seg{top:20px;margin-top:0}
+.mpt .dia{position:absolute}
+.mpl2{position:absolute;font-size:10px;line-height:13px;color:var(--tx3);white-space:nowrap;transform:translateX(-50%)}
+.mpl2.cur{color:var(--tx);font-weight:600}
+.mpbody .zig{position:absolute;top:0;pointer-events:none;overflow:visible;z-index:3}
+.mpbody .zig polyline{fill:none;stroke:#E0574F;stroke-width:2;stroke-linejoin:round}
+.mpbody .today{top:0;bottom:0;z-index:2}
+.field .ym{border:0;background:none;font:inherit;font-weight:600;color:var(--tx);width:112px;padding:0;outline:none}
+.field .clr{cursor:pointer;color:var(--tx3);margin-left:2px}.field .clr:hover{color:var(--tx)}
+.hint2{font-size:11.5px;color:var(--tx3)}
+/* 課題の追加：広く使えるよう大きく */
+.dlg.add{width:min(820px,calc(100vw - 80px))}
+.dlg.add .ta{min-height:200px;max-height:50vh}
+.chip.btnchip{cursor:pointer}.chip.btnchip:hover,.chip.btnchip.on{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line2)}
+.bar2 .seg{margin-left:4px}

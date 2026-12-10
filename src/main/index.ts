@@ -2,7 +2,7 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { addSpace, api, listSpaces, removeSpace } from './backlog'
-import { fontData, openFile, saveFile, showFile } from './files'
+import { fontData, openFile, renderFile, saveFile, showFile } from './files'
 import { patchAllowed, postAllowed } from '../shared/writes'
 
 // --demo で起動すると、Backlogにつながずデモデータで動かす（配布物の見た目の確認用）
@@ -70,6 +70,10 @@ ipcMain.handle('bpm:removeSpace', (_e, origin: string) => removeSpace(String(ori
 ipcMain.handle('bpm:saveFile', (e, name: string, kind: string, data: unknown) =>
   (kind === 'html' || kind === 'xlsx') && (typeof data === 'string' || data instanceof Uint8Array)
     ? saveFile(BrowserWindow.fromWebContents(e.sender), String(name), kind, data)
+    : null)
+ipcMain.handle('bpm:render', (e, name: string, kind: string, html: unknown) =>
+  (kind === 'pdf' || kind === 'png') && typeof html === 'string' && html.length < 64 * 1024 * 1024
+    ? renderFile(BrowserWindow.fromWebContents(e.sender), String(name), kind, html)
     : null)
 ipcMain.handle('bpm:openFile', (_e, path: string) => openFile(String(path)))
 ipcMain.handle('bpm:showFile', (_e, path: string) => showFile(String(path)))

@@ -1,0 +1,362 @@
+// 大線表（モック masterplan / masterplan-all）。報告用に、工程（マイルストーン）単位で全体の予定を1画面に収める。
+// projectKey あり：そのプロジェクトの工程を1行ずつ。なし：全プロジェクトを1行ずつ（▸で工程を開く）
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { ExportMenu, baseName } from '../components/Export.tsx'
+import { Blank, LoadError } from '../components/states.tsx'
+import { useUi, DEFAULT_PLAN, type PlanPrefs } from '../store/ui.ts'
+import { refresh, today, useData, useIssues } from '../store/data.ts'
+import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
+import { buildPhases, projectLine, zigDay, type Phase, type PhaseItem, type ProjectLine } from '../lib/masterplan.ts'
+import { snapshotHtml } from '../lib/snapshot.ts'
+import { fetchedText } from '../lib/backlog.ts'
+import { buildPlanXlsx, type PlanSheetRow } from '../lib/planExcel.ts'
+import type { Project } from '../lib/types.ts'
+
+/** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行 */
+const RH = 46, KH = 30, PH = 84
+/** 備考の列の幅 */
+const MEMO_W = 260
+
+const ym = (d: Day) => toIso(d).slice(0, 7)
+const fromYm = (s: string | null): Day | null => (s && /^\d{4}-\d{2}$/.test(s) ? toDay(`${s}-01`) : null)
+
+/** 描く1行 */
+type Line =
+  | { kind: 'phase'; id: string; p: Phase; pj: Project; indent: boolean }
+  | { kind: 'item'; id: string; it: PhaseItem }
+  | { kind: 'project'; id: string; pj: Project; line: ProjectLine }
+
+export function MasterplanView({ projectKey }: { projectKey?: string }) {
+  const prefs: PlanPrefs = { ...DEFAULT_PLAN, ...useUi(s => s.plan) }
+  const setPlan = useUi(s => s.setPlan)
+  const setScreen = useUi(s => s.setScreen)
+  const allProjects = useData(s => s.projects)
+  const load = useData(s => s.load)
+  const milestones = useData(s => s.milestones)
+  const issues = useIssues(s => s.issues)
+  const one = projectKey ? allProjects.find(p => p.key === projectKey) ?? null : null
+  const projects = useMemo(
+    () => (one ? [one] : allProjects.filter(p => !prefs.projects || prefs.projects.includes(p.key))),
+    [one, allProjects, prefs.projects]
+  )
+  const loading = projects.some(p => !load[p.key] || load[p.key].state === 'loading')
+  // 読み込めなかったプロジェクト（課題を持っていないので、工程も出せない）
+  const broken = projects.filter(p => load[p.key]?.state === 'error')
+
+  // プロジェクトごとの工程と全体
+  const data = useMemo(() => projects.map(pj => {
+    const phases = buildPhases(issues.filter(i => i.projectKey === pj.key), milestones.filter(m => m.projectKey === pj.key), today)
+    return { pj, phases, line: projectLine(phases, today) }
+  }), [projects, issues, milestones])
+
+  const open = new Set(prefs.open)
+  const toggle = (id: string) => setPlan({ open: open.has(id) ? prefs.open.filter(x => x !== id) : [...prefs.open, id] })
+
+  // 描く行
+  const lines: Line[] = []
+  for (const d of data) {
+    if (one) {
+      for (const p of d.phases) {
+        const id = `${d.pj.key}:${p.id ?? '-'}`
+        lines.push({ kind: 'phase', id, p, pj: d.pj, indent: false })
+        if (open.has(id)) for (const it of p.items) lines.push({ kind: 'item', id: `${id}:${it.key}`, it })
+      }
+    } else if (d.line) {
+      lines.push({ kind: 'project', id: d.pj.key, pj: d.pj, line: d.line })
+      if (open.has(d.pj.key)) for (const p of d.phases) lines.push({ kind: 'phase', id: `${d.pj.key}:${p.id ?? '-'}`, p, pj: d.pj, indent: true })
+    }
+  }
+  const hOf = (l: Line) => (l.kind === 'project' ? PH : l.kind === 'item' ? KH : RH)
+
+  // 期間：指定がなければ、工程の全体（見込み・今日を含む）が入る月まで
+  const auto = useMemo(() => {
+    const ds = data.flatMap(d => (d.line ? [d.line.start, d.line.end, d.line.forecast ?? d.line.end] : []))
+    const lo = ds.length ? Math.min(today, ...ds) : today, hi = ds.length ? Math.max(today, ...ds) : today + 180
+    return { start: firstOfMonth(lo), end: addMonths(hi, 1) - 1 }
+  }, [data])
+  const f = fromYm(prefs.from), t = fromYm(prefs.to)
+  const start = f ?? auto.start
+  const end = Math.max(start + 27, t != null ? addMonths(t, 1) - 1 : auto.end)
+  const days = end - start + 1
+
+  // 時間軸の幅は画面の幅に合わせる（報告で1画面に収まるように、横にスクロールさせない）
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [wrapW, setWrapW] = useState(0)
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWrapW(el.clientWidth))
+    ro.observe(el)
+    setWrapW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+  const LEFT = one ? 330 : 360
+  // 枠の左右の余白（18px×2）と枠線を除いた幅
+  const tw = Math.max(320, wrapW - 36 - LEFT - MEMO_W - 4)
+  const ppd = tw / days
+  const x = (d: number) => (d - start) * ppd
+  const tx = x(today + 0.5)
+
+  // 月（または四半期）の区切りと見出し。月の幅が狭ければ見出しは2か月おき
+  const marks = useMemo(() => {
+    const out: { left: number; text: ReactNode; line: boolean }[] = []
+    const step = prefs.unit === 'quarter' ? 3 : ppd * 30 < 30 ? 2 : 1
+    for (let m = firstOfMonth(start), i = 0; m <= end; m = addMonths(m, 1), i++) {
+      const dt = toDate(m), mon = dt.getUTCMonth() + 1
+      const q = prefs.unit === 'quarter'
+      const show = q ? (mon - 1) % 3 === 0 : i % step === 0
+      const yr = mon === 1 || i === 0 ? <span className="yr">{dt.getUTCFullYear()}年</span> : null
+      if (m >= start) out.push({ left: x(m), text: show ? <>{yr}{q ? `${mon}〜${mon + 2}月` : `${mon}月`}</> : null, line: !q || (mon - 1) % 3 === 0 })
+    }
+    return out
+  }, [start, end, ppd, prefs.unit])
+
+  // イナズマ線：今日の線から各行の「進んだ位置」へ折れて、行の境目で戻る
+  const zig = useMemo(() => {
+    const pts: string[] = [`${tx},0`]
+    let y = 0
+    for (const l of lines) {
+      const h = hOf(l)
+      const at = l.kind === 'project' ? l.line.at : l.kind === 'phase' ? zigDay(l.p.start, l.p.end, l.p.id == null ? 1 : l.p.progress, today) : zigDay(l.it.start, l.it.end, l.it.progress, today)
+      const mid = l.kind === 'project' ? 27 : h / 2
+      pts.push(`${tx},${y}`, `${x(at)},${y + mid}`, `${tx},${y + h}`)
+      y += h
+    }
+    return { pts: pts.join(' '), h: y }
+  }, [lines.map(l => l.id).join('|'), data, ppd, start])
+
+  // 予定・進んだ分・見込みの帯
+  const band = (s: Day, e: Day, p: number, fc: Day | null, cls = '') => (
+    <>
+      <div className={`mpb ${cls}`} style={{ left: x(s), width: x(e + 1) - x(s) }} />
+      {p > 0 && s <= today && <div className={`mpp ${cls}`} style={{ left: x(s), width: (x(e + 1) - x(s)) * Math.min(1, p), borderRadius: p >= 1 ? 4 : undefined }} />}
+      {fc != null && <div className="mpf" style={{ left: x(e + 1), width: x(fc + 1) - x(e + 1) }} />}
+    </>
+  )
+  const dia = (d: Day, top: number) => <div className="dia" style={{ left: x(d + 0.5) - 5, top }} />
+  const period = (s: Day, e: Day) => `${fmtMD(s)} 〜 ${fmtMD(e)}`
+
+  const row = (l: Line): ReactNode => {
+    if (l.kind === 'project') {
+      const { pj, line } = l
+      const isOpen = open.has(pj.key)
+      return (
+        <div key={l.id} className="mpr" style={{ height: PH }}>
+          <div className="mpc mnm">
+            <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '工程をたたむ' : '工程を開く'} onClick={() => toggle(pj.key)} />
+            <span className="dot" style={{ background: pj.color }} />
+            <b className="lnk" title="このプロジェクトの大線表を開く" onClick={() => setScreen({ kind: 'plan', projectKey: pj.key })}>{pj.name}</b>
+          </div>
+          <div className="mpc mper col">
+            {period(line.start, line.end)}
+            {line.forecast != null && <span className="fw">見込み {fmtMD(line.forecast)}</span>}
+          </div>
+          <div className="mpc mcnt">{line.done} / {line.all}件</div>
+          <div className="mpt" style={{ width: tw }}>
+            <div className="mpb seg" style={{ left: x(line.start), width: x(line.end + 1) - x(line.start) }} />
+            {line.start <= today && <div className="mpp seg" style={{ left: x(line.start), width: Math.max(0, Math.min(x(line.at), x(line.end + 1)) - x(line.start)) }} />}
+            {line.forecast != null && <div className="mpf seg" style={{ left: x(line.end + 1), width: x(line.forecast + 1) - x(line.end + 1) }} />}
+            {line.phases.filter(p => p.due != null).map((p, i) => (
+              <span key={p.id}>
+                {dia(p.due!, 22)}
+                <div className={`mpl2 ${p === line.current ? 'cur' : ''}`} style={{ left: x(p.due! + 0.5), top: 36 + (i % 3) * 14 }} title={p.memo || undefined}>{p.name} {fmtMD(p.due!)}</div>
+              </span>
+            ))}
+          </div>
+          <div className="mpc mmemo">{line.current?.memo ? `${line.current.name}：${line.current.memo}` : ''}</div>
+        </div>
+      )
+    }
+    if (l.kind === 'phase') {
+      const { p } = l
+      const isOpen = open.has(l.id)
+      const canOpen = one && p.items.length > 0
+      return (
+        <div key={l.id} className={`mpr ${l.indent ? 'sub' : ''}`} style={{ height: RH }}>
+          <div className="mpc mnm">
+            {canOpen
+              ? <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />
+              : <i className="ti ti-chevron-right" style={{ visibility: 'hidden' }} />}
+            <b className={p.id == null ? 'none' : ''}>{p.name}</b>
+          </div>
+          <div className="mpc mper">{period(p.start, p.end)}</div>
+          <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
+          <div className="mpt" style={{ width: tw }} title={`${p.name}　${period(p.start, p.end)}${p.forecast ? `　見込み ${fmtMD(p.forecast)}` : ''}`}>
+            {band(p.start, p.end, p.progress, p.forecast)}
+            {p.due != null && dia(p.due, RH / 2 - 5)}
+          </div>
+          <div className="mpc mmemo">{p.memo}</div>
+        </div>
+      )
+    }
+    const { it } = l
+    return (
+      <div key={l.id} className="mpr kid" style={{ height: KH }}>
+        <div className="mpc mnm"><span className="nmk" title={`${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}</div>
+        <div className="mpc mper">{period(it.start, it.end)}</div>
+        <div className="mpc mcnt" />
+        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k')}</div>
+        <div className="mpc mmemo" />
+      </div>
+    )
+  }
+
+  // ───── 出力 ─────
+  const mainRef = useRef<HTMLElement>(null)
+  const [outMenu, setOutMenu] = useState<HTMLElement | null>(null)
+  const [done, setDone] = useState<{ id: number; path: string | null } | null>(null)
+  /** 出力中（PDF・画像は作るのに少しかかる。二重に押されないように） */
+  const [busy, setBusy] = useState(false)
+  const title = one ? one.name : '全プロジェクト'
+  const fileBase = `${one ? one.name : '全プロジェクト'}_大線表_${toIso(today).replaceAll('-', '')}`
+  const snapshot = async () => {
+    const root = mainRef.current!.cloneNode(true) as HTMLElement
+    root.querySelectorAll('.top, .bar2 .sp ~ *, .bar2 .add, .bar2 .ti-x, .toast, .pop').forEach(e => e.remove())
+    root.querySelectorAll('.tog').forEach(e => ((e as HTMLElement).style.visibility = 'hidden'))
+    const at = Math.max(0, ...projects.map(p => load[p.key]?.fetchedAt ?? 0))
+    return snapshotHtml({
+      title, sub: '大線表', color: one?.color,
+      meta: [[...new Set(projects.map(p => p.host))].filter(Boolean).join('・'), fetchedText(at || undefined), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
+      cond: [],
+      note: `期間 ${ym(start).replace('-', '/')}〜${ym(end).replace('-', '/')}　今日 ${fmtMD(today)}`
+    }, root.querySelector('.mpwrap')!.outerHTML + (root.querySelector('.legend')?.outerHTML ?? ''))
+  }
+  // 保存をやめたとき（null）は何も出さない。失敗したときだけ知らせる
+  const run = (f: () => Promise<string | null>) => () => {
+    if (busy) return
+    setBusy(true)
+    setDone(null)
+    void f()
+      .then(path => { if (path) setDone({ id: Date.now(), path }) })
+      .catch(e => { console.error('出力に失敗', e); setDone({ id: Date.now(), path: null }) })
+      .finally(() => setBusy(false))
+  }
+  const out = {
+    html: run(async () => (window.bpm ? window.bpm.saveFile(fileBase, 'html', await snapshot()) : null)),
+    pdf: run(async () => (window.bpm ? window.bpm.render(fileBase, 'pdf', await snapshot()) : null)),
+    png: run(async () => (window.bpm ? window.bpm.render(fileBase, 'png', await snapshot()) : null)),
+    xlsx: run(async () => {
+      if (!window.bpm) return null
+      const rows: PlanSheetRow[] = lines.map(l =>
+        l.kind === 'project' ? { name: l.pj.name, level: 0, start: l.line.start, end: l.line.end, due: null, done: l.line.done, all: l.line.all, progress: null, forecast: l.line.forecast, memo: l.line.current?.memo ? `${l.line.current.name}：${l.line.current.memo}` : '', dues: l.line.phases.flatMap(p => (p.due != null ? [p.due] : [])) }
+        : l.kind === 'phase' ? { name: l.p.name, level: l.indent ? 1 : 0, start: l.p.start, end: l.p.end, due: l.p.due, done: l.p.done, all: l.p.all, progress: l.p.progress, forecast: l.p.forecast, memo: l.p.memo, dues: [] }
+        : { name: l.it.summary, level: one ? 1 : 2, start: l.it.start, end: l.it.end, due: null, done: null, all: null, progress: l.it.progress, forecast: null, memo: '', dues: [] })
+      return window.bpm.saveFile(fileBase, 'xlsx', await buildPlanXlsx(`${title} 大線表`, rows, start, end, today))
+    })
+  }
+
+  const toolbar = (
+    <>
+      {one && <Seg items={[['gantt', 'ガント'], ['plan', '大線表']] as ['gantt' | 'plan', string][]} value="plan" onChange={v => v === 'gantt' && setScreen({ kind: 'gantt', projectKey: one.key })} />}
+      <Seg items={[['month', '月'], ['quarter', '四半期']] as ['month' | 'quarter', string][]} value={prefs.unit} onChange={unit => setPlan({ unit })} />
+      <label className="field" title="表示する期間（空にすると自動）">
+        <i className="ti ti-calendar" />
+        期間
+        <input type="month" className="ym" aria-label="期間の始め" value={prefs.from ?? ym(start)} onChange={e => setPlan({ from: e.target.value || null })} />
+        〜
+        <input type="month" className="ym" aria-label="期間の終わり" value={prefs.to ?? ym(end)} onChange={e => setPlan({ to: e.target.value || null })} />
+        {(prefs.from || prefs.to) && <i className="ti ti-x clr" role="button" title="期間を自動に戻す" onClick={e => { e.preventDefault(); setPlan({ from: null, to: null }) }} />}
+      </label>
+      <button type="button" className={`btn ${prefs.zig ? 'on' : ''}`} aria-pressed={prefs.zig} title="今日の時点の進みを折れ線で示す" onClick={() => setPlan({ zig: !prefs.zig })}>
+        <i className="ti ti-bolt" />イナズマ線
+      </button>
+      <Btn icon="refresh" title="Backlogから再取得" onClick={() => void refresh('full')} />
+      <button type="button" className="btn" disabled={busy} onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}><i className={`ti ti-${busy ? 'loader-2 spin' : 'download'}`} />{busy ? '作成中…' : '出力'}</button>
+    </>
+  )
+
+  const empty = !loading && lines.length === 0
+  return (
+    <main className="main" ref={mainRef}>
+      <TopBar title={title} sub="大線表">
+        {toolbar}
+      </TopBar>
+      {!one && (
+        <div className="bar2">
+          <span className="chip">プロジェクト <b>{projects.length}件</b></span>
+          <div className="sp" />
+          <span className="hint2">▸ で工程を開く ／ 名前を押すとそのプロジェクトの大線表へ</span>
+        </div>
+      )}
+      {broken.length > 0 && !(one && broken.length === 1) && (
+        <div className="banner" role="alert">
+          <i className="ti ti-alert-triangle" />
+          <span><b>{broken.map(p => p.name).join('・')} を読み込めませんでした</b>　このプロジェクトは大線表に出ていません</span>
+          <div className="sp" />
+          <button type="button" className="btn" onClick={() => void refresh('full')}><i className="ti ti-refresh" />再試行</button>
+        </div>
+      )}
+      <div className="mpwrap" ref={wrapRef}>
+        {one && broken.length === 1 ? (
+          <LoadError error={load[one.key].error!} host={one.host ?? ''} onSettings={() => setScreen({ kind: 'settings' })} onRetry={() => void refresh('full')} />
+        ) : empty ? (
+          <Blank icon="timeline" title="工程がありません">
+            {one ? 'Backlogでマイルストーンを作り、課題に設定すると、ここに工程として出ます。' : '左のメニューからプロジェクトを追加すると、ここに並びます。'}
+          </Blank>
+        ) : (
+          <div className={`mp ${one ? '' : 'all'}`} style={{ ['--mpl' as string]: `${LEFT}px` }}>
+            <div className="mph">
+              <div className="mpc mnm">{one ? '工程（マイルストーン）' : 'プロジェクト'}</div>
+              <div className="mpc mper">予定</div>
+              <div className="mpc mcnt">完了</div>
+              <div className="mpt" style={{ width: tw }}>
+                {marks.filter(m => m.text).map(m => <div key={m.left} className="thd" style={{ left: m.left + 5 }}>{m.text}</div>)}
+              </div>
+              <div className="mpc mmemo">{one ? '備考（マイルストーンの説明）' : '備考（今の工程の説明）'}</div>
+            </div>
+            <div className="mpbody">
+              <div className="mpbg" style={{ width: tw }}>
+                {marks.filter(m => m.line).map(m => <div key={m.left} className="mcol" style={{ left: m.left }} />)}
+              </div>
+              {loading && lines.length === 0
+                ? Array.from({ length: 5 }, (_, i) => (
+                  <div key={i} className="mpr" style={{ height: RH }}>
+                    <div className="mpc mnm"><i className="sk" style={{ width: 90 }} /></div>
+                    <div className="mpc mper" /><div className="mpc mcnt" />
+                    <div className="mpt" style={{ width: tw }}><i className="sk" style={{ position: 'absolute', top: 16, left: 40 + i * 60, width: 160, height: 14 }} /></div>
+                    <div className="mpc mmemo" />
+                  </div>
+                ))
+                : lines.map(row)}
+              {today >= start && today <= end && (
+                <>
+                  {prefs.zig && lines.length > 0 && (
+                    <svg className="zig" width={tw} height={zig.h} style={{ left: LEFT }} aria-hidden="true"><polyline points={zig.pts} /></svg>
+                  )}
+                  <div className="today" style={{ left: LEFT + tx }} />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="legend">
+        <span><i className="lg" style={{ background: '#C9D3E3' }} />予定{one ? '' : '（最初の工程の開始〜最後の期日）'}</span>
+        <span><i className="lg" style={{ background: '#5C7CB0' }} />進んだ分（済んだ課題の予定時間の割合）</span>
+        <span><i className="lg fcl" />見込み（今のままだと終わりそうな日）</span>
+        <span><span style={{ color: 'var(--ms)' }}>◆</span>{one ? '期日' : '工程の期日（太字＝今の工程）'}</span>
+        {prefs.zig && <span><i className="lg" style={{ background: '#E0574F', height: 2 }} />イナズマ線（今日の時点の進み。左に折れると遅れ、右は先行）</span>}
+        <div className="sp" />
+        <span style={{ color: 'var(--tx3)' }}>今日 {fmtMD(today)}</span>
+      </div>
+      {outMenu && (
+        <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={out.html} onPdf={out.pdf} onPng={out.png} onExcel={out.xlsx} excelNote="工程の一覧と週ごとの帯" />
+      )}
+      {done && (
+        <div key={done.id} className="toast" role="status">
+          {done.path === null ? (
+            <><span className="ngc"><i className="ti ti-exclamation-mark" /></span>保存できませんでした。同じ名前のファイルを開いていれば閉じて、もう一度試してください</>
+          ) : (
+            <>
+              <span className="okc"><i className="ti ti-check" /></span>
+              {baseName(done.path)} を保存しました
+              <button type="button" onClick={() => void window.bpm?.openFile(done.path!)}>開く</button>
+              <button type="button" className="dim" onClick={() => void window.bpm?.showFile(done.path!)}>フォルダを表示</button>
+            </>
+          )}
+        </div>
+      )}
+    </main>
+  )
+}

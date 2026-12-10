@@ -4,6 +4,7 @@ import { Sidebar } from './components/Sidebar.tsx'
 import { Blank } from './components/states.tsx'
 import { GanttView } from './views/GanttView.tsx'
 import { MembersView } from './views/MembersView.tsx'
+import { MasterplanView } from './views/MasterplanView.tsx'
 import { SettingsView } from './views/SettingsView.tsx'
 import { SetupView } from './views/SetupView.tsx'
 import { useUi } from './store/ui.ts'
@@ -31,7 +32,7 @@ export function App() {
   // 再取得：起動時・画面を切り替えたとき・ウィンドウが前面に戻ったとき（前回以降に更新された課題だけ）
   useEffect(() => {
     void refresh('diff')
-  }, [screen.kind, screen.kind === 'gantt' ? screen.projectKey : ''])
+  }, [screen.kind, screen.kind === 'gantt' || screen.kind === 'plan' ? screen.projectKey : ''])
   useEffect(() => {
     const onFocus = () => {
       // 開いたまま日付が変わっていれば、今日の線や遅れの判定を新しくするため読み込み直す
@@ -52,12 +53,14 @@ export function App() {
   if (noSpace) return <div className="app"><Sidebar setup /><SetupView /></div>
 
   // 保存していたプロジェクトが対象から外れていたら先頭のプロジェクトを開く
-  const projectKey = screen.kind === 'gantt' && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
+  const projectKey = (screen.kind === 'gantt' || screen.kind === 'plan') && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
   return (
     <div className={`app ${rail ? 'rail' : ''}`} style={rail ? undefined : { gridTemplateColumns: `${sideWidth}px 1fr` }}>
       <Sidebar />
       {screen.kind === 'settings' ? <SettingsView />
         : screen.kind === 'members' ? <MembersView />
+        : screen.kind === 'planAll' ? <MasterplanView />
+        : screen.kind === 'plan' && projectKey ? <MasterplanView key={projectKey} projectKey={projectKey} />
         : projectKey ? <GanttView key={projectKey} projectKey={projectKey} />
         : (
           <main className="main">
