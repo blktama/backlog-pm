@@ -11,7 +11,7 @@ import type { ApiError, Method, Query, Space } from '../../../shared/bridge.ts'
 import type { Form } from '../../../shared/writes.ts'
 import { BROKEN, DEMO, SIM } from './mode.ts'
 import { mapKey, useSettings, type PickedProject } from './settings.ts'
-import { DEMO_ALL_PROJECTS, DEMO_FIELDS, DEMO_ISSUES, DEMO_MEMBERS, DEMO_MILESTONES, DEMO_PROJECTS, DEMO_SPACE, DEMO_TODAY, DEMO_USERS } from '../demo/data.ts'
+import { DEMO_ALL_PROJECTS, DEMO_EXT_ISSUES, DEMO_FIELDS, DEMO_ISSUES, DEMO_MEMBERS, DEMO_MILESTONES, DEMO_PROJECTS, DEMO_SPACE, DEMO_TODAY, DEMO_USERS } from '../demo/data.ts'
 
 export { DEMO }
 
@@ -46,6 +46,15 @@ export interface Meta { projectId: number; users: { id: number; name: string }[]
 /** 保存の進み具合（保存中か、失敗が残っているときだけ） */
 export interface SaveState { total: number; done: number; running: boolean; failed: Failed[] }
 
+/** 左メニューに登録していないプロジェクト（メンバー画面で、メンバーが担当している課題を数えるため） */
+export interface ExtProject { key: string; name: string; host?: string }
+export interface ExtState {
+  state: 'idle' | 'loading' | 'ok' | 'error'
+  issues: Issue[]
+  projects: ExtProject[]
+  error?: ApiError
+}
+
 /** スペースの、参加しているプロジェクト（設定画面の一覧） */
 export interface SpaceProjects { list: PickedProject[]; error?: ApiError }
 
@@ -67,6 +76,8 @@ interface DataState {
   /** プロジェクトごとの、書き込みに使う情報 */
   meta: Record<string, Meta>
   save: SaveState | null
+  /** 登録していないプロジェクトの、メンバーが担当している課題（メンバー画面だけで使う。見るだけ） */
+  ext: ExtState
   /** 課題を変える（画面にすぐ出して、Backlogへ順に書き込む） */
   writeEdits: (edits: Edit[]) => void
   retryFailed: () => void
@@ -108,6 +119,7 @@ export const useData = create<DataState>(() => ({
   load: {},
   meta: {},
   save: null,
+  ext: { state: 'idle', issues: [], projects: [] },
   writeEdits: edits => writeEdits(edits),
   retryFailed: () => {
     const f = useData.getState().save?.failed ?? []
@@ -353,6 +365,58 @@ export function moveProject(from: string, to: string, after: boolean): void {
   keys.splice(after ? at + 1 : at, 0, from)
   useSettings.getState().setOrder(keys)
   set(s => ({ projects: keys.map(k => s.projects.find(p => p.key === k)!).filter(Boolean) }))
+}
+
+let extSeq = 0
+/**
+ * 登録していないプロジェクトの課題のうち、メンバー（登録したプロジェクトの参加者）が担当しているものを読む。
+ * 担当者でまとめて問い合わせる（100件ずつ）。since 以降に期限がある課題だけ（ヒートマップの期間に入るもの）。
+ * 取れるのは APIキーの持ち主が参加しているプロジェクトの課題だけ。実績のカスタム属性は対応付けがないので使わない
+ */
+export async function loadExternal(since: string): Promise<void> {
+  const seq = ++extSeq
+  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined } }))
+  if (DEMO) {
+    const st = get()
+    const registered = new Set(st.projects.map(p => p.key))
+    const issues = DEMO_EXT_ISSUES.filter(i => !registered.has(i.projectKey) && (i.due ?? '') >= since)
+    const projects = [...new Set(issues.map(i => i.projectKey))].map(k => ({ key: k, name: DEMO_ALL_PROJECTS.find(p => p.key === k)?.name ?? k, host: DEMO_SPACE.host }))
+    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects } })
+    return
+  }
+  try {
+    const st = get()
+    const issues: Issue[] = []
+    const projects: ExtProject[] = []
+    const emptyMap = resolveMap(undefined, [])
+    for (const sp of st.spaces) {
+      const mine = st.projects.filter(p => p.host === sp.host)
+      const registered = new Set(mine.flatMap(p => (p.id != null ? [p.id] : [])))
+      const ids = [...new Set(mine.flatMap(p => st.meta[p.key]?.users.map(u => u.id) ?? []))]
+      if (!ids.length) continue
+      const raws: BIssue[] = []
+      for (let offset = 0; ; offset += 100) {
+        const q: Query = { assigneeId: ids, dueDateSince: since, count: 100, offset, sort: 'created', order: 'asc' }
+        const page = await call<BIssue[]>(sp.origin, '/api/v2/issues', q)
+        raws.push(...page)
+        if (page.length < 100) break
+      }
+      const known = new Set(st.projects.map(p => p.key))
+      const outside = raws.filter(r => r.projectId == null || !registered.has(r.projectId))
+      const idToKey = new Map(outside.map(r => [r.id, r.issueKey]))
+      const list = st.spaceProjects[sp.origin]?.list ?? []
+      for (const r of outside) {
+        const key = r.issueKey.slice(0, r.issueKey.lastIndexOf('-'))
+        // 別のスペースの同じキーの登録済みプロジェクトとは混ぜない
+        if (known.has(key)) continue
+        issues.push(toIssue(r, key, idToKey, emptyMap))
+        if (!projects.some(p => p.key === key)) projects.push({ key, name: list.find(p => p.id === r.projectId)?.name ?? key, host: sp.host })
+      }
+    }
+    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects } })
+  } catch (e) {
+    if (seq === extSeq) set(s => ({ ext: { ...s.ext, state: 'error', error: asError(e) } }))
+  }
 }
 
 /** 左のメニューにプロジェクトを足す（そのプロジェクトだけ読み込む） */

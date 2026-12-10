@@ -629,3 +629,5 @@ html.side-drag .app{transition:none}
 /* 何もない所をつかんでスクロール：手のひら（バーの上は今までどおり） */
 .gscroll .tl{cursor:grab}
 .gscroll.panning,.gscroll.panning *{cursor:grabbing!important;user-select:none}
+.extnote{display:inline-flex;align-items:center;gap:5px;color:var(--tx3);font-size:11.5px;margin-left:6px}
+.extnote.bad{color:var(--warn-tx)}.extnote.bad i{color:var(--warn-ic)}.extnote a{color:var(--accent);cursor:pointer;margin-left:4px}

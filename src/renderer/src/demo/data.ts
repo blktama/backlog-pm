@@ -117,3 +117,16 @@ export const DEMO_USERS: Record<string, string[]> = { KAN: people(8), SAL: peopl
 /** カスタム属性（人事評価には「先行課題」がない） */
 const full: BCustomField[] = [{ id: 1, typeId: 4, name: '実績開始日' }, { id: 2, typeId: 4, name: '実績終了日' }, { id: 3, typeId: 1, name: '先行課題' }]
 export const DEMO_FIELDS: Record<string, BCustomField[]> = { KAN: full, SAL: full, MOB: full, HRE: full.slice(0, 2) }
+
+/** メンバー画面のデモ：左メニューに登録していないプロジェクトで、メンバーが担当している課題 */
+export const DEMO_EXT_ISSUES: Issue[] = ([
+  ['PTL-31', 'お知らせ画面の改修', '佐藤 健', '処理中', '2026-11-30', '2026-12-18', 16],
+  ['PTL-35', 'アクセスログの集計', '佐藤 健', '未対応', '2026-12-14', '2026-12-25', 12],
+  ['PTL-40', '検索の高速化', '鈴木 美咲', '未対応', '2027-01-11', '2027-01-29', 24],
+  ['OLD-102', '月次バッチの障害対応', '田中 翔', '処理中', '2026-12-01', '2026-12-11', 8],
+  ['OLD-108', '帳票の文言修正', '高橋 由衣', '完了', '2026-11-16', '2026-11-20', 4]
+] as const).map(([key, summary, assignee, status, start, due, h]) => ({
+  key, projectKey: key.split('-')[0], summary, assignee, status, milestoneId: null, start, due,
+  parentKey: null, actualStart: null, actualEnd: null, estimatedHours: h, actualHours: null, predecessors: [],
+  issueType: 'タスク', categories: [], priority: '中'
+}))

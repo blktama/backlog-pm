@@ -10,6 +10,7 @@ export interface BVersion { id: number; projectId: number; name: string; descrip
 export interface BCustomField { id: number; typeId: number; name: string }
 export interface BIssue {
   id: number
+  projectId?: number
   issueKey: string
   summary: string
   issueType?: { name: string } | null

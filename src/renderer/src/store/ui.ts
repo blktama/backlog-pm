@@ -53,7 +53,7 @@ export interface SavedView {
   zoom: Zoom
   /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件で開く */
   screen?: 'members'
-  members?: Pick<MembersPrefs, 'projects' | 'statuses' | 'metric'>
+  members?: Pick<MembersPrefs, 'projects' | 'statuses' | 'metric' | 'external'>
 }
 
 /** メンバー画面の表示（起点は画面ごとに記憶） */
@@ -64,6 +64,8 @@ export interface MembersPrefs extends LoadFilters {
   metric: Metric
   /** たたんだメンバー */
   collapsed: string[]
+  /** 左メニューに登録していないプロジェクトの課題も数える */
+  external?: boolean
 }
 
 interface UiState {
@@ -170,7 +172,7 @@ export const useUi = create<UiState>()(
       excelCols: ['assignee', 'plan'],
       toggleExcelCol: c => set(s => ({ excelCols: s.excelCols.includes(c) ? s.excelCols.filter(x => x !== c) : [...s.excelCols, c] })),
       // 条件（プロジェクト・状態・数え方）を変えたら、保存した表示からは外れる
-      setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p }, view: 'projects' in p || 'statuses' in p || 'metric' in p ? null : s.view })),
+      setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p }, view: 'projects' in p || 'statuses' in p || 'metric' in p || 'external' in p ? null : s.view })),
       plan: DEFAULT_PLAN,
       setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p } })),
       setScreen: screen => set({ screen }),
@@ -199,8 +201,8 @@ export const useUi = create<UiState>()(
         }),
       saveMembersView: name =>
         set(s => {
-          const { projects, statuses, metric } = s.members
-          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', screen: 'members', members: { projects, statuses, metric } }
+          const { projects, statuses, metric, external } = s.members
+          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', screen: 'members', members: { projects, statuses, metric, external } }
           const i = s.views.findIndex(x => x.name === name)
           return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
         }),
