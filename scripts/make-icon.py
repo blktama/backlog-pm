@@ -1,17 +1,17 @@
-# アプリのアイコンを作る（濃紺の地に白い札、その中に階段状のバー3本。最後の1本だけ橙）
+# アプリのアイコンを作る（白い地に、階段状のバー3本。最後の1本だけ橙）
 # 出力：build/icon.icns（Mac）、build/icon.ico（Windows）、build/icon.png（1024px、確認用）
 # 使い方：python3 scripts/make-icon.py
 import os, shutil, subprocess, tempfile
 from PIL import Image, ImageDraw, ImageFilter
 
-BG, CARD, BAR, ACCENT = '#1F2430', '#FFFFFF', '#1F2430', '#FF7A45'
+CARD, BAR, ACCENT = '#FFFFFF', '#1F2430', '#FF7A45'
 # 128を一辺とした図形（モックと同じ座標）
+# 白い札を濃紺の地に置くと、小さく表示したとき濃紺が黒い縁に見えるので、地は白だけにする
 SHAPES = [
-    ((0, 0, 128, 128), 29, BG),
-    ((24, 24, 104, 104), 18, CARD),
-    ((36, 40, 70, 52), 6, BAR),
-    ((50, 58, 84, 70), 6, BAR),
-    ((64, 76, 92, 88), 6, ACCENT),
+    ((0, 0, 128, 128), 29, CARD),
+    ((24, 32, 70, 48), 8, BAR),
+    ((42, 56, 88, 72), 8, BAR),
+    ((62, 80, 102, 96), 8, ACCENT),
 ]
 
 def art(size: int) -> Image.Image:
