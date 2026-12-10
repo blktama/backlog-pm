@@ -292,7 +292,7 @@ export function MembersView() {
       </TopBar>
 
       <div className="bar2">
-        {/* 条件：押すと選び直せる。状態は「未完了だけ」「すべて」をすぐ切り替えられる */}
+        {/* 条件：押すと選び直せる */}
         <span className={`chip btnchip ${cond?.kind === 'project' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'project' ? null : { kind: 'project', el: e.currentTarget })}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCond({ kind: 'project', el: e.currentTarget }) } }}>
           プロジェクト <b>{!prefs.projects ? 'すべて' : projectsText || 'なし'}</b>
@@ -303,9 +303,6 @@ export function MembersView() {
           状態 <b>{statusText}</b>
           {prefs.statuses && <i className="ti ti-x" title="条件を外す（すべての状態）" onClick={e => { e.stopPropagation(); setMembers({ statuses: null }) }} />}
         </span>
-        <Seg items={[['open', '未完了だけ'], ['all', 'すべて']] as ['open' | 'all', string][]}
-          value={prefs.statuses && sameSet(prefs.statuses, NOT_DONE) ? 'open' : prefs.statuses ? ('' as 'open') : 'all'}
-          onChange={v => setMembers({ statuses: v === 'open' ? NOT_DONE : null })} />
         <div className="sp" />
         <button type="button" className={`btn ${saveV ? 'on' : ''}`} onClick={e => {
           const r = e.currentTarget.getBoundingClientRect()
