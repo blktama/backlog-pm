@@ -498,7 +498,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       if (commit && last && last.n !== 0) apply(last.keys, last.edge, last.n, last.unit, last.alone)
     }
     const up = (ev: PointerEvent) => {
-      if (ev.button === 0) end(true)
+      if (ev.button !== 0) return
+      // 動かさずに離したらクリック：先頭のチェックを押したのと同じく、その課題を選ぶ／外す
+      if (!started) toggleSelect(is.key)
+      end(true)
     }
     const cancel = () => end(false)
     endBarDrag.current = cancel
