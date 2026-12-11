@@ -198,7 +198,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:defa
 .bglayer{position:absolute;top:0;bottom:0;z-index:1;pointer-events:none}
 .gbody .b,.gbody .dia,.gbody .fc{z-index:2}
 .gbody .today{z-index:2;pointer-events:none}
-.gbody svg.dep{z-index:2}
+.gbody svg.dep{z-index:1}
 .gbody .tip{z-index:6}
 /* 子だけ条件に合う親：チェック欄は操作できるので薄くしない */
 .rw.dim .cols>.c:not(:first-child){opacity:.55} .rw.dim .tl{opacity:.5}
@@ -706,3 +706,8 @@ html.side-drag .app{transition:none}
 .ppanel .ppbar.past{opacity:.4}
 .ppanel .ppcut{position:absolute;right:-1px;top:2px;font-style:normal;color:var(--tx3);font-size:11px}
 .ppanel .ppcut.l{right:auto;left:1px}
+/* 先行課題の矢印：ふだんは薄く、見ている課題の分だけ濃く。バーの後ろを通る（z-index：バー2・線1） */
+.gbody svg.dep>path{opacity:.3}
+.gbody svg.dep>path.on{opacity:1}
+/* 先行が終わる前に始まる課題の印（後続のバーの左端） */
+.deplate{position:absolute;width:4px;height:22px;border-radius:2px;background:var(--late);z-index:2;cursor:help}

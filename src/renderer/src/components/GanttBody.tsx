@@ -125,7 +125,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
 
   // 先行→後続の矢印（両方が表示されているときだけ）。行・軸が変わったときだけ計算する
   const depPaths = useMemo(() => {
-    const out: { key: string; d: string; hot: boolean; y0: number; y1: number }[] = []
+    const out: { key: string; pred: string; succ: string; d: string; hot: boolean; mx: number; my: number; y0: number; y1: number }[] = []
     const byKey = new Map<string, Issue>()
     for (const r of rows) if (r.kind === 'issue') byKey.set(r.issue.key, r.issue)
     for (const succ of byKey.values()) {
@@ -139,18 +139,34 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         const dy = p.overlay ? 16 : 11
         const ax = tableW + x(pp.end) + ppd, ay = layout.at.get(k)! + dy
         const bx = tableW + x(sp.start), by = layout.at.get(succ.key)! + dy
-        // 先行課題の期限が後続の開始と重なる（越える）なら強調
-        out.push({ key: `${k}>${succ.key}`, d: `M${ax} ${ay} h6 V${by - 16} H${bx - 8} V${by} H${bx - 2}`, hot: pp.end >= sp.start, y0: Math.min(ay, by - 16), y1: Math.max(ay, by) })
+        // 後続が先行より右なら、先行の終わりのすぐ右で縦に降りて後続の行へ。そうでなければ後続の行の上を回る
+        const pts: [number, number][] = bx - 8 >= ax + 6
+          ? [[ax, ay], [ax + 6, ay], [ax + 6, by], [bx - 2, by]]
+          : [[ax, ay], [ax + 6, ay], [ax + 6, by - 16], [bx - 8, by - 16], [bx - 8, by], [bx - 2, by]]
+        // 先行課題の期限が後続の開始と重なる（越える）なら強調（ふだんは線を引かず、後続のバーの左端に印）
+        out.push({ key: `${k}>${succ.key}`, pred: k, succ: succ.key, d: rounded(pts), hot: pp.end >= sp.start, mx: bx, my: layout.at.get(succ.key)!, y0: Math.min(ay, by - 16), y1: Math.max(ay, by) })
       }
     }
     return out
     // x は axis・ppd から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, layout, axis, ppd, tableW, p.overlay])
-  // 見えている縦範囲に掛かる矢印だけ描く
-  const deps = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1).map(a => (
-    <path key={a.key} d={a.d} fill="none" style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={1.3} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />
-  ))
+  // 見えている縦範囲に掛かる矢印だけ描く。選んでいる課題・マウスを乗せた課題につながる矢印だけ濃く、ほかは薄く
+  // 逆向き（先行が終わる前に後続が始まる）は、その課題を見ているときだけ線を引き、ふだんは後続のバーの左端に赤い印
+  const focus = (k: string) => k === hoverRow || p.selected.has(k)
+  const seen = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1)
+  const deps = seen.flatMap(a => {
+    const on = focus(a.pred) || focus(a.succ)
+    if (a.hot && !on) return []
+    return [<path key={a.key} d={a.d} fill="none" className={on ? 'on' : ''} style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={on ? 1.8 : 1.2} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />]
+  })
+  // 逆向きの印は後続ごとに1つ（先行が複数あればまとめて出す）
+  const lateMarks = new Map<string, { x: number; y: number; preds: string[] }>()
+  for (const a of seen) if (a.hot) {
+    const m = lateMarks.get(a.succ)
+    if (m) m.preds.push(a.pred)
+    else lateMarks.set(a.succ, { x: a.mx, y: a.my, preds: [a.pred] })
+  }
 
   const rowEls: ReactNode[] = []
   rows.forEach((r, i) => {
@@ -350,6 +366,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         </defs>
         {deps}
       </svg>
+      {[...lateMarks].map(([k, m]) => (
+        <div key={k} className="deplate" style={{ left: m.x - 5, top: m.y + (p.overlay ? 8 : 5) }} title={`${m.preds.join('・')} が終わる前に始まります`} />
+      ))}
       {today >= axis.start && today <= axis.end && <div className="today" style={{ left: tableW + x(today) + ppd / 2 }} />}
       {tip && !p.drag && <Tooltip {...tip} today={today} showForecast={p.showForecast} view={view} tableW={tableW} />}
     </div>
@@ -426,4 +445,17 @@ function HoursEdit({ issue, part, onCommit, onCancel }: { issue: Issue; part: 'e
       <input aria-label="実績時間（h）" inputMode="decimal" value={act} autoFocus={part === 'act'} onChange={e => setAct(e.target.value)} onKeyDown={key} onFocus={e => e.target.select()} />
     </span>
   )
+}
+
+/** 直角に折れる線の角を丸める（たどりやすいように） */
+function rounded(pts: [number, number][], r = 4): string {
+  let d = `M${pts[0][0]} ${pts[0][1]}`
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1]
+    const k = Math.min(r, Math.hypot(cx - px, cy - py) / 2, Math.hypot(nx - cx, ny - cy) / 2)
+    const ux = Math.sign(cx - px), uy = Math.sign(cy - py), vx = Math.sign(nx - cx), vy = Math.sign(ny - cy)
+    d += ` L${cx - ux * k} ${cy - uy * k} Q${cx} ${cy} ${cx + vx * k} ${cy + vy * k}`
+  }
+  const [lx, ly] = pts[pts.length - 1]
+  return `${d} L${lx} ${ly}`
 }
