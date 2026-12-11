@@ -36,6 +36,9 @@ export interface GanttPrefs {
   zoom: Zoom
   /** たたんだ親課題のキーとマイルストーン行のID */
   collapsed: string[]
+  /** このプロジェクトで最後に使った検索条件と、そのときの保存した表示（なし＝まだ開いていない） */
+  filters?: Filters
+  view?: string | null
 }
 
 export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword'
@@ -94,6 +97,9 @@ interface UiState {
   setSideWidth: (w: number) => void
   /** 表をたたんでキーと件名だけにする */
   folded: boolean
+  /** 人パネルの出し方（リスト／ガント） */
+  personView: 'list' | 'gantt'
+  setPersonView: (v: 'list' | 'gantt') => void
   gantt: Record<string, GanttPrefs>
   members: MembersPrefs
   /** Excel出力で足す列（次回も使う） */
@@ -128,6 +134,11 @@ interface UiState {
 export const DEFAULT_GANTT: GanttPrefs = { origin: null, zoom: 'week', collapsed: [] }
 
 /** 初期条件：デモではモックと同じ条件、Backlogにつないだときは条件なし */
+/** 画面が見ているプロジェクト（ガント・大線表）。なければ null */
+const keyOf = (s: Screen): string | null => (s.kind === 'gantt' || s.kind === 'plan' ? s.projectKey || null : null)
+/** 今の検索条件を、そのプロジェクトの設定にしまう */
+const stash = (s: UiState, key: string): Record<string, GanttPrefs> => ({ ...s.gantt, [key]: { ...DEFAULT_GANTT, ...s.gantt[key], filters: s.filters, view: s.view } })
+
 const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null }
 const DEMO_FILTERS: Filters = {
   ...NO_FILTERS,
@@ -167,6 +178,8 @@ export const useUi = create<UiState>()(
       sideWidth: SIDE_W,
       setSideWidth: w => set({ sideWidth: Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w))) }),
       folded: false,
+      personView: 'list',
+      setPersonView: personView => set({ personView }),
       gantt: (DEMO ? { KAN: { ...DEFAULT_GANTT, collapsed: ['KAN-30'] } } : {}) as Record<string, GanttPrefs>,
       members: MEMBERS_PREFS,
       excelCols: ['assignee', 'plan'],
@@ -175,7 +188,16 @@ export const useUi = create<UiState>()(
       setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p }, view: 'projects' in p || 'statuses' in p || 'metric' in p || 'external' in p ? null : s.view })),
       plan: DEFAULT_PLAN,
       setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p } })),
-      setScreen: screen => set({ screen }),
+      // 検索条件はプロジェクトごとに覚える：離れるプロジェクトに今の条件をしまい、開くプロジェクトの条件を出す
+      // （初めて開くプロジェクトは条件なし。保存した表示を選ぶと、そのプロジェクトの条件はそれで上書き）
+      setScreen: screen =>
+        set(s => {
+          const from = keyOf(s.screen), to = keyOf(screen)
+          if (from === to || !to) return { screen, ...(from && from !== to ? { gantt: stash(s, from) } : {}) }
+          const gantt = from ? stash(s, from) : s.gantt
+          const m = gantt[to]
+          return { screen, gantt, filters: m?.filters ? { ...NO_FILTERS, ...m.filters } : NO_FILTERS, view: m?.filters ? (m.view ?? null) : null }
+        }),
       toggleRail: () => set(s => ({ rail: !s.rail })),
       toggleTheme: () => set(s => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
       setOverlay: overlay => set({ overlay }),
@@ -214,7 +236,7 @@ export const useUi = create<UiState>()(
           const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom } } : s.gantt
           // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す
           const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null } : {}) }
-          return { view: name, filters, flat: v.flat, forecast: v.forecast, overlay: v.overlay, columns: v.columns, gantt }
+          return { view: name, filters, flat: v.flat, forecast: v.forecast, overlay: v.overlay, columns: v.columns, gantt: projectKey ? { ...gantt, [projectKey]: { ...gantt[projectKey], filters, view: name } } : gantt }
         }),
       removeView: name => set(s => ({ views: s.views.filter(x => x.name !== name), view: s.view === name ? null : s.view })),
       // 列を出し入れしたら表は開く（たたんだままだと変化が見えないため）

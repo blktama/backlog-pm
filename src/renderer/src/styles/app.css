@@ -685,3 +685,24 @@ html.side-drag .app{transition:none}
 .ppanel .ppe,.ppanel .ppf{color:var(--tx3);font-size:11.5px;line-height:1.6}
 .ppanel .ppf{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .dlg .ft .chg.bad{color:var(--err)}
+/* 人パネル：リスト／ガントの切り替えと、ガントの行 */
+.ppanel .seg{margin-left:auto;flex:none}
+.ppanel .seg button{border:0;background:none;font:inherit;font-weight:500;padding:2px 9px;border-radius:6px;color:var(--tx2);font-size:11.5px;cursor:pointer}
+.ppanel .seg button.on{background:var(--panel);color:var(--tx);box-shadow:0 1px 2px #0000001a,0 0 0 1px var(--line)}
+.ppanel .pph .dd{flex:0 1 140px}
+.ppanel.wide{width:500px;--ppl:150px}
+.ppanel.wide .ppheat{display:grid;grid-template-columns:var(--ppl) repeat(12,1fr);gap:3px}
+.ppanel.wide .ppheat .sqm{width:auto;height:12px}
+.ppanel .ppl{color:var(--tx3);font-size:10.5px;align-self:center}
+.ppanel.wide .ppm{position:relative}
+.ppanel .ppgr{display:grid;grid-template-columns:var(--ppl) 1fr;align-items:center;height:22px;font-size:12px}
+.ppanel .ppgr .ppt{padding:0 8px 0 14px}
+.ppanel .ppi.can,.ppanel .ppgr.can{cursor:pointer}
+.ppanel .ppi.can:hover,.ppanel .ppgr.can:hover{background:var(--hover)}
+.ppanel .pptl{position:relative;height:100%;display:grid;grid-template-columns:repeat(12,1fr)}
+.ppanel .pptl>i{border-left:1px solid var(--line)}
+.ppanel .pptd{position:absolute;top:0;bottom:0;width:1.5px;background:var(--err);z-index:1}
+.ppanel .ppbar{position:absolute;top:6px;height:10px;border-radius:3px;opacity:.85}
+.ppanel .ppbar.past{opacity:.4}
+.ppanel .ppcut{position:absolute;right:-1px;top:2px;font-style:normal;color:var(--tx3);font-size:11px}
+.ppanel .ppcut.l{right:auto;left:1px}

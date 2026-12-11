@@ -998,7 +998,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <div className={`splitter ${dragging ? 'on' : ''}`} style={{ left: TABLE_W - 1, top: 44 }} title="ドラッグで表の幅を調整" onPointerDown={onSplitDown} />
         )}
       </div>
-      {person && <PersonPanel person={person} people={meta?.users.map(u => u.name) ?? []} onPerson={setPerson} onClose={() => setPerson(null)} />}
+      {person && <PersonPanel person={person} people={meta?.users.map(u => u.name) ?? []} onPerson={setPerson} onOpen={k => setEditFor(k)} onClose={() => setPerson(null)} />}
       </div>
 
       {menu?.kind === 'cols' && (

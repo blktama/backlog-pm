@@ -49,11 +49,13 @@ function useProjectInfo() {
 const md = (d: Day) => fmtMD(d)
 
 /** ガントの右に出す、人が抱えている課題のパネル */
-export function PersonPanel({ person, people, onPerson, onClose }: {
+export function PersonPanel({ person, people, onPerson, onOpen, onClose }: {
   person: string
   /** 選べる人（このプロジェクトのメンバー） */
   people: string[]
   onPerson: (name: string) => void
+  /** 課題を開く（登録したプロジェクトの課題だけ。登録外は開けない） */
+  onOpen: (key: string) => void
   onClose: () => void
 }) {
   const issues = useCrossIssues()
@@ -72,23 +74,37 @@ export function PersonPanel({ person, people, onPerson, onClose }: {
       .map(([k, list]) => ({ k, list: list.sort((a, b) => planSpan(a)!.start - planSpan(b)!.start) }))
   }, [mine, info])
   const options = people.includes(person) ? people : [person, ...people]
+  const view = useUi(s => s.personView)
+  const setView = useUi(s => s.setPersonView)
+  const registered = useData(s => s.issues)
+  const canOpen = useMemo(() => new Set(registered.map(i => i.key)), [registered])
+  // ガント：負荷のマスと同じ12週。left/width は％
+  const t0 = weeks[0], span = WEEKS * 7
+  const pct = (d: Day) => (Math.min(Math.max(d - t0, 0), span) / span) * 100
+  const todayPct = ((today - t0) / span) * 100
+  const open = (i: Issue) => { if (canOpen.has(i.key)) onOpen(i.key) }
   return (
-    <aside className="ppanel" aria-label={`${person} が抱えている課題`}>
+    <aside className={`ppanel ${view === 'gantt' ? 'wide' : ''}`} aria-label={`${person} が抱えている課題`}>
       <div className="pph">
         <select className="dd" aria-label="人" value={person} onChange={e => onPerson(e.target.value)}>
           {options.map(p => <option key={p} value={p}>{p}</option>)}
         </select>
         <span className="ppn">完了以外 {mine.length}件</span>
+        <span className="seg" role="tablist" aria-label="出し方">
+          <button type="button" role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>リスト</button>
+          <button type="button" role="tab" aria-selected={view === 'gantt'} className={view === 'gantt' ? 'on' : ''} onClick={() => setView('gantt')}>ガント</button>
+        </span>
         <i className="ti ti-x x" role="button" tabIndex={0} aria-label="閉じる" onClick={onClose} onKeyDown={e => { if (e.key === 'Enter') onClose() }} />
       </div>
       <div className="pps">負荷（週ごと・全プロジェクト）</div>
       <div className="ppheat">
+        {view === 'gantt' && <span className="ppl">{md(weeks[0])}〜</span>}
         {cells.map((c, k) => (
           <span key={k} className="sqm" style={{ background: SQ_COLORS[bucket(c.issues.length)] }}
             title={`${md(weeks[k])}〜 ${c.issues.length}件${c.hours ? `・${Math.round(c.hours * 10) / 10}h` : ''}`} />
         ))}
       </div>
-      <div className="ppm">{weeks.filter((w, k) => k === 0 || new Date(w * 864e5).getUTCDate() <= 7).map(w => <span key={w} style={{ left: weeks.indexOf(w) * 18 }}>{new Date(w * 864e5).getUTCMonth() + 1}月</span>)}</div>
+      <div className="ppm" style={view === 'gantt' ? { marginLeft: 'var(--ppl)' } : undefined}>{weeks.filter((w, k) => (k === 0 && new Date(weeks[1] * 864e5).getUTCDate() > 14) || (k > 0 && new Date(w * 864e5).getUTCDate() <= 7)).map(w => <span key={w} style={{ left: view === 'gantt' ? `${(weeks.indexOf(w) / WEEKS) * 100}%` : weeks.indexOf(w) * 18 }}>{new Date(w * 864e5).getUTCMonth() + 1}月</span>)}</div>
       {external && ext.state === 'loading' && <div className="pps"><span className="spin-c sm" style={{ marginLeft: 0 }} /> 登録外のプロジェクトを読み込み中…</div>}
       {/* 読めなかったときは、登録したプロジェクトの分だけだと分かるように */}
       {external && ext.state === 'error' && (
@@ -106,10 +122,26 @@ export function PersonPanel({ person, people, onPerson, onClose }: {
             {info.get(g.k)?.name ?? g.k}
             <span className="ppn">{g.list.length}件</span>
           </div>
-          {g.list.map(i => {
+          {view === 'gantt' ? g.list.map(i => {
+            const s = planSpan(i)!
+            const a = pct(s.start), b = pct(s.end + 1)
+            return (
+              <div key={i.key} className={`ppgr ${canOpen.has(i.key) ? 'can' : ''}`} title={`${i.key} ${i.summary}\n${i.status}・${md(s.start)}〜${md(s.end)}`} onClick={() => open(i)}>
+                <span className="ppt">{i.summary}</span>
+                <span className="pptl">
+                  {weeks.map(w => <i key={w} />)}
+                  {todayPct >= 0 && todayPct <= 100 && <b className="pptd" style={{ left: `${todayPct}%` }} />}
+                  {b > a && <span className={`ppbar ${s.end < today ? 'past' : ''}`} style={{ left: `${a}%`, width: `${b - a}%`, background: info.get(g.k)?.color ?? 'var(--tx3)' }} />}
+                  {s.start - t0 >= span && <em className="ppcut">›</em>}
+                  {s.end + 1 - t0 > span && s.start - t0 < span && <em className="ppcut">›</em>}
+                  {s.end < t0 && <em className="ppcut l">‹</em>}
+                </span>
+              </div>
+            )
+          }) : g.list.map(i => {
             const s = planSpan(i)!
             return (
-              <div key={i.key} className="ppi" title={`${i.key} ${i.summary}`}>
+              <div key={i.key} className={`ppi ${canOpen.has(i.key) ? 'can' : ''}`} title={`${i.key} ${i.summary}`} onClick={() => open(i)}>
                 <span className="st" style={statusStyle(i)}>{i.status}</span>
                 <span className="ppt">{i.summary}</span>
                 <span className="ppd">{md(s.start)}〜{md(s.end)}</span>
