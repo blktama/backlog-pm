@@ -1,11 +1,12 @@
 // 左メニュー（プロジェクト一覧・メンバー・保存した表示）。Ctrl+Bでたたむとアイコンだけのレールになる
 import { useState } from 'react'
 import { SIDE_W, useUi } from '../store/ui.ts'
-import { hideProject, moveProject, showProject, useData } from '../store/data.ts'
+import { hideProject, moveProject, showProject, today, useData } from '../store/data.ts'
 import { Menu } from './Menu.tsx'
 import { likeMatch } from '../lib/names.ts'
 import { keyLabel } from '../store/mode.ts'
-import type { Project } from '../lib/types.ts'
+import type { Milestone, Project } from '../lib/types.ts'
+import { toIso } from '../lib/date.ts'
 
 /** setup：まだBacklogにつないでいない（プロジェクトの場所に案内だけ出す） */
 export function Sidebar({ setup }: { setup?: boolean }) {
@@ -29,8 +30,14 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const [drag, setDrag] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ key: string; after: boolean } | null>(null)
   const endDrag = () => { setDrag(null); setDrop(null) }
-  const item = (p: Project) => (
-    <a key={p.key} className={`${cur(p.key) ? 'on' : ''} ${drag === p.key ? 'dragging' : ''} ${drop?.key === p.key ? (drop.after ? 'dropa' : 'dropb') : ''}`} title={p.name}
+  // プロジェクト名の前に、最終マイルストーン（期日がいちばん遅いもの）の日。たいてい稼働日なので
+  const milestones = useData(s => s.milestones)
+  const lastMs = (key: string) => lastMilestone(milestones, key)
+  const item = (p: Project) => {
+    const last = lastMs(p.key)
+    return (
+    <a key={p.key} className={`${cur(p.key) ? 'on' : ''} ${drag === p.key ? 'dragging' : ''} ${drop?.key === p.key ? (drop.after ? 'dropa' : 'dropb') : ''}`}
+      title={last ? `${p.name}\n最終マイルストーン：${last.name} ${last.due!.replaceAll('-', '/')}` : p.name}
       draggable={!rail}
       onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.key); setDrag(p.key) }}
       onDragOver={e => {
@@ -45,6 +52,7 @@ export function Sidebar({ setup }: { setup?: boolean }) {
       onDragEnd={endDrag}
       onClick={() => setScreen({ kind: screen.kind === 'plan' ? 'plan' : 'gantt', projectKey: p.key })}>
       <span className="dot" style={{ background: p.color }} />
+      <span className={`pjd ${last && last.due! < todayIso() ? 'past' : ''}`}>{last ? mdOf(last.due!) : '—'}</span>
       <span className="pnm">{p.name}</span>
       <em>{p.key.slice(0, 4)}</em>
       {!rail && (
@@ -52,7 +60,8 @@ export function Sidebar({ setup }: { setup?: boolean }) {
           onClick={e => { e.stopPropagation(); hideProject(p.key) }} />
       )}
     </a>
-  )
+    )
+  }
   // プロジェクトを追加：参加しているプロジェクトのうち、まだ出していないものを選ぶ
   const [adding, setAdding] = useState<HTMLElement | null>(null)
   const [q, setQ] = useState('')
@@ -192,3 +201,13 @@ export function Sidebar({ setup }: { setup?: boolean }) {
     </aside>
   )
 }
+
+/** 最終マイルストーン（期日がいちばん遅いもの。期日のないものは数えない） */
+export function lastMilestone(ms: Milestone[], projectKey: string): Milestone | null {
+  let out: Milestone | null = null
+  for (const m of ms) if (m.projectKey === projectKey && m.due && (!out || m.due > out.due!)) out = m
+  return out
+}
+/** 'YYYY-MM-DD' → 'M/D' */
+const mdOf = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+const todayIso = () => toIso(today)

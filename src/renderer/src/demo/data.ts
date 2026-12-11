@@ -116,7 +116,14 @@ export const DEMO_USERS: Record<string, string[]> = { KAN: people(8), SAL: peopl
 
 /** カスタム属性（人事評価には「先行課題」がない） */
 const full: BCustomField[] = [{ id: 1, typeId: 4, name: '実績開始日' }, { id: 2, typeId: 4, name: '実績終了日' }, { id: 3, typeId: 1, name: '先行課題' }]
-export const DEMO_FIELDS: Record<string, BCustomField[]> = { KAN: full, SAL: full, MOB: full, HRE: full.slice(0, 2) }
+/** 販売管理だけ、バグに必須の属性がある（課題の追加・編集で必須の入力を確かめるため。バグの種別IDは 22） */
+const sal: BCustomField[] = [...full,
+  { id: 4, typeId: 5, name: '発生環境', required: true, applicableIssueTypes: [22], items: [{ id: 41, name: '本番' }, { id: 42, name: '検証' }, { id: 43, name: '開発' }] },
+  { id: 5, typeId: 6, name: '影響範囲', items: [{ id: 51, name: '受注' }, { id: 52, name: '請求' }, { id: 53, name: '在庫' }] },
+  { id: 6, typeId: 2, name: '再現手順', applicableIssueTypes: [22] }]
+export const DEMO_FIELDS: Record<string, BCustomField[]> = { KAN: full, SAL: sal, MOB: full, HRE: full.slice(0, 2) }
+/** カテゴリー（どのプロジェクトも同じ） */
+export const DEMO_CATEGORIES = ['画面', '帳票', 'DB', 'API', 'テスト', 'バッチ'].map((name, i) => ({ id: i + 1, name }))
 
 /** メンバー画面のデモ：左メニューに登録していないプロジェクトで、メンバーが担当している課題 */
 export const DEMO_EXT_ISSUES: Issue[] = ([

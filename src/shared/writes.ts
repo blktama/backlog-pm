@@ -1,5 +1,5 @@
 // 画面からBacklogへ書き込める内容の検査（メインプロセスで使う）。
-// 画面側に不具合があっても、課題の決まった項目以外は書き換えないようにする
+// 画面側に不具合があっても、課題の更新・追加以外は書き換えず、項目ごとに値の形を確かめる
 
 /** 送る項目。配列は「milestoneId[]」のように同じ名前で複数送る */
 export type Form = Record<string, string | string[]>
@@ -7,6 +7,10 @@ export type Form = Record<string, string | string[]>
 const DATE = /^(\d{4}-\d{2}-\d{2})?$/
 const ID = /^(\d{1,12})?$/
 const HOURS = /^(\d{1,6}(\.\d{1,2})?)?$/
+const SUMMARY = (v: string | string[]) => typeof v === 'string' && v.trim().length > 0 && v.length <= 255 && !/[\r\n]/.test(v)
+const NONEMPTY_ID = (v: string | string[]) => typeof v === 'string' && /^\d{1,12}$/.test(v)
+const IDS = (max: number) => (v: string | string[]) => Array.isArray(v) && v.length <= max && v.every(x => typeof x === 'string' && /^\d{1,12}$/.test(x))
+const TEXT = (max: number) => (v: string | string[]) => typeof v === 'string' && v.length <= max
 
 /** 課題の更新・追加で共通に書ける項目と、値の形 */
 const COMMON: Record<string, (v: string | string[]) => boolean> = {
@@ -16,25 +20,40 @@ const COMMON: Record<string, (v: string | string[]) => boolean> = {
   estimatedHours: v => typeof v === 'string' && HOURS.test(v),
   actualHours: v => typeof v === 'string' && HOURS.test(v),
   parentIssueId: v => typeof v === 'string' && ID.test(v),
-  'milestoneId[]': v => Array.isArray(v) && v.length <= 1 && v.every(x => typeof x === 'string' && /^\d{1,12}$/.test(x))
+  'milestoneId[]': IDS(1),
+  'categoryId[]': IDS(100),
+  'versionId[]': IDS(100),
+  description: TEXT(100000)
 }
 /** 更新だけで書ける項目 */
 const PATCH_ONLY: Record<string, (v: string | string[]) => boolean> = {
-  statusId: v => typeof v === 'string' && /^\d{1,12}$/.test(v)
+  statusId: NONEMPTY_ID,
+  summary: SUMMARY,
+  issueTypeId: NONEMPTY_ID,
+  priorityId: NONEMPTY_ID,
+  resolutionId: v => typeof v === 'string' && ID.test(v),
+  /** 変更と一緒に残すコメント */
+  comment: TEXT(100000)
 }
 /** 追加だけで書ける項目（必須のもの） */
 const POST_REQUIRED: Record<string, (v: string | string[]) => boolean> = {
   projectId: v => typeof v === 'string' && /^\d{1,12}$/.test(v),
-  summary: v => typeof v === 'string' && v.trim().length > 0 && v.length <= 255 && !/[\r\n]/.test(v),
-  issueTypeId: v => typeof v === 'string' && /^\d{1,12}$/.test(v),
-  priorityId: v => typeof v === 'string' && /^\d{1,12}$/.test(v)
+  summary: SUMMARY,
+  issueTypeId: NONEMPTY_ID,
+  priorityId: NONEMPTY_ID
 }
-/** 追加だけで書ける項目（任意のもの）。詳細説明は追加のときだけ書ける（既存の課題の説明は書き換えない） */
-const POST_OPTIONAL: Record<string, (v: string | string[]) => boolean> = {
-  description: v => typeof v === 'string' && v.length <= 100000
+/** 追加だけで書ける項目（任意のもの） */
+const POST_OPTIONAL: Record<string, (v: string | string[]) => boolean> = {}
+/**
+ * カスタム属性：文字・文章・数値・日付・1つ選ぶリストは customField_ID、複数選ぶものは customField_ID[]（選択肢のID）、
+ * 「その他」の入力は customField_ID_otherValue
+ */
+function customOk(k: string, v: string | string[]): boolean {
+  if (/^customField_\d{1,12}$/.test(k)) return TEXT(100000)(v)
+  if (/^customField_\d{1,12}\[\]$/.test(k)) return IDS(100)(v)
+  if (/^customField_\d{1,12}_otherValue$/.test(k)) return TEXT(1000)(v)
+  return false
 }
-/** カスタム属性（先行課題＝文字列）。課題キーをカンマ区切りで */
-const customOk = (k: string, v: string | string[]) => /^customField_\d{1,12}$/.test(k) && typeof v === 'string' && /^[A-Z0-9_,\-]{0,1000}$/.test(v)
 
 /** 表に自分で書いた項目だけを引く（constructor など継承したものは通さない） */
 const rule = (t: Record<string, (v: string | string[]) => boolean>, k: string) => (Object.hasOwn(t, k) ? t[k] : undefined)

@@ -631,3 +631,57 @@ html.side-drag .app{transition:none}
 .gscroll.panning,.gscroll.panning *{cursor:grabbing!important;user-select:none}
 .extnote{display:inline-flex;align-items:center;gap:5px;color:var(--tx3);font-size:11.5px;margin-left:6px}
 .extnote.bad{color:var(--warn-tx)}.extnote.bad i{color:var(--warn-ic)}.extnote a{color:var(--accent);cursor:pointer;margin-left:4px}
+/* 課題の編集画面（2列）とカスタム属性の欄 */
+.dlg.edit{width:min(980px,calc(100vw - 48px));max-height:calc(100vh - 48px);display:flex;flex-direction:column}
+.dlg.edit form{display:flex;flex-direction:column;min-height:0}
+.dlg.edit fieldset{overflow:auto;min-height:0;padding-bottom:8px}
+.dlg.edit h3{display:flex;align-items:baseline;gap:8px}
+.dlg h3 .lnk{margin-left:auto;font-size:12px;font-weight:400;color:var(--accent);cursor:pointer;display:inline-flex;align-items:center;gap:3px}
+.dlg .cols2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0 4px;padding-top:6px}
+.dlg .cols2 .ta{flex:1;min-width:0}
+.dlg .grp-h{margin:10px 20px 2px;padding-top:10px;border-top:1px solid var(--line);color:var(--tx3);font-size:11.5px}
+.dlg .ft .chg{margin-right:auto;color:var(--tx3);font-size:12px;align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dlg.add{max-height:calc(100vh - 48px);display:flex;flex-direction:column}
+.dlg.add form{display:flex;flex-direction:column;min-height:0}
+.dlg.add fieldset{overflow:auto;min-height:0}
+.mpick{flex:1;min-width:0;position:relative}
+.mpick summary{list-style:none;cursor:pointer;background:var(--field);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:flex}
+.mpick summary::-webkit-details-marker{display:none}
+.mpick .mlist{position:absolute;z-index:3;left:0;right:0;top:32px;background:var(--pop);border:1px solid var(--line2);border-radius:8px;box-shadow:0 8px 24px #0000002a;padding:6px 8px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.mpick .mlist label{width:auto!important;color:var(--tx)!important;display:flex;align-items:center;gap:6px;cursor:pointer}
+.dlg .ta.cf, .dlg.add .ta.cf{min-height:60px}
+.dlg.edit #ei-desc{min-height:200px}
+/* 左メニュー：プロジェクト名の前の最終マイルストーンの日（たたんだときは出さない） */
+.nav a .pjd{flex:none;width:34px;color:var(--tx3);font-size:11.5px;font-variant-numeric:tabular-nums;text-align:left}
+.nav a .pjd.past{opacity:.6}
+.app.rail .nav a .pjd{display:none}
+/* 担当者を選ぶとき：予定期間の負荷（週ごとのマスと件数） */
+.pop .o .unm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop .o .uload{display:inline-flex;align-items:center;gap:2px;margin-left:6px}
+.pop .o .uload i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.pop .o .uload em{font-style:normal;color:var(--tx3);font-size:11px;width:30px;text-align:right}
+.pop .o .uload + .ti-check{margin-left:4px!important}
+/* ガントの右：人が抱えている課題のパネル */
+.gsplit{flex:1;min-height:0;display:flex}
+.gsplit>.gwrap{flex:1;min-width:0}
+.ppanel{width:330px;flex:none;border-left:1px solid var(--line);background:var(--sub);overflow:auto;padding:12px 14px 16px}
+.ppanel .pph{display:flex;align-items:center;gap:8px}
+.ppanel .pph .dd{flex:1;min-width:0;background:var(--field);font:inherit;font-weight:600;color:var(--tx)}
+.ppanel .x{color:var(--tx3);cursor:pointer;padding:4px}
+.ppanel .ppn{color:var(--tx3);font-size:11.5px;font-weight:400;white-space:nowrap}
+.ppanel .pps{color:var(--tx3);font-size:11.5px;margin:12px 0 6px}
+.ppanel .ppheat{display:flex;gap:4px}
+.ppanel .sqm{width:14px;height:14px;border-radius:3px}
+.ppanel .ppm{position:relative;height:14px;margin-top:3px;color:var(--tx3);font-size:10.5px}
+.ppanel .ppm span{position:absolute;white-space:nowrap}
+.ppanel .ppg{margin-bottom:8px}
+.ppanel .ppgh{display:flex;align-items:center;gap:6px;font-weight:600;padding:5px 0}
+.ppanel .ppgh .dot{width:8px;height:8px;border-radius:50%}
+.ppanel .ppgh .ppn{margin-left:auto}
+.ppanel .ppi{display:flex;align-items:center;gap:6px;padding:3px 0 3px 14px;font-size:12px}
+.ppanel .ppi .st{flex:none;font-size:10.5px;padding:0 5px;border-radius:4px}
+.ppanel .ppt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ppanel .ppd{flex:none;color:var(--tx3);font-size:11px;font-variant-numeric:tabular-nums}
+.ppanel .ppe,.ppanel .ppf{color:var(--tx3);font-size:11.5px;line-height:1.6}
+.ppanel .ppf{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.dlg .ft .chg.bad{color:var(--err)}

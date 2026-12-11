@@ -61,7 +61,7 @@ test('追加の項目（空は送らない）', () => {
   const f = draftForm({ summary: ' レビュー ', typeId: 5, priority: '中', assignee: '田中 翔', milestoneId: null, parentKey: 'KAN-10', start: '2026-12-07', due: null, estimatedHours: 8 }, meta)
   assert.deepEqual(f, { projectId: '7', summary: 'レビュー', issueTypeId: '5', priorityId: '3', assigneeId: '12', parentIssueId: '1010', startDate: '2026-12-07', estimatedHours: '8' })
   assert.equal(postAllowed('/api/v2/issues', f), true)
-  // 詳細説明：入れたときだけ送る。追加では通すが、更新では通さない
+  // 詳細説明：入れたときだけ送る
   const g = draftForm({ summary: 'a', description: '1行目\n2行目', typeId: 5, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null }, meta)
   assert.equal(g.description, '1行目\n2行目')
   assert.equal(postAllowed('/api/v2/issues', g), true)
@@ -71,10 +71,17 @@ test('追加の項目（空は送らない）', () => {
 test('メインプロセスの検査：書き込める項目と形だけ通す', () => {
   const ok = editForm({ key: 'KAN-12', assignee: '佐藤 健', status: '完了', milestoneId: null, parentKey: 'KAN-10', predecessors: ['KAN-10'], start: '2026-12-01', estimatedHours: 1.5 }, meta)
   assert.equal(patchAllowed('/api/v2/issues/KAN-12', ok), true)
-  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { summary: '書き換え' }), false)
-  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { description: 'x' }), false)
+  // 編集画面で書く項目
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { summary: '書き換え', description: '1行目\n2行目', issueTypeId: '5', priorityId: '2', resolutionId: '', comment: 'メモ', 'categoryId[]': ['1', '2'], 'versionId[]': [] }), true)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { customField_9: 'a b', 'customField_10[]': ['3'], customField_11_otherValue: 'その他' }), true)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { summary: '' }), false)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { summary: '1行目\n2行目' }), false)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { issueTypeId: '' }), false)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { 'categoryId[]': ['a'] }), false)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { 'customField_10[]': 'x' }), false)
+  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { customField_x: 'a' }), false)
   assert.equal(patchAllowed('/api/v2/issues/KAN-12', { startDate: '12/01' }), false)
-  assert.equal(patchAllowed('/api/v2/issues/KAN-12', { customField_9: 'a b' }), false)
+  assert.equal(postAllowed('/api/v2/issues', { projectId: '1', summary: 'a', issueTypeId: '2', priorityId: '3', comment: 'x' }), false)
   assert.equal(patchAllowed('/api/v2/issues/KAN-12', {}), false)
   assert.equal(patchAllowed('/api/v2/projects/1', { startDate: '' }), false)
   assert.equal(postAllowed('/api/v2/issues', { projectId: '1', summary: 'a', issueTypeId: '2' }), false)

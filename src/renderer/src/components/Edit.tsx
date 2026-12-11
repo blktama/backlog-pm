@@ -8,12 +8,18 @@ import { SORT_LABEL, type Filters, type SortKey } from '../lib/tree.ts'
 import { fmtMD, toDay } from '../lib/date.ts'
 import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import type { Meta } from '../store/data.ts'
+import type { BCustomField } from '../lib/backlog.ts'
+import { customDraftForm, missingRequired, type CustomValue } from '../lib/issueform.ts'
+import { CustomFields } from './IssueDialog.tsx'
+import { usePickLoad } from './PersonPanel.tsx'
+import { SQ_COLORS } from '../lib/load.ts'
 
 /** 選んで変える項目 */
 export type PickKind = 'assignee' | 'status' | 'milestone' | 'parent'
 /** 選んだ値：担当者名（null＝未割当）・状態名・マイルストーンID（null＝なし）・親課題キー（null＝親なし） */
 export type PickValue = string | number | null
 
+const NO_ISSUES: Issue[] = []
 const md = (iso: string | null) => (iso ? fmtMD(toDay(iso)) : '')
 /** マイルストーンの並び（期日順、期日なしは後ろ） */
 export const sortMs = (ms: Milestone[]) => [...ms].sort((a, b) => ((a.due ?? '￿') < (b.due ?? '￿') ? -1 : (a.due ?? '￿') > (b.due ?? '￿') ? 1 : a.id - b.id))
@@ -30,6 +36,8 @@ export interface PickData {
   issues: Issue[]
   /** 担当者の短い名前 */
   names: Map<string, string>
+  /** カスタム属性の定義（追加・編集の画面で使う） */
+  fields: BCustomField[]
 }
 
 /**
@@ -37,7 +45,7 @@ export interface PickData {
  * targets：変える課題（選択中なら複数）
  */
 /** 選択肢の幅（右クリックメニューで横に開くとき、右端で左へ回すのに使う） */
-export const pickWidth = (kind: PickKind) => (kind === 'status' ? 150 : kind === 'parent' ? 260 : kind === 'milestone' ? 206 : 190)
+export const pickWidth = (kind: PickKind) => (kind === 'status' ? 150 : kind === 'parent' ? 260 : kind === 'milestone' ? 206 : 280)
 
 export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, data, onPick, onClose }: {
   kind: PickKind; x: number; y: number; anchor?: HTMLElement; above?: boolean
@@ -46,6 +54,9 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
   targets: Issue[]; data: PickData; onPick: (v: PickValue) => void; onClose: () => void
 }) {
   const [q, setQ] = useState('')
+  // 担当者：選ぶ課題の予定期間に、ほかに抱えている課題（全プロジェクト）を週ごとに並べる
+  const userNames = useMemo(() => data.meta.users.map(u => u.name), [data.meta.users])
+  const load = usePickLoad(kind === 'assignee' ? targets : NO_ISSUES, userNames)
   // キーボードで選ぶ行（検索語を入れたとき、または↑↓を押したときだけ出す）
   const [kb, setKb] = useState(-1)
   const check = <i className="ti ti-check" style={{ marginLeft: 'auto' }} />
@@ -59,7 +70,20 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
     const cur = common(targets.map(t => t.assignee))
     items = data.meta.users.filter(u => hit(u.name)).map(u => ({
       id: u.name, value: u.name, on: cur === u.name,
-      body: <><span className="nm">{data.names.get(u.name) ?? u.name.slice(0, 2)}</span>{u.name}{cur === u.name && check}</>
+      body: <>
+        <span className="nm">{data.names.get(u.name) ?? u.name.slice(0, 2)}</span>
+        <span className="unm">{u.name}</span>
+        {load && (() => {
+          const l = load.of(u.name)
+          return (
+            <span className="uload" title={`この課題の予定期間に、ほかに ${l.count}件（全プロジェクト・完了以外）`}>
+              {l.levels.map((lv, k) => <i key={k} style={{ background: SQ_COLORS[lv] }} />)}
+              <em>{l.count}件</em>
+            </span>
+          )
+        })()}
+        {cur === u.name ? check : load && <i className="ti ti-check" style={{ visibility: 'hidden' }} />}
+      </>
     }))
     if (hit('未割当')) items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><i className="ti ti-user-off" />未割当{cur === null && check}</> })
   } else if (kind === 'status') {
@@ -118,13 +142,17 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
 }
 
 /** 行の右クリックメニュー。担当者・状態・マイルストーン・親課題は横に選択肢を開く */
-export function RowMenu({ x, y, targets, data, canOpen, predOk, onOpen, onPick, onPreds, onClose }: {
+export function RowMenu({ x, y, targets, data, canOpen, predOk, onOpen, onEdit, onPerson, onPick, onPreds, onClose }: {
   x: number; y: number; targets: Issue[]; data: PickData
   /** Backlogで開ける（1件で、スペースが分かる） */
   canOpen: boolean
   /** 先行課題の属性が対応付けられている */
   predOk: boolean
   onOpen: () => void
+  /** 編集画面を開く（1件のとき） */
+  onEdit: () => void
+  /** 担当者が抱えている課題を右に出す */
+  onPerson: (name: string) => void
   onPick: (kind: PickKind, v: PickValue) => void
   onPreds: () => void
   onClose: () => void
@@ -174,7 +202,9 @@ export function RowMenu({ x, y, targets, data, canOpen, predOk, onOpen, onPick, 
     <Menu x={x} y={y} width={214} onClose={onClose}>
       <div className="t" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{one ? `${one.key} ${one.summary}` : `${targets.length}件を選択中`}</div>
       <div onMouseEnter={leave}>
+        <MenuItem icon="edit" disabled={!one} onClick={plain(onEdit)}>編集…</MenuItem>
         <MenuItem icon="external-link" disabled={!canOpen} onClick={plain(onOpen)}>Backlogで開く</MenuItem>
+        {one?.assignee && <MenuItem icon="user-search" onClick={plain(() => onPerson(one.assignee!))}>{data.names.get(one.assignee) ?? one.assignee}さんの抱えている課題</MenuItem>}
       </div>
       <div className="sep" />
       {subItem('assignee', 'user', '担当者')}
@@ -215,14 +245,23 @@ export function ActionBar({ count, open, onOpen, onClear }: { count: number; ope
 }
 
 /** ダイアログの共通：Escで閉じる、外側を押したら閉じる */
-function Dialog({ className, label, onCancel, children }: { className: string; label: string; onCancel: () => void; children: ReactNode }) {
+export function Dialog({ className, label, onCancel, hold, children }: {
+  className: string; label: string; onCancel: () => void
+  /** 'busy'＝保存中で閉じない。'dirty'＝入力があるので、外側を押しても閉じず、Escは確かめてから閉じる */
+  hold?: 'busy' | 'dirty' | null
+  children: ReactNode
+}) {
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || hold === 'busy') return
+      if (hold === 'dirty' && !confirm('入力した内容を捨てて閉じますか？')) return
+      onCancel()
+    }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
-  }, [onCancel])
+  }, [onCancel, hold])
   return (
-    <div className="scrim" onPointerDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+    <div className="scrim" onPointerDown={e => { if (e.target === e.currentTarget && !hold) onCancel() }}>
       <div className={`dlg ${className}`} role="dialog" aria-modal="true" aria-label={label}>{children}</div>
     </div>
   )
@@ -236,6 +275,9 @@ export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCanc
 }) {
   const [d, setD] = useState<Draft>({ summary: '', typeId: data.meta.types[0]?.id ?? 0, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null })
   const [hours, setHours] = useState('')
+  // カスタム属性（選んだ種別で使うものだけ出す。必須は入れないと追加できない）
+  const [custom, setCustom] = useState<Record<number, CustomValue>>({})
+  const [other, setOther] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const parents = useMemo(() => data.issues.filter(i => !i.parentKey), [data.issues])
@@ -244,12 +286,12 @@ export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCanc
     : !d.typeId ? '種別を選んでください'
     : h === undefined ? '予定時間は数で入れてください（例：8、2.5）'
     : d.start && d.due && d.due < d.start ? '予定の終わりが始まりより前です'
-    : null
+    : missingRequired(data.fields, custom, d.typeId)
   const submit = async () => {
     if (bad || busy) return
     setBusy(true)
     setErr(null)
-    const e = await onSubmit({ ...d, estimatedHours: h ?? null })
+    const e = await onSubmit({ ...d, estimatedHours: h ?? null, custom: customDraftForm(data.fields, custom, other, d.typeId) })
     setBusy(false)
     if (e) setErr(e)
   }
@@ -309,7 +351,7 @@ export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCanc
               <input type="date" className="dd" aria-label="予定の終わり" min="2000-01-01" max="2100-12-31" value={d.due ?? ''} onChange={e => set({ due: e.target.value || null })} />
             </div>
           </div>
-          <div className="row" style={{ paddingBottom: 16 }}>
+          <div className="row">
             <label htmlFor="ai-h">予定時間</label>
             <div className="pair">
               <div className="inp" style={{ flex: 'none', width: 90 }}>
@@ -318,6 +360,10 @@ export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCanc
               </div>
             </div>
           </div>
+          {data.fields.some(f => !f.applicableIssueTypes?.length || f.applicableIssueTypes.includes(d.typeId)) && <div className="grp-h">このプロジェクトの項目</div>}
+          <CustomFields defs={data.fields} typeId={d.typeId} values={custom} other={other} prefix="ai"
+            onChange={(id, x) => setCustom(c => ({ ...c, [id]: x }))} onOther={(id, x) => setOther(o => ({ ...o, [id]: x }))} />
+          <div style={{ height: 8 }} />
           {(err || (bad && d.summary)) && <div className="formerr" role="alert">{err ?? bad}</div>}
         </fieldset>
         <div className="ft">

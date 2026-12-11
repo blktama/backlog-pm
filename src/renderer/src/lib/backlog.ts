@@ -6,25 +6,40 @@ import type { ApiError } from '../../../shared/bridge.ts'
 export interface BUser { id: number; userId?: string | null; name: string }
 export interface BProject { id: number; projectKey: string; name: string; archived?: boolean }
 export interface BVersion { id: number; projectId: number; name: string; description?: string | null; startDate: string | null; releaseDueDate: string | null; archived: boolean }
-/** typeId：1 文字列、2 文章、3 数値、4 日付、5〜8 リスト類 */
-export interface BCustomField { id: number; typeId: number; name: string }
+/** typeId：1 文字列、2 文章、3 数値、4 日付、5 1つ選ぶリスト、6 複数選ぶリスト、7 チェックボックス、8 ラジオ */
+export interface BCustomField {
+  id: number
+  typeId: number
+  name: string
+  description?: string
+  required?: boolean
+  /** 使う種別のID（空ならすべての種別） */
+  applicableIssueTypes?: number[]
+  /** リスト類の選択肢 */
+  items?: { id: number; name: string }[]
+  /** チェックボックス・ラジオの「その他」の入力 */
+  allowInput?: boolean
+}
 export interface BIssue {
   id: number
   projectId?: number
   issueKey: string
   summary: string
-  issueType?: { name: string } | null
+  issueType?: { id?: number; name: string } | null
   priority?: { id: number; name: string } | null
+  description?: string | null
+  resolution?: { id: number; name: string } | null
+  versions?: { id: number }[]
   status: { id: number; name: string; color?: string }
   assignee: BUser | null
-  category?: { name: string }[]
+  category?: { id?: number; name: string }[]
   milestone?: { id: number }[]
   startDate: string | null
   dueDate: string | null
   estimatedHours: number | null
   actualHours: number | null
   parentIssueId: number | null
-  customFields?: { id: number; value: unknown }[]
+  customFields?: { id: number; value: unknown; otherValue?: string | null }[]
 }
 
 /** カスタム属性の対応付け（属性のID。なければnull） */

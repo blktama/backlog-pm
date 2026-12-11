@@ -6,12 +6,13 @@ import {
   mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
   type BCustomField, type BIssue, type BProject, type BUser, type BVersion, type FieldMap
 } from '../lib/backlog.ts'
-import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
+import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, parseHours, PRIORITY_ID, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
 import type { ApiError, Method, Query, Space } from '../../../shared/bridge.ts'
 import type { Form } from '../../../shared/writes.ts'
 import { BROKEN, DEMO, SIM } from './mode.ts'
 import { mapKey, useSettings, type PickedProject } from './settings.ts'
-import { DEMO_ALL_PROJECTS, DEMO_EXT_ISSUES, DEMO_FIELDS, DEMO_ISSUES, DEMO_MEMBERS, DEMO_MILESTONES, DEMO_PROJECTS, DEMO_SPACE, DEMO_TODAY, DEMO_USERS } from '../demo/data.ts'
+import type { IssueFields } from '../lib/issueform.ts'
+import { DEMO_ALL_PROJECTS, DEMO_CATEGORIES, DEMO_EXT_ISSUES, DEMO_FIELDS, DEMO_ISSUES, DEMO_MEMBERS, DEMO_MILESTONES, DEMO_PROJECTS, DEMO_SPACE, DEMO_TODAY, DEMO_USERS } from '../demo/data.ts'
 
 export { DEMO }
 
@@ -174,6 +175,8 @@ const idMaps = new Map<string, Map<number, string>>()
 const pending = new Map<string, Edit>()
 /** 書き込みが終わった変更と時刻（取得を始めた後に保存が終わった課題は、取得した古い値でなくこちらを使う） */
 const saved = new Map<string, { edit: Edit; at: number }>()
+/** 編集画面で保存した課題（Backlogが返した課題まるごと）。保存より前に始めた取得の古い値で戻らないように */
+const replaced = new Map<string, { issue: Issue; at: number }>()
 
 const originOf = (p: Project) => get().spaces.find(s => s.host === p.host)?.origin ?? ''
 
@@ -233,8 +236,10 @@ async function loadProject(p: Project, mode: 'full' | 'diff'): Promise<void> {
 
 /** 書き込み中の課題は、取得した値ではなく画面で変えた値を見せる */
 function overlay(i: Issue, started: number): Issue {
+  const r = replaced.get(i.key)
+  const base = r && r.at >= started ? r.issue : i
   const s = saved.get(i.key)
-  const done = s && s.at >= started ? applyEdit(i, s.edit) : i
+  const done = s && s.at >= started ? applyEdit(base, s.edit) : base
   const w = pending.get(i.key)
   return w ? applyEdit(done, w) : done
 }
@@ -638,6 +643,134 @@ export async function createIssue(projectKey: string, d: Draft): Promise<{ ok: t
   }
   set(s => ({ issues: [...s.issues, issue] }))
   return { ok: true, issue }
+}
+
+// ───── 課題の編集（編集画面。開くたびにBacklogから読み直し、変えた項目だけを送る） ─────
+
+export interface Choice { id: number; name: string }
+/** 編集画面の選択肢 */
+export interface EditChoices {
+  categories: Choice[]
+  resolutions: Choice[]
+  /** カスタム属性の定義 */
+  defs: BCustomField[]
+}
+type Fail = { ok: false; error: ApiError }
+
+/** 完了理由（Backlogで決まっている）。スペースごとに1回だけ読む */
+const resolutionsOf = new Map<string, Choice[]>()
+const DEMO_RESOLUTIONS: Choice[] = ['対応済み', '対応しない', '無効', '重複', '再現しない'].map((name, id) => ({ id, name }))
+/** デモ：手元で変えた詳細・カスタム属性・カテゴリー（課題の形に入っていないもの） */
+const demoExtra = new Map<string, { description: string; custom: Record<number, unknown>; categoryIds?: number[] }>()
+
+/** デモの課題を、Backlogから取った形にする */
+function demoRaw(i: Issue): BIssue {
+  const m = projectMeta(i.projectKey)!
+  const map = get().load[i.projectKey]?.map
+  const x = demoExtra.get(i.key)
+  const prio = i.priority ? PRIORITY_ID[i.priority] : 3
+  const custom: { id: number; value: unknown }[] = Object.entries(x?.custom ?? {}).map(([id, value]) => ({ id: Number(id), value }))
+  const put = (id: number | null | undefined, value: unknown) => { if (id != null && !custom.some(c => c.id === id)) custom.push({ id, value }) }
+  put(map?.actualStart, i.actualStart)
+  put(map?.actualEnd, i.actualEnd)
+  put(map?.predecessors, i.predecessors.join(','))
+  return {
+    id: Number(i.key.split('-')[1]), issueKey: i.key, summary: i.summary, description: x?.description ?? '',
+    status: { id: m.statuses.find(s => s.name === i.status)?.id ?? 1, name: i.status },
+    assignee: i.assignee ? { id: m.users.find(u => u.name === i.assignee)?.id ?? 0, name: i.assignee } : null,
+    issueType: { id: m.types.find(t => t.name === i.issueType)?.id ?? m.types[0]?.id, name: i.issueType ?? '' },
+    priority: { id: prio, name: i.priority ?? '中' },
+    category: x?.categoryIds ? x.categoryIds.map(id => ({ id, name: '' })) : DEMO_CATEGORIES.filter(c => i.categories.includes(c.name)),
+    milestone: i.milestoneId != null ? [{ id: i.milestoneId }] : [], versions: [],
+    parentIssueId: i.parentKey ? m.idOf(i.parentKey) ?? null : null,
+    startDate: i.start, dueDate: i.due, estimatedHours: i.estimatedHours, actualHours: i.actualHours, resolution: null,
+    customFields: custom
+  }
+}
+
+/** デモ：編集画面の値で手元の課題を変える */
+function demoApply(i: Issue, v: IssueFields, defs: BCustomField[]): Issue {
+  const m = projectMeta(i.projectKey)!
+  const map = get().load[i.projectKey]?.map
+  const keyOf = (id: number | null) => (id == null ? null : get().issues.find(x => x.projectKey === i.projectKey && Number(x.key.split('-')[1]) === id)?.key ?? null)
+  const val = (id: number | null | undefined) => (id == null ? undefined : v.custom[id])
+  const custom: Record<number, unknown> = {}
+  for (const d of defs) {
+    const c = v.custom[d.id]
+    custom[d.id] = Array.isArray(c) ? c.map(id => ({ id: Number(id), name: d.items?.find(x => String(x.id) === id)?.name ?? '' }))
+      : (d.typeId === 5 || d.typeId === 8) ? (c ? { id: Number(c), name: d.items?.find(x => String(x.id) === c)?.name ?? '' } : null) : c || null
+  }
+  demoExtra.set(i.key, { description: v.description, custom, categoryIds: v.categoryIds })
+  const h = (s: string) => parseHours(s) ?? null
+  const prio = (Object.keys(PRIORITY_ID) as (keyof typeof PRIORITY_ID)[]).find(k => PRIORITY_ID[k] === v.priorityId) ?? '中'
+  const as = val(map?.actualStart), ae = val(map?.actualEnd), pr = val(map?.predecessors)
+  return {
+    ...i, summary: v.summary.trim(),
+    status: m.statuses.find(s => s.id === v.statusId)?.name ?? i.status,
+    assignee: m.users.find(u => u.id === v.assigneeId)?.name ?? null,
+    issueType: m.types.find(t => t.id === v.issueTypeId)?.name ?? i.issueType,
+    priority: prio, categories: DEMO_CATEGORIES.filter(c => v.categoryIds.includes(c.id)).map(c => c.name),
+    milestoneId: v.milestoneId, parentKey: keyOf(v.parentIssueId),
+    start: v.startDate || null, due: v.dueDate || null, estimatedHours: h(v.estimatedHours), actualHours: h(v.actualHours),
+    actualStart: typeof as === 'string' ? as || null : i.actualStart, actualEnd: typeof ae === 'string' ? ae || null : i.actualEnd,
+    predecessors: typeof pr === 'string' ? pr.split(',').map(s => s.trim()).filter(Boolean) : i.predecessors
+  }
+}
+
+/** この課題の書き込み待ち（ガントでの変更）が終わるまで待つ。編集画面で読み直す・保存する前に */
+async function settled(key: string): Promise<void> {
+  while (worker && (pending.has(key) || queue.some(q => q.key === key))) await worker
+}
+
+/** 編集画面を開く：課題をBacklogから読み直し、選択肢をそろえる */
+export async function openIssue(key: string): Promise<{ ok: true; raw: BIssue; choices: EditChoices } | Fail> {
+  const s = get()
+  const i = s.issues.find(x => x.key === key)
+  const p = i && s.projects.find(x => x.key === i.projectKey)
+  if (!i || !p || !projectMeta(p.key)) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
+  const defs = (s.load[p.key]?.fields ?? []) as BCustomField[]
+  if (DEMO) return { ok: true, raw: demoRaw(i), choices: { categories: DEMO_CATEGORIES, resolutions: DEMO_RESOLUTIONS, defs } }
+  const origin = originOf(p)
+  // ガントで変えた直後なら、その書き込みが終わってから読む（古い値を「変更前」にしない）
+  await settled(key)
+  try {
+    const [raw, categories, resolutions] = await Promise.all([
+      call<BIssue>(origin, `/api/v2/issues/${encodeURIComponent(key)}`),
+      call<Choice[]>(origin, `/api/v2/projects/${p.id}/categories`).catch(() => [] as Choice[]),
+      resolutionsOf.get(origin) ?? call<Choice[]>(origin, '/api/v2/resolutions').catch(() => [] as Choice[])
+    ])
+    if (resolutions.length) resolutionsOf.set(origin, resolutions)
+    return { ok: true, raw, choices: { categories: categories.map(c => ({ id: c.id, name: c.name })), resolutions, defs } }
+  } catch (e) {
+    return { ok: false, error: asError(e) }
+  }
+}
+
+/** 編集画面の変更を保存する（変えた項目だけ）。保存できたら画面の課題も置き換える */
+export async function saveIssue(key: string, form: Form, after: IssueFields, defs: BCustomField[]): Promise<{ ok: true } | Fail> {
+  const s = get()
+  const i = s.issues.find(x => x.key === key)
+  const p = i && s.projects.find(x => x.key === i.projectKey)
+  if (!i || !p) return { ok: false, error: { kind: 'other', message: '課題が見つかりません' } }
+  if (!Object.keys(form).length) return { ok: true }
+  let next: Issue
+  if (DEMO) next = demoApply(i, after, defs)
+  else {
+    // ガントでの変更がまだ送られていれば、その後に送る（並べて送って古い値で上書きしないように）
+    await settled(key)
+    try {
+      next = fresh(await call<BIssue>(originOf(p), `/api/v2/issues/${encodeURIComponent(key)}`, undefined, form, 'PATCH'), p)
+    } catch (e) {
+      const error = asError(e)
+      if (error.kind === 'net') return { ok: false, error: { ...error, message: '通信が切れました。保存されている場合があるので、再取得して確かめてください' } }
+      return { ok: false, error }
+    }
+  }
+  // 保存より前に始めた取得の古い値で戻らないように
+  replaced.set(key, { issue: next, at: Date.now() })
+  saved.delete(key)
+  set(st => ({ issues: st.issues.map(x => (x.key === key ? next : x)) }))
+  return { ok: true }
 }
 
 // ───── 撮影用の状態（?sim=…。デモのときだけ） ─────

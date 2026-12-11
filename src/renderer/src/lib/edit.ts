@@ -105,6 +105,8 @@ export interface Draft {
   start: string | null
   due: string | null
   estimatedHours: number | null
+  /** カスタム属性（送る形のまま） */
+  custom?: Form
 }
 
 /** 追加の項目にする（空の項目は送らない） */
@@ -118,7 +120,7 @@ export function draftForm(d: Draft, m: ProjectMeta): Form {
   if (d.start) e.start = d.start
   if (d.due) e.due = d.due
   if (d.estimatedHours != null) e.estimatedHours = d.estimatedHours
-  return { ...f, ...editForm(e, m) }
+  return { ...f, ...editForm(e, m), ...d.custom }
 }
 
 /**

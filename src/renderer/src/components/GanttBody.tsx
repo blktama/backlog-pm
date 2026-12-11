@@ -85,6 +85,8 @@ interface Props {
   dropOn?: string | null
   /** Backlogで開く（行にマウスを乗せると件名の右にアイコン） */
   onOpenIssue?: (issue: Issue) => void
+  /** 課題の編集画面を開く（キー・件名・バーのダブルクリック） */
+  onEdit?: (issue: Issue) => void
 }
 
 /** その場で編集できる列 */
@@ -223,6 +225,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
           }}
           onMouseEnter={onBar}
           onMouseLeave={() => setTip(null)}
+          onDoubleClick={p.onEdit && (e => { if (!(e.target as HTMLElement).dataset.edge) p.onEdit!(is) })}
         >
           {is.start && is.due && W >= 16 && (
             <>
@@ -318,6 +321,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
                 style={{ width: c.width, ...(c.id === 'check' ? { textAlign: 'center' } : {}), ...(c.id === 'name' ? { position: 'relative' } : {}) }}
                 onClick={ec && !ed ? e => p.onCellClick!(e, is, ec, r.sum) : undefined}
                 onPointerDown={grab ? e => { if (!(e.target as HTMLElement).closest('.tog, .opn')) p.onRowGrab!(e, is) } : undefined}
+                onDoubleClick={(c.id === 'key' || c.id === 'name') && p.onEdit ? e => { if (!(e.target as HTMLElement).closest('.tog, .opn')) p.onEdit!(is) } : undefined}
               >
                 {cell(c.id)}
               </div>

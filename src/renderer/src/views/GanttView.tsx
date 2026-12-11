@@ -6,6 +6,8 @@ import { TimeHeader } from '../components/TimeHeader.tsx'
 import { Minimap } from '../components/Minimap.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { GanttBody, type Col, type DragPreview, type EditCol, type EditingCell } from '../components/GanttBody.tsx'
+import { EditIssueDialog } from '../components/IssueDialog.tsx'
+import { PersonPanel } from '../components/PersonPanel.tsx'
 import { ActionBar, AddIssueDialog, CondMenu, PredsDialog, RowMenu, SaveViewPop, ValuePicker, type CondKind, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
@@ -511,7 +513,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // ───── 課題の編集（セル・操作バー・右クリック・行のドラッグ・追加・先行課題） ─────
   const meta = useData(s => s.meta[projectKey])
   const canEdit = !readOnly && !!meta
-  const pickData = useMemo<PickData | null>(() => (meta ? { meta, milestones, issues, names } : null), [meta, milestones, issues, names])
+  const fields = ld?.state === 'ok' ? ld.fields : undefined
+  const pickData = useMemo<PickData | null>(() => (meta ? { meta, milestones, issues, names, fields: fields ?? [] } : null), [meta, milestones, issues, names, fields])
   /** 変えた課題の表し方（1件ならキーと空白、複数なら件数） */
   const who = (keys: string[]) => (keys.length === 1 ? `${keys[0]} ` : `${keys.length}件`)
   /** 変える（すぐ画面に出してBacklogへ書き込む）。トーストの「取り消し」で前の値に戻す */
@@ -597,6 +600,12 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     const u = issueUrl(is.key)
     if (u) window.open(u)
   }
+  // 右のパネル：人が抱えている課題（全プロジェクト）。開くときは選んでいる課題の担当者、なければ最初のメンバー
+  const [person, setPerson] = useState<string | null>(null)
+  const togglePerson = () => setPerson(p => (p ? null : issues.find(i => selected.has(i.key) && i.assignee)?.assignee ?? meta?.users[0]?.name ?? null))
+  // 課題の編集画面
+  const [editFor, setEditFor] = useState<string | null>(null)
+  const closeEdit = useCallback(() => setEditFor(null), [])
   // 先行課題の編集・課題の追加
   const [predsFor, setPredsFor] = useState<string | null>(null)
   const closePreds = useCallback(() => setPredsFor(null), [])
@@ -717,14 +726,16 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   }
   const lifted = useMemo(() => new Set(rowDrag?.keys ?? []), [rowDrag?.keys])
   // ガント本体に渡す編集の関数（毎回同じもの）
-  const editLatest = useRef({ onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue })
-  editLatest.current = { onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue }
+  const editIssue = (is: Issue) => { if (pickData) setEditFor(is.key) }
+  const editLatest = useRef({ onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue })
+  editLatest.current = { onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue }
   const editStable = useMemo(() => ({
     cellClick: (e: React.MouseEvent, is: Issue, col: EditCol, sum: boolean) => editLatest.current.onCellClick(e, is, col, sum),
     hoursCommit: (is: Issue, est: string, act: string) => editLatest.current.onHoursCommit(is, est, act),
     rowMenu: (e: React.MouseEvent, is: Issue) => editLatest.current.onRowMenu(e, is),
     rowGrab: (e: React.PointerEvent, is: Issue) => editLatest.current.onRowGrab(e, is),
-    openIssue: (is: Issue) => editLatest.current.openIssue(is)
+    openIssue: (is: Issue) => editLatest.current.openIssue(is),
+    editIssue: (is: Issue) => editLatest.current.editIssue(is)
   }), [])
 
 
@@ -812,6 +823,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           範囲
           <i className="ti ti-chevron-down" />
         </button>
+        <button className={`btn ${person ? 'on' : ''}`} title="人が抱えている課題（全プロジェクト）を右に出す" disabled={!meta} onClick={togglePerson}>
+          <i className="ti ti-user-search" />
+          人
+        </button>
         <Btn icon={`refresh ${ld?.busy || ld?.state === 'loading' ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full', projectKey)} />
         <button
           className={`btn ${outMenu ? 'on' : ''}`}
@@ -880,6 +895,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         }}
       />
 
+      <div className="gsplit">
       <div className="gwrap" ref={wrapRef}>
         <div className={`grid gscroll ${ld?.error ? 'stale' : ''} ${panning ? 'panning' : ''}`} ref={scroller} onScroll={sync} onPointerDown={onPanDown}>
           <div className="hd" style={{ width: Math.floor(TABLE_W + tw) }} onContextMenu={onHeaderMenu}>
@@ -952,6 +968,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             lifted={lifted}
             dropOn={rowDrag?.drop?.id ?? null}
             onOpenIssue={DEMO || !project.host ? undefined : editStable.openIssue}
+            onEdit={editStable.editIssue}
           />}
         </div>
         {/* 右クリックした日の列を、ヘッダの下から下端まで薄く示す */}
@@ -980,6 +997,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         {!ui.folded && (
           <div className={`splitter ${dragging ? 'on' : ''}`} style={{ left: TABLE_W - 1, top: 44 }} title="ドラッグで表の幅を調整" onPointerDown={onSplitDown} />
         )}
+      </div>
+      {person && <PersonPanel person={person} people={meta?.users.map(u => u.name) ?? []} onPerson={setPerson} onClose={() => setPerson(null)} />}
       </div>
 
       {menu?.kind === 'cols' && (
@@ -1063,8 +1082,14 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           predOk={rowMenu.keys.length === 1 && projectMeta(projectKey)?.predField != null}
           onOpen={() => { const u = issueUrl(rowMenu.keys[0]); if (u) window.open(u); closeRowMenu() }}
           onPick={(k, v) => { applyPick(k, rowMenu.keys, v); closeRowMenu() }}
+          onEdit={() => { setEditFor(rowMenu.keys[0]); closeRowMenu() }}
+          onPerson={name => { setPerson(name); closeRowMenu() }}
           onPreds={() => { setPredsFor(rowMenu.keys[0]); closeRowMenu() }}
           onClose={closeRowMenu} />
+      )}
+      {editFor && pickData && byKey.get(editFor) && (
+        <EditIssueDialog key={editFor} issueKey={editFor} data={pickData} onClose={closeEdit}
+          onOpenBacklog={issueUrl(editFor) ? () => window.open(issueUrl(editFor)!) : undefined} />
       )}
       {predsFor && byKey.get(predsFor) && (
         <PredsDialog issue={byKey.get(predsFor)!} issues={issues} onCancel={closePreds} onSave={keys => {

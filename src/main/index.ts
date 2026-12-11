@@ -80,7 +80,7 @@ ipcMain.handle('bpm:showFile', (_e, path: string) => showFile(String(path)))
 ipcMain.handle('bpm:fontData', (_e, urls: unknown) =>
   fontData(Array.isArray(urls) ? urls.map(String) : [], join(__dirname, '../renderer'), DEV_URL))
 ipcMain.handle('bpm:api', (_e, origin: string, method, path: string, query, form) => {
-  // 画面から書き込めるのは課題の決まった項目（日付・担当者・状態・工数・マイルストーン・親課題・先行課題）と課題の追加だけ
+  // 画面から書き込めるのは課題の更新・追加だけ。項目と値の形は writes.ts で確かめる
   // （画面側に不具合があっても他を書き換えないように）
   const q = query && typeof query === 'object' ? query : {}
   if (method === 'PATCH' || method === 'POST') {
