@@ -5,7 +5,7 @@ import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { useUi, type MembersPrefs } from '../store/ui.ts'
-import { loadExternal, refresh, today, useData, useIssues } from '../store/data.ts'
+import { ensureExternal, loadExternal, refresh, today, useData, useIssues } from '../store/data.ts'
 import { LoadError, StaleBanner } from '../components/states.tsx'
 import { errorText } from '../lib/backlog.ts'
 import { type Day, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../lib/date.ts'
@@ -15,6 +15,7 @@ import { bucket, heat, level, loadIssues, memberOrder, SQ_COLORS, weekStarts, ty
 import { shortKey, shortNames } from '../lib/names.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
 import { planStyle } from '../components/GanttBody.tsx'
+import { extSince, useExtPeople } from '../components/PersonPanel.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { SaveViewPop } from '../components/Edit.tsx'
@@ -51,33 +52,38 @@ export function MembersView() {
     () => [...new Set(loadIssues(all, { projects: prefs.projects, statuses: null }).map(i => i.assignee!))].sort(),
     [all, prefs.projects]
   )
-  const managedKey = managed.join('\n')
-  // 登録していないプロジェクトの課題（オンのときだけ読む。ヒートマップの最初の週の前の週以降に期限があるもの）
+  // 登録していないプロジェクトの課題（いつも読む）。人パネル・人の画面と同じ範囲（1年前以降）で、
+  // ヒートマップの起点がそれより前なら起点の前の週から。再取得したら読み直す
   const ext = useData(s => s.ext)
   const ready = useData(s => s.ready)
   const loadTick = useData(s => Object.values(s.load).map(l => l.fetchedAt ?? 0).join(','))
-  const since = toIso(origin - 7)
+  const extPeople = useExtPeople()
+  const since = [toIso(origin - 7), extSince()].sort()[0]
+  const first = useRef(true)
   useEffect(() => {
-    if (!prefs.external || !ready) return
-    // プロジェクトの読み込みが続くあいだは待ってから1回だけ読む
-    const t = setTimeout(() => void loadExternal(since, managedKey ? managedKey.split('\n') : []), 400)
+    if (!ready || !extPeople.length) return
+    // プロジェクトの読み込みが続くあいだは待ってから1回だけ読む。最初は読めている範囲なら読み直さない
+    const t = setTimeout(() => {
+      if (first.current) ensureExternal(since, extPeople)
+      else void loadExternal(since, extPeople)
+      first.current = false
+    }, 400)
     return () => clearTimeout(t)
-  }, [prefs.external, ready, since, loadTick, managedKey])
+  }, [ready, since, loadTick, extPeople])
   // 負荷に数える課題と、それを持つ人（ヒートマップとガントで同じ基準）
   const issues = useMemo(() => {
     const mine = loadIssues(all, { projects: prefs.projects, statuses: prefs.statuses })
-    if (!prefs.external) return mine
     // 登録外：メンバーが担当している課題。Backlogで足した状態は、未完了の状態を選んでいれば数える
     const st = prefs.statuses
     const others = loadIssues(ext.issues, { projects: null, statuses: null }).filter(i =>
       managed.includes(i.assignee!) && (!st || st.includes(i.status) || (!ALL_STATUS.includes(i.status) && st.some(x => x !== '完了'))))
     return [...mine, ...others]
-  }, [all, prefs.projects, prefs.statuses, prefs.external, ext.issues, managed])
+  }, [all, prefs.projects, prefs.statuses, ext.issues, managed])
   // プロジェクトはコードでなく名前で出す。登録外のプロジェクトは灰色の点
   const registered = useData(s => s.projects)
   const pjList = useMemo(
-    () => (prefs.external ? [...registered, ...ext.projects.map(p => ({ ...p, name: `${p.name}（登録外）`, color: 'var(--tx3)' }))] : registered),
-    [registered, ext.projects, prefs.external]
+    () => [...registered, ...ext.projects.map(p => ({ ...p, name: `${p.name}（登録外）`, color: 'var(--tx3)' }))],
+    [registered, ext.projects]
   )
   const pjName = useMemo(() => new Map(pjList.map(p => [p.key, p.name])), [pjList])
   const members = useMemo(() => memberOrder(spaceMembers, issues), [spaceMembers, issues])
@@ -328,7 +334,7 @@ export function MembersView() {
         {/* 条件：押すと選び直せる */}
         <span className={`chip btnchip ${cond?.kind === 'project' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'project' ? null : { kind: 'project', el: e.currentTarget })}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCond({ kind: 'project', el: e.currentTarget }) } }}>
-          プロジェクト <b>{!prefs.projects ? 'すべて' : projectsText || 'なし'}{prefs.external ? '＋登録外' : ''}</b>
+          プロジェクト <b>{!prefs.projects ? 'すべて' : projectsText || 'なし'}＋登録外</b>
           {prefs.projects && <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); setMembers({ projects: null }) }} />}
         </span>
         <span className={`chip btnchip ${cond?.kind === 'status' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'status' ? null : { kind: 'status', el: e.currentTarget })}
@@ -336,10 +342,10 @@ export function MembersView() {
           状態 <b>{statusText}</b>
           {prefs.statuses && <i className="ti ti-x" title="条件を外す（すべての状態）" onClick={e => { e.stopPropagation(); setMembers({ statuses: null }) }} />}
         </span>
-        {prefs.external && ext.state === 'loading' && <span className="extnote"><i className="ti ti-loader-2 spin" />登録外のプロジェクトを読み込み中…</span>}
-        {prefs.external && ext.state === 'error' && (
+        {ext.state === 'loading' && <span className="extnote"><i className="ti ti-loader-2 spin" />登録外のプロジェクトを読み込み中…</span>}
+        {ext.state === 'error' && (
           <span className="extnote bad" title={ext.error?.message}><i className="ti ti-alert-triangle" />登録外のプロジェクトを読み込めませんでした（{errorText(ext.error!)}）
-            <a onClick={() => void loadExternal(since, managed)}>再試行</a></span>
+            <a onClick={() => void loadExternal(since, extPeople)}>再試行</a></span>
         )}
         <div className="sp" />
         <button type="button" className={`btn ${saveV ? 'on' : ''}`} onClick={e => {
@@ -372,8 +378,6 @@ export function MembersView() {
                 {registered.map(p => <MenuItem key={p.key} check={curProjects.includes(p.key)} onClick={() => toggleProject(p.key)}><span className="dot" style={{ background: p.color, width: 8, height: 8, borderRadius: '50%', display: 'inline-block', marginRight: 6 }} />{p.name}</MenuItem>)}
                 <div className="sep" />
                 <MenuItem icon="list" onClick={() => setMembers({ projects: null })}>すべて</MenuItem>
-                <div className="sep" />
-                <MenuItem check={!!prefs.external} note="メンバーが担当している課題" onClick={() => setMembers({ external: !prefs.external })}>登録していないプロジェクトも数える</MenuItem>
               </>
             )}
           </Menu>

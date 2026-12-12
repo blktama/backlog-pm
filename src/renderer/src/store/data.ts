@@ -54,6 +54,9 @@ export interface ExtState {
   issues: Issue[]
   projects: ExtProject[]
   error?: ApiError
+  /** 読んだ（読んでいる）範囲：この日以降に期限がある、この人たちの課題 */
+  since?: string
+  people?: string[]
 }
 
 /** スペースの、参加しているプロジェクト（設定画面の一覧） */
@@ -390,13 +393,13 @@ let extSeq = 0
  */
 export async function loadExternal(since: string, people: string[]): Promise<void> {
   const seq = ++extSeq
-  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined } }))
+  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined, since, people } }))
   if (DEMO) {
     const st = get()
     const registered = new Set(st.projects.map(p => p.key))
     const issues = DEMO_EXT_ISSUES.filter(i => !registered.has(i.projectKey) && people.includes(i.assignee ?? '') && (i.due ?? '') >= since)
     const projects = [...new Set(issues.map(i => i.projectKey))].map(k => ({ key: k, name: DEMO_ALL_PROJECTS.find(p => p.key === k)?.name ?? k, host: DEMO_SPACE.host }))
-    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects } })
+    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects, since, people } })
     return
   }
   try {
@@ -429,10 +432,17 @@ export async function loadExternal(since: string, people: string[]): Promise<voi
         if (!projects.some(p => p.key === key)) projects.push({ key, name: list.find(p => p.id === r.projectId)?.name ?? key, host: sp.host })
       }
     }
-    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects } })
+    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects, since, people } })
   } catch (e) {
     if (seq === extSeq) set(s => ({ ext: { ...s.ext, state: 'error', error: asError(e) } }))
   }
+}
+
+/** 登録外の課題を、まだその範囲を読んでいなければ読む（読み込み中・読めた範囲に入っていれば何もしない） */
+export function ensureExternal(since: string, people: string[]): void {
+  const e = get().ext
+  if ((e.state === 'ok' || e.state === 'loading') && e.since != null && e.since <= since && people.every(p => e.people?.includes(p))) return
+  void loadExternal(since, people)
 }
 
 /** 左のメニューにプロジェクトを足す（そのプロジェクトだけ読み込む） */

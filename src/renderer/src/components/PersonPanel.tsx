@@ -4,7 +4,7 @@ import { useEffect, useMemo } from 'react'
 import { bucket, heat, loadIssues, SQ_COLORS, weekStarts } from '../lib/load.ts'
 import { planSpan } from '../lib/bars.ts'
 import { fmtMD, mondayOf, toIso, type Day } from '../lib/date.ts'
-import { loadExternal, today, useData } from '../store/data.ts'
+import { ensureExternal, loadExternal, today, useData } from '../store/data.ts'
 import { useUi } from '../store/ui.ts'
 import { statusStyle } from './GanttBody.tsx'
 import type { Issue } from '../lib/types.ts'
@@ -14,26 +14,36 @@ const WEEKS = 12
 /** 画面いっぱいに出すときの週数（半年） */
 const FULL_WEEKS = 26
 
+/** 登録外の課題を読む範囲：1年前以降に期限があるもの（期限を過ぎて残っている課題も入るように） */
+export const extSince = () => toIso(mondayOf(today) - 364)
+
 /**
- * 負荷に数える課題（全プロジェクト・完了以外）。
- * メンバー画面で「登録していないプロジェクトも数える」をオンにしていれば、その課題も入れる
+ * 登録外の課題を見る人：登録したプロジェクトで課題を担当している人・左メニューの「人」に足した人・自分。
+ * 並びを揃えて、同じ顔ぶれなら同じ文字列になるように
+ */
+export function useExtPeople(): string[] {
+  const all = useData(s => s.issues)
+  const extra = useUi(s => s.people)
+  const me = useData(s => s.spaces.map(x => x.userName).filter(Boolean).join('\n'))
+  const sig = useMemo(
+    () => [...new Set([...loadIssues(all, { projects: null, statuses: null }).map(i => i.assignee!), ...extra, ...(me ? me.split('\n') : [])])].sort().join('\n'),
+    [all, extra, me]
+  )
+  return useMemo(() => (sig ? sig.split('\n') : []), [sig])
+}
+
+/**
+ * 負荷に数える課題（全プロジェクト・完了以外）。左メニューにないプロジェクトの課題もいつも入れる
  */
 export function useCrossIssues(): Issue[] {
   const all = useData(s => s.issues)
   const ext = useData(s => s.ext)
-  const external = useUi(s => !!s.members.external)
   const ready = useData(s => s.ready)
-  // 登録外を数えるのにまだ読んでいなければ読む（メンバー画面と同じ基準：登録したプロジェクトで課題を担当している人）
+  const people = useExtPeople()
   useEffect(() => {
-    if (external && ready && ext.state === 'idle') loadExternalFor(all)
-  }, [external, ready, ext.state, all])
-  return useMemo(() => loadIssues(external ? [...all, ...ext.issues] : all, { projects: null, statuses: null }).filter(i => i.status !== '完了'), [all, ext.issues, external])
-}
-
-/** 登録外の課題を読む（メンバー画面と同じ基準の人。先週以降に期限があるもの） */
-function loadExternalFor(all: Issue[]): void {
-  const people = [...new Set(loadIssues(all, { projects: null, statuses: null }).map(i => i.assignee!))]
-  void loadExternal(toIso(mondayOf(today) - 7), people)
+    if (ready && people.length) ensureExternal(extSince(), people)
+  }, [ready, people])
+  return useMemo(() => loadIssues([...all, ...ext.issues], { projects: null, statuses: null }).filter(i => i.status !== '完了'), [all, ext.issues])
 }
 
 /** プロジェクトの名前と色（登録外は灰色） */
@@ -66,7 +76,6 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
   const issues = useCrossIssues()
   const info = useProjectInfo()
   const ext = useData(s => s.ext)
-  const external = useUi(s => !!s.members.external)
   const weeks = useMemo(() => weekStarts(mondayOf(today), N), [N])
   const mine = useMemo(() => issues.filter(i => i.assignee === person), [issues, person])
   const cells = useMemo(() => heat(mine, [person], weeks).get(person) ?? [], [mine, person, weeks])
@@ -111,12 +120,12 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
         ))}
       </div>
       <div className="ppm" style={view === 'gantt' ? { marginLeft: 'var(--ppl)' } : undefined}>{weeks.filter((w, k) => (k === 0 && new Date(weeks[1] * 864e5).getUTCDate() > 14) || (k > 0 && new Date(w * 864e5).getUTCDate() <= 7)).map(w => <span key={w} style={{ left: view === 'gantt' ? `${(weeks.indexOf(w) / N) * 100}%` : weeks.indexOf(w) * 18 }}>{new Date(w * 864e5).getUTCMonth() + 1}月</span>)}</div>
-      {external && ext.state === 'loading' && <div className="pps"><span className="spin-c sm" style={{ marginLeft: 0 }} /> 登録外のプロジェクトを読み込み中…</div>}
+      {ext.state === 'loading' && <div className="pps"><span className="spin-c sm" style={{ marginLeft: 0 }} /> 登録外のプロジェクトを読み込み中…</div>}
       {/* 読めなかったときは、登録したプロジェクトの分だけだと分かるように */}
-      {external && ext.state === 'error' && (
+      {ext.state === 'error' && (
         <div className="ppe" role="alert" style={{ color: 'var(--err)' }}>
           登録外のプロジェクトを読み込めませんでした（今は登録したプロジェクトの分だけ）。
-          <a className="lnk" role="button" tabIndex={0} onClick={() => loadExternalFor(useData.getState().issues)}>もう一度</a>
+          <a className="lnk" role="button" tabIndex={0} onClick={() => { const e = useData.getState().ext; void loadExternal(e.since ?? extSince(), e.people ?? []) }}>もう一度</a>
         </div>
       )}
       <div className="pps" style={{ marginTop: 10 }}>抱えている課題</div>
@@ -156,7 +165,6 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
           })}
         </div>
       ))}
-      {!external && <div className="ppf">登録していないプロジェクトの課題も数えるには、メンバー画面のプロジェクトのメニューでオンにします</div>}
     </aside>
   )
 }
