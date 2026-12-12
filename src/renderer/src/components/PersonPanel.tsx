@@ -1,11 +1,12 @@
 // 人が抱えている課題（全プロジェクト）：ガントの右のパネルと、担当者を選ぶときの負荷
 // アサインを考えるときに「この人は今どれだけ抱えているか」を、見ているプロジェクトから離れずに確かめる
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { bucket, heat, loadIssues, SQ_COLORS, weekStarts } from '../lib/load.ts'
 import { planSpan } from '../lib/bars.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { ensureExternal, loadExternal, today, useData } from '../store/data.ts'
 import { useUi } from '../store/ui.ts'
+import { DEMO } from '../store/mode.ts'
 import { statusStyle } from './GanttBody.tsx'
 import type { Issue } from '../lib/types.ts'
 
@@ -30,6 +31,18 @@ export function useCrossIssues(): Issue[] {
   const all = useData(s => s.issues)
   const ext = useData(s => s.ext.issues)
   return useMemo(() => loadIssues([...all, ...ext], { projects: null, statuses: null }).filter(i => i.status !== '完了'), [all, ext])
+}
+
+/** 課題のBacklogのページ（登録したプロジェクトか、読んだ登録外のプロジェクトのスペース）。デモやスペースが分からなければ null */
+export function useIssueUrl(): (key: string) => string | null {
+  const projects = useData(s => s.projects)
+  const ext = useData(s => s.ext.projects)
+  return useCallback((key: string) => {
+    if (DEMO) return null
+    const pk = key.slice(0, key.lastIndexOf('-'))
+    const host = projects.find(p => p.key === pk)?.host ?? ext.find(p => p.key === pk)?.host
+    return host ? `https://${host}/view/${encodeURIComponent(key)}` : null
+  }, [projects, ext])
 }
 
 /** プロジェクトの名前と色（登録外は灰色） */
@@ -84,7 +97,12 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
   const t0 = weeks[0], span = N * 7
   const pct = (d: Day) => (Math.min(Math.max(d - t0, 0), span) / span) * 100
   const todayPct = ((today - t0) / span) * 100
-  const open = (i: Issue) => { if (canOpen.has(i.key)) onOpen(i.key) }
+  // 登録したプロジェクトの課題は編集画面、登録外はBacklogのページを開く
+  const urlOf = useIssueUrl()
+  const open = (i: Issue) => {
+    if (canOpen.has(i.key)) onOpen(i.key)
+    else { const u = urlOf(i.key); if (u) window.open(u) }
+  }
   return (
     <aside className={`ppanel ${view === 'gantt' ? 'wide' : ''} ${full ? 'full' : ''}`} style={{ ['--wkn' as string]: N }} aria-label={`${person} が抱えている課題`}>
       {!full && <div className="pph">
@@ -128,7 +146,7 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
             const s = planSpan(i)!
             const a = pct(s.start), b = pct(s.end + 1)
             return (
-              <div key={i.key} className={`ppgr ${canOpen.has(i.key) ? 'can' : ''}`} title={`${i.key} ${i.summary}\n${i.status}・${md(s.start)}〜${md(s.end)}`} onClick={() => open(i)}>
+              <div key={i.key} className={`ppgr ${canOpen.has(i.key) || urlOf(i.key) ? 'can' : ''}`} title={`${i.key} ${i.summary}\n${i.status}・${md(s.start)}〜${md(s.end)}`} onClick={() => open(i)}>
                 <span className="ppt">{i.summary}</span>
                 <span className="pptl">
                   {weeks.map(w => <i key={w} />)}
@@ -143,7 +161,7 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
           }) : g.list.map(i => {
             const s = planSpan(i)!
             return (
-              <div key={i.key} className={`ppi ${canOpen.has(i.key) ? 'can' : ''}`} title={`${i.key} ${i.summary}`} onClick={() => open(i)}>
+              <div key={i.key} className={`ppi ${canOpen.has(i.key) || urlOf(i.key) ? 'can' : ''}`} title={`${i.key} ${i.summary}`} onClick={() => open(i)}>
                 <span className="st" style={statusStyle(i)}>{i.status}</span>
                 <span className="ppt">{i.summary}</span>
                 <span className="ppd">{md(s.start)}〜{md(s.end)}</span>

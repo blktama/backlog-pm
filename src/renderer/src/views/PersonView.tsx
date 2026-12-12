@@ -6,7 +6,7 @@ import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { EditIssueDialog } from '../components/IssueDialog.tsx'
-import { useCrossIssues, useExternalFor, useProjectInfo } from '../components/PersonPanel.tsx'
+import { useCrossIssues, useExternalFor, useIssueUrl, useProjectInfo } from '../components/PersonPanel.tsx'
 import { Blank, SkeletonRows } from '../components/states.tsx'
 import type { PickData } from '../components/Edit.tsx'
 import { refresh, today, useData } from '../store/data.ts'
@@ -185,14 +185,11 @@ export function PersonView({ name }: { name: string }) {
     if (!m || ld?.state !== 'ok' || ld.error) return null
     return { meta: m, milestones: allMilestones.filter(x => x.projectKey === k), issues: allIssues.filter(i => i.projectKey === k), names, fields: ld.fields ?? [] }
   }, [editFor, meta, load, allMilestones, allIssues, names])
-  const hostOf = (key: string) => projects.find(p => p.key === projectOf(key))?.host
+  // 登録したプロジェクトの課題は編集画面、登録外（編集に要る情報を読んでいない）はBacklogのページを開く
+  const urlOf = useIssueUrl()
   const registered = useMemo(() => new Set(allIssues.map(i => i.key)), [allIssues])
-  const onEdit = useCallback((is: { key: string }) => { if (registered.has(is.key)) setEditFor(is.key) }, [registered])
-  const onOpenIssue = useCallback((is: { key: string }) => {
-    const h = hostOf(is.key)
-    if (h) window.open(`https://${h}/view/${encodeURIComponent(is.key)}`)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects])
+  const onOpenIssue = useCallback((is: { key: string }) => { const u = urlOf(is.key); if (u) window.open(u) }, [urlOf])
+  const onEdit = useCallback((is: { key: string }) => { if (registered.has(is.key)) setEditFor(is.key); else onOpenIssue(is) }, [registered, onOpenIssue])
   const noop = useCallback(() => {}, [])
 
   return (
@@ -251,7 +248,7 @@ export function PersonView({ name }: { name: string }) {
       </div>
       {editFor && pickData && (
         <EditIssueDialog key={editFor} issueKey={editFor} data={pickData} onClose={() => setEditFor(null)}
-          onOpenBacklog={!DEMO && hostOf(editFor) ? () => window.open(`https://${hostOf(editFor)}/view/${encodeURIComponent(editFor)}`) : undefined} />
+          onOpenBacklog={urlOf(editFor) ? () => window.open(urlOf(editFor)!) : undefined} />
       )}
     </main>
   )
