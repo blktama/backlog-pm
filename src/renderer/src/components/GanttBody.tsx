@@ -109,7 +109,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     for (const r of rows) {
       tops.push(y)
       if (r.kind === 'issue') at.set(r.issue.key, y)
-      y += r.kind === 'ms' ? GH : RH
+      y += r.kind === 'issue' ? RH : GH
     }
     return { tops, height: y, at }
   }, [rows])
@@ -169,7 +169,25 @@ export const GanttBody = memo(function GanttBody(p: Props) {
 
   const rowEls: ReactNode[] = []
   rows.forEach((r, i) => {
-    const top = layout.tops[i], h = r.kind === 'ms' ? GH : RH
+    const top = layout.tops[i], h = r.kind === 'issue' ? RH : GH
+    if (top + h < y0 || top > y1) return
+    if (r.kind === 'proj') {
+      rowEls.push(
+        <div key={r.id} className="rw grp proj" style={{ top, width: tableW + tw }}>
+          <div className="cols">
+            <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
+              <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
+            </div>
+            <div className="c name" style={{ width: cols.slice(1).reduce((a, c) => a + c.width, 0) }}>
+              <span className="pdot" style={{ background: r.color }} />&nbsp; {r.name}
+              <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; {r.count}件</span>
+            </div>
+          </div>
+          <div className="tl" style={{ width: tw }} />
+        </div>
+      )
+      return
+    }
     if (top + h < y0 || top > y1) return
     if (r.kind === 'ms') {
       const due = r.milestone?.due ? toDay(r.milestone.due) : null

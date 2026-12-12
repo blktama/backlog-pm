@@ -13,8 +13,8 @@ import { fetchedText } from '../lib/backlog.ts'
 import { buildPlanXlsx, type PlanSheetRow } from '../lib/planExcel.ts'
 import type { Project } from '../lib/types.ts'
 
-/** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行 */
-const RH = 46, KH = 30, PH = 84
+/** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行（一覧しやすいよう詰める） */
+const RH = 32, KH = 24, PH = 64
 /** 備考の列の幅 */
 const MEMO_W = 260
 
@@ -159,12 +159,12 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             {line.forecast != null && <div className="mpf seg" style={{ left: x(line.end + 1), width: x(line.forecast + 1) - x(line.end + 1) }} />}
             {line.phases.filter(p => p.due != null).map((p, i) => (
               <span key={p.id}>
-                {dia(p.due!, 22)}
-                <div className={`mpl2 ${p === line.current ? 'cur' : ''}`} style={{ left: x(p.due! + 0.5), top: 36 + (i % 3) * 14 }} title={p.memo || undefined}>{p.name} {fmtMD(p.due!)}</div>
+                {dia(p.due!, 12)}
+                <div className={`mpl2 ${p === line.current ? 'cur' : ''}`} style={{ left: x(p.due! + 0.5), top: 25 + (i % 3) * 12 }} title={p.memo || undefined}>{p.name} {fmtMD(p.due!)}</div>
               </span>
             ))}
           </div>
-          <div className="mpc mmemo">{line.current?.memo ? `${line.current.name}：${line.current.memo}` : ''}</div>
+          <div className="mpc mmemo" title={line.current?.memo ? `${line.current.name}：${line.current.memo}` : undefined}><span>{line.current?.memo ? `${line.current.name}：${line.current.memo}` : ''}</span></div>
         </div>
       )
     }
@@ -186,7 +186,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             {band(p.start, p.end, p.progress, p.forecast)}
             {p.due != null && dia(p.due, RH / 2 - 5)}
           </div>
-          <div className="mpc mmemo">{p.memo}</div>
+          <div className="mpc mmemo" title={p.memo || undefined}><span>{p.memo}</span></div>
         </div>
       )
     }
@@ -314,7 +314,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
                   <div key={i} className="mpr" style={{ height: RH }}>
                     <div className="mpc mnm"><i className="sk" style={{ width: 90 }} /></div>
                     <div className="mpc mper" /><div className="mpc mcnt" />
-                    <div className="mpt" style={{ width: tw }}><i className="sk" style={{ position: 'absolute', top: 16, left: 40 + i * 60, width: 160, height: 14 }} /></div>
+                    <div className="mpt" style={{ width: tw }}><i className="sk" style={{ position: 'absolute', top: 9, left: 40 + i * 60, width: 160, height: 14 }} /></div>
                     <div className="mpc mmemo" />
                   </div>
                 ))

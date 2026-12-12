@@ -37,7 +37,7 @@ function loadExternalFor(all: Issue[]): void {
 }
 
 /** プロジェクトの名前と色（登録外は灰色） */
-function useProjectInfo() {
+export function useProjectInfo() {
   const projects = useData(s => s.projects)
   const ext = useData(s => s.ext.projects)
   return useMemo(() => {

@@ -11,7 +11,7 @@ const DEMO_MILESTONES = ALL_MS.filter(m => m.projectKey === 'KAN')
 
 const today = toDay(DEMO_TODAY)
 const opt = { flat: false, collapsed: new Set<string>(), today, me: '青木' }
-const keys = (rows: Row[]) => rows.map(r => (r.kind === 'ms' ? `[${r.milestone?.name ?? 'なし'}]` : (r.depth ? '  ' : '') + r.issue.key + (r.dim ? '(薄)' : '')))
+const keys = (rows: Row[]) => rows.map(r => (r.kind === 'ms' ? `[${r.milestone?.name ?? 'なし'}]` : r.kind === 'proj' ? r.name : (r.depth ? '  ' : '') + r.issue.key + (r.dim ? '(薄)' : '')))
 
 // モックと同じ条件：4人・完了以外＋今週完了・完了予定日の昇順
 const MOCK: Filters = {

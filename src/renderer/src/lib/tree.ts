@@ -25,6 +25,8 @@ export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWe
 
 export type Row =
   | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
+  /** プロジェクトの見出し（人の画面で、プロジェクトごとにまとめるとき） */
+  | { kind: 'proj'; id: string; name: string; color: string; count: number; collapsed: boolean }
   | {
       kind: 'issue'
       issue: Issue

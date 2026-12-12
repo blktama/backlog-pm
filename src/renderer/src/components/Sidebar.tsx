@@ -88,12 +88,13 @@ export function Sidebar({ setup }: { setup?: boolean }) {
     if (host !== undefined) { const last = ids.findLastIndex((k, i) => !k.startsWith('~') && hostOf(i) === host); if (last >= 0) at = last + 1 }
     setEditSp(addSpacer(ids, at))
   }
-  const addSpBtn = (host?: string) => !rail && (
-    <a className="addp" onClick={() => addSp(host)}>
-      <i className="ti ti-separator" />
-      <span className="pnm">区切りを追加</span>
-    </a>
+  // 見出しの右の小さなボタン（「＋区切り」「＋」）
+  const secBtn = (label: string, title: string, onClick: (el: HTMLElement) => void, on = false) => (
+    <button type="button" className={`secb ${on ? 'on' : ''}`} title={title} aria-label={title} onClick={e => onClick(e.currentTarget)}>
+      <i className="ti ti-plus" />{label}
+    </button>
   )
+  const addSpBtn = (host?: string) => secBtn('区切り', '区切りを追加', () => addSp(host))
   const entries = (host?: string) => ids.flatMap((k, i) => {
     if (host !== undefined && hostOf(i) !== host) return []
     if (k.startsWith('~')) return [spacer(k.slice(1), hostOf(i))]
@@ -129,12 +130,9 @@ export function Sidebar({ setup }: { setup?: boolean }) {
     .filter(p => !projects.some(x => x.host === s.host && (x.id === p.id || x.key === p.key)))
     .filter(p => likeMatch(`${p.name} ${p.key}`, q))
     .map(p => ({ s, p })))
+  const addPBtn = secBtn('', 'プロジェクトを追加', el => { setQ(''); setAdding(adding ? null : el) }, !!adding)
   const add = (
     <>
-      <a className="addp" title={rail ? 'プロジェクトを追加' : undefined} onClick={e => { setQ(''); setAdding(adding ? null : e.currentTarget) }}>
-        <i className="ti ti-plus" />
-        <span className="pnm">プロジェクトを追加</span>
-      </a>
       {adding && (() => {
         const r = adding.getBoundingClientRect()
         return (
@@ -196,17 +194,16 @@ export function Sidebar({ setup }: { setup?: boolean }) {
         // スペースが2つ以上なら、スペースごとに分けて出す
         spaces.map((s, i) => (
           <div key={s.origin}>
-            <div className="sec" style={i === 0 ? { paddingTop: 4 } : undefined}>{s.host}</div>
-            <nav className="nav">{entries(s.host)}{addSpBtn(s.host)}</nav>
+            <div className="sec" style={i === 0 ? { paddingTop: 4 } : undefined}><span>{s.host}</span>{addSpBtn(s.host)}{i === 0 && addPBtn}</div>
+            <nav className="nav">{entries(s.host)}</nav>
           </div>
         )).concat(<nav key="add" className="nav">{add}</nav>)
       ) : (
         <>
-          <div className="sec" style={{ paddingTop: 4 }}>プロジェクト</div>
+          <div className="sec" style={{ paddingTop: 4 }}><span>プロジェクト</span>{addSpBtn()}{addPBtn}</div>
           <nav className="nav">
             {entries()}
             {add}
-            {addSpBtn()}
           </nav>
         </>
       )}
@@ -224,7 +221,7 @@ export function Sidebar({ setup }: { setup?: boolean }) {
             </a>
           </nav>
           {/* 人：自分と、気にかけている人。その人の全プロジェクトの課題を画面いっぱいに */}
-          <div className="sec">人</div>
+          <div className="sec"><span>人</span>{secBtn('', '人を追加', el => { setPq(''); setAddingP(addingP ? null : el) }, !!addingP)}</div>
           <nav className="nav">
             {[...(me ? [me.userName] : []), ...people.filter(n => n !== me?.userName)].map(n => (
               <a key={n} className={screen.kind === 'person' && screen.name === n ? 'on' : ''} title={rail ? n : undefined} onClick={() => setScreen({ kind: 'person', name: n })}>
@@ -236,10 +233,6 @@ export function Sidebar({ setup }: { setup?: boolean }) {
                 )}
               </a>
             ))}
-            <a className="addp" title={rail ? '人を追加' : undefined} onClick={e => { setPq(''); setAddingP(addingP ? null : e.currentTarget) }}>
-              <i className="ti ti-plus" />
-              <span className="pnm">人を追加</span>
-            </a>
             {addingP && (() => {
               const r = addingP.getBoundingClientRect()
               const cands = allPeople.filter(n => n !== me?.userName && !people.includes(n) && likeMatch(n, pq))
