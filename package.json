@@ -1,7 +1,7 @@
 {
   "name": "backlog-pm",
   "productName": "Backlog PM",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Backlogを正本とするプロジェクトマネジメント補助ツール",
   "main": "out/main/index.js",
   "private": true,
