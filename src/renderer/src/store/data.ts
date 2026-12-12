@@ -54,8 +54,7 @@ export interface ExtState {
   issues: Issue[]
   projects: ExtProject[]
   error?: ApiError
-  /** 読んだ（読んでいる）範囲：この日以降に期限がある、この人たちの課題 */
-  since?: string
+  /** 読んだ人（この人たちの、完了以外の課題を読んである） */
   people?: string[]
 }
 
@@ -313,6 +312,9 @@ function start(r: Req): Promise<void> {
       await Promise.all(Array.from({ length: Math.min(3, rest.length) }, async () => {
         for (let p = rest.shift(); p; p = rest.shift()) await loadProject(p, r.mode)
       }))
+      // 登録外は、これまで読んだ人の分だけ読み直す（すべて再取得したとき）
+      const extPeople = get().ext.people ?? []
+      if (r.mode === 'full' && !r.only && extPeople.length) void loadExternal(extPeople, true)
     } finally {
       refreshing = null
     }
@@ -387,62 +389,92 @@ export function moveProject(from: string, to: string, after: boolean): void {
 
 let extSeq = 0
 /**
- * 登録していないプロジェクトの課題のうち、people（登録したプロジェクトで課題を担当している人）が担当しているものを読む。
- * 担当者でまとめて問い合わせる（100件ずつ）。since 以降に期限がある課題だけ（ヒートマップの期間に入るもの）。
+ * 登録していないプロジェクトの課題を、人から調べる（担当者を指定して問い合わせる。プロジェクトからは読まない）。
+ * 完了は Backlog 側で除く（状態 未対応・処理中・処理済み だけ。プロジェクトで足した状態の課題は取れない）。100件ずつ。
  * 取れるのは APIキーの持ち主が参加しているプロジェクトの課題だけ。実績のカスタム属性は対応付けがないので使わない
  */
-export async function loadExternal(since: string, people: string[]): Promise<void> {
-  const seq = ++extSeq
-  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined, since, people } }))
+async function fetchExternal(people: string[]): Promise<{ issues: Issue[]; projects: ExtProject[] }> {
+  const st = get()
+  const issues: Issue[] = []
+  const projects: ExtProject[] = []
   if (DEMO) {
-    const st = get()
     const registered = new Set(st.projects.map(p => p.key))
-    const issues = DEMO_EXT_ISSUES.filter(i => !registered.has(i.projectKey) && people.includes(i.assignee ?? '') && (i.due ?? '') >= since)
-    const projects = [...new Set(issues.map(i => i.projectKey))].map(k => ({ key: k, name: DEMO_ALL_PROJECTS.find(p => p.key === k)?.name ?? k, host: DEMO_SPACE.host }))
-    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects, since, people } })
-    return
+    issues.push(...DEMO_EXT_ISSUES.filter(i => !registered.has(i.projectKey) && people.includes(i.assignee ?? '') && i.status !== '完了'))
+    for (const k of new Set(issues.map(i => i.projectKey))) projects.push({ key: k, name: DEMO_ALL_PROJECTS.find(p => p.key === k)?.name ?? k, host: DEMO_SPACE.host })
+    return { issues, projects }
   }
-  try {
-    const st = get()
-    const issues: Issue[] = []
-    const projects: ExtProject[] = []
-    const emptyMap = resolveMap(undefined, [])
-    for (const sp of st.spaces) {
-      const mine = st.projects.filter(p => p.host === sp.host)
-      const registered = new Set(mine.flatMap(p => (p.id != null ? [p.id] : [])))
-      // プロジェクトに参加しているだけの人は問い合わせない（名前で照らし合わせる）
-      const ids = [...new Set(mine.flatMap(p => st.meta[p.key]?.users.filter(u => people.includes(u.name)).map(u => u.id) ?? []))]
-      if (!ids.length) continue
-      const raws: BIssue[] = []
-      for (let offset = 0; ; offset += 100) {
-        const q: Query = { assigneeId: ids, dueDateSince: since, count: 100, offset, sort: 'created', order: 'asc' }
-        const page = await call<BIssue[]>(sp.origin, '/api/v2/issues', q)
-        raws.push(...page)
-        if (page.length < 100) break
-      }
-      const known = new Set(st.projects.map(p => p.key))
-      const outside = raws.filter(r => r.projectId == null || !registered.has(r.projectId))
-      const idToKey = new Map(outside.map(r => [r.id, r.issueKey]))
-      const list = st.spaceProjects[sp.origin]?.list ?? []
-      for (const r of outside) {
-        const key = r.issueKey.slice(0, r.issueKey.lastIndexOf('-'))
-        // 別のスペースの同じキーの登録済みプロジェクトとは混ぜない
-        if (known.has(key)) continue
-        issues.push(toIssue(r, key, idToKey, emptyMap))
-        if (!projects.some(p => p.key === key)) projects.push({ key, name: list.find(p => p.id === r.projectId)?.name ?? key, host: sp.host })
-      }
+  const emptyMap = resolveMap(undefined, [])
+  for (const sp of st.spaces) {
+    const mine = st.projects.filter(p => p.host === sp.host)
+    const registered = new Set(mine.flatMap(p => (p.id != null ? [p.id] : [])))
+    // 名前から、このスペースのユーザーIDへ（登録したプロジェクトのメンバーから引く）
+    const ids = [...new Set(mine.flatMap(p => st.meta[p.key]?.users.filter(u => people.includes(u.name)).map(u => u.id) ?? []))]
+    if (!ids.length) continue
+    const raws: BIssue[] = []
+    for (let offset = 0; ; offset += 100) {
+      const q: Query = { assigneeId: ids, statusId: [1, 2, 3], count: 100, offset, sort: 'created', order: 'asc' }
+      const page = await call<BIssue[]>(sp.origin, '/api/v2/issues', q)
+      raws.push(...page)
+      if (page.length < 100) break
     }
-    if (seq === extSeq) set({ ext: { state: 'ok', issues, projects, since, people } })
+    const known = new Set(st.projects.map(p => p.key))
+    const outside = raws.filter(r => r.projectId == null || !registered.has(r.projectId))
+    const idToKey = new Map(outside.map(r => [r.id, r.issueKey]))
+    const list = st.spaceProjects[sp.origin]?.list ?? []
+    for (const r of outside) {
+      const key = r.issueKey.slice(0, r.issueKey.lastIndexOf('-'))
+      // 別のスペースの同じキーの登録済みプロジェクトとは混ぜない
+      if (known.has(key)) continue
+      issues.push(toIssue(r, key, idToKey, emptyMap))
+      if (!projects.some(p => p.key === key)) projects.push({ key, name: list.find(p => p.id === r.projectId)?.name ?? key, host: sp.host })
+    }
+  }
+  return { issues, projects }
+}
+
+/** 読み直したら（replace）前の読み込みの結果は捨てる */
+let extGen = 0
+/** 読み込み中の数と、読み込み中の人 */
+let extBusy = 0
+const extPending = new Set<string>()
+
+/**
+ * 登録外の課題を、その人たちの分だけ読んで足す。replace のときは、これまで読んだ分を読み直す（再取得したとき）
+ */
+export async function loadExternal(people: string[], replace = false): Promise<void> {
+  if (replace) {
+    extGen++
+    extPending.clear()
+  }
+  const gen = extGen
+  const who = [...new Set(people)].filter(p => !extPending.has(p))
+  if (!who.length) return
+  who.forEach(p => extPending.add(p))
+  extBusy++
+  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined, people: replace ? [] : s.ext.people } }))
+  try {
+    const r = await fetchExternal(who)
+    if (gen !== extGen) return
+    set(s => {
+      const projects = replace ? [] : [...s.ext.projects]
+      for (const p of r.projects) if (!projects.some(x => x.key === p.key)) projects.push(p)
+      const issues = replace ? [] : s.ext.issues.filter(i => !who.includes(i.assignee ?? ''))
+      return { ext: { ...s.ext, issues: [...issues, ...r.issues], projects, people: [...new Set([...(s.ext.people ?? []), ...who])] } }
+    })
   } catch (e) {
-    if (seq === extSeq) set(s => ({ ext: { ...s.ext, state: 'error', error: asError(e) } }))
+    if (gen === extGen) set(s => ({ ext: { ...s.ext, error: asError(e) } }))
+  } finally {
+    if (gen === extGen) who.forEach(p => extPending.delete(p))
+    extBusy--
+    set(s => ({ ext: { ...s.ext, state: extBusy ? 'loading' : s.ext.error ? 'error' : 'ok' } }))
   }
 }
 
-/** 登録外の課題を、まだその範囲を読んでいなければ読む（読み込み中・読めた範囲に入っていれば何もしない） */
-export function ensureExternal(since: string, people: string[]): void {
-  const e = get().ext
-  if ((e.state === 'ok' || e.state === 'loading') && e.since != null && e.since <= since && people.every(p => e.people?.includes(p))) return
-  void loadExternal(since, people)
+/** 登録外の課題を、まだ読んでいない人の分だけ読む（読み込み中の人は待つ） */
+export function ensureExternal(people: string[]): void {
+  const have = new Set(get().ext.people ?? [])
+  const need = people.filter(p => !have.has(p) && !extPending.has(p))
+  if (need.length) void loadExternal(need)
 }
 
 /** 左のメニューにプロジェクトを足す（そのプロジェクトだけ読み込む） */

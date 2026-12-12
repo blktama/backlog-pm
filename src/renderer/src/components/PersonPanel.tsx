@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react'
 import { bucket, heat, loadIssues, SQ_COLORS, weekStarts } from '../lib/load.ts'
 import { planSpan } from '../lib/bars.ts'
-import { fmtMD, mondayOf, toIso, type Day } from '../lib/date.ts'
+import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { ensureExternal, loadExternal, today, useData } from '../store/data.ts'
 import { useUi } from '../store/ui.ts'
 import { statusStyle } from './GanttBody.tsx'
@@ -14,36 +14,22 @@ const WEEKS = 12
 /** 画面いっぱいに出すときの週数（半年） */
 const FULL_WEEKS = 26
 
-/** 登録外の課題を読む範囲：1年前以降に期限があるもの（期限を過ぎて残っている課題も入るように） */
-export const extSince = () => toIso(mondayOf(today) - 364)
-
-/**
- * 登録外の課題を見る人：登録したプロジェクトで課題を担当している人・左メニューの「人」に足した人・自分。
- * 並びを揃えて、同じ顔ぶれなら同じ文字列になるように
- */
-export function useExtPeople(): string[] {
-  const all = useData(s => s.issues)
-  const extra = useUi(s => s.people)
-  const me = useData(s => s.spaces.map(x => x.userName).filter(Boolean).join('\n'))
-  const sig = useMemo(
-    () => [...new Set([...loadIssues(all, { projects: null, statuses: null }).map(i => i.assignee!), ...extra, ...(me ? me.split('\n') : [])])].sort().join('\n'),
-    [all, extra, me]
-  )
-  return useMemo(() => (sig ? sig.split('\n') : []), [sig])
+/** その人たちの登録外の課題を読む（まだ読んでいなければ。人から調べるので、表示している人の分だけ） */
+export function useExternalFor(people: string[]): void {
+  const ready = useData(s => s.ready)
+  const sig = people.join('\n')
+  useEffect(() => {
+    if (ready && sig) ensureExternal(sig.split('\n'))
+  }, [ready, sig])
 }
 
 /**
- * 負荷に数える課題（全プロジェクト・完了以外）。左メニューにないプロジェクトの課題もいつも入れる
+ * 抱えている課題（全プロジェクト・完了以外）。登録外は、読んである人の分が入る（useExternalFor で読む）
  */
 export function useCrossIssues(): Issue[] {
   const all = useData(s => s.issues)
-  const ext = useData(s => s.ext)
-  const ready = useData(s => s.ready)
-  const people = useExtPeople()
-  useEffect(() => {
-    if (ready && people.length) ensureExternal(extSince(), people)
-  }, [ready, people])
-  return useMemo(() => loadIssues([...all, ...ext.issues], { projects: null, statuses: null }).filter(i => i.status !== '完了'), [all, ext.issues])
+  const ext = useData(s => s.ext.issues)
+  return useMemo(() => loadIssues([...all, ...ext], { projects: null, statuses: null }).filter(i => i.status !== '完了'), [all, ext])
 }
 
 /** プロジェクトの名前と色（登録外は灰色） */
@@ -74,6 +60,7 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
 }) {
   const N = full ? FULL_WEEKS : WEEKS
   const issues = useCrossIssues()
+  useExternalFor([person])
   const info = useProjectInfo()
   const ext = useData(s => s.ext)
   const weeks = useMemo(() => weekStarts(mondayOf(today), N), [N])
@@ -125,7 +112,7 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
       {ext.state === 'error' && (
         <div className="ppe" role="alert" style={{ color: 'var(--err)' }}>
           登録外のプロジェクトを読み込めませんでした（今は登録したプロジェクトの分だけ）。
-          <a className="lnk" role="button" tabIndex={0} onClick={() => { const e = useData.getState().ext; void loadExternal(e.since ?? extSince(), e.people ?? []) }}>もう一度</a>
+          <a className="lnk" role="button" tabIndex={0} onClick={() => void loadExternal([person])}>もう一度</a>
         </div>
       )}
       <div className="pps" style={{ marginTop: 10 }}>抱えている課題</div>

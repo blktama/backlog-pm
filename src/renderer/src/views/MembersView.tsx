@@ -5,7 +5,7 @@ import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { useUi, type MembersPrefs } from '../store/ui.ts'
-import { ensureExternal, loadExternal, refresh, today, useData, useIssues } from '../store/data.ts'
+import { loadExternal, refresh, today, useData, useIssues } from '../store/data.ts'
 import { LoadError, StaleBanner } from '../components/states.tsx'
 import { errorText } from '../lib/backlog.ts'
 import { type Day, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../lib/date.ts'
@@ -15,7 +15,7 @@ import { bucket, heat, level, loadIssues, memberOrder, SQ_COLORS, weekStarts, ty
 import { shortKey, shortNames } from '../lib/names.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
 import { planStyle } from '../components/GanttBody.tsx'
-import { extSince, useExtPeople } from '../components/PersonPanel.tsx'
+import { useExternalFor } from '../components/PersonPanel.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { SaveViewPop } from '../components/Edit.tsx'
@@ -52,24 +52,10 @@ export function MembersView() {
     () => [...new Set(loadIssues(all, { projects: prefs.projects, statuses: null }).map(i => i.assignee!))].sort(),
     [all, prefs.projects]
   )
-  // 登録していないプロジェクトの課題（いつも読む）。人パネル・人の画面と同じ範囲（1年前以降）で、
-  // ヒートマップの起点がそれより前なら起点の前の週から。再取得したら読み直す
+  // 登録していないプロジェクトの課題（いつも数える）。画面に並ぶメンバーの分だけ、人から調べる。
+  // 再取得したときの読み直しは data.ts の再取得でまとめて行う
   const ext = useData(s => s.ext)
-  const ready = useData(s => s.ready)
-  const loadTick = useData(s => Object.values(s.load).map(l => l.fetchedAt ?? 0).join(','))
-  const extPeople = useExtPeople()
-  const since = [toIso(origin - 7), extSince()].sort()[0]
-  const first = useRef(true)
-  useEffect(() => {
-    if (!ready || !extPeople.length) return
-    // プロジェクトの読み込みが続くあいだは待ってから1回だけ読む。最初は読めている範囲なら読み直さない
-    const t = setTimeout(() => {
-      if (first.current) ensureExternal(since, extPeople)
-      else void loadExternal(since, extPeople)
-      first.current = false
-    }, 400)
-    return () => clearTimeout(t)
-  }, [ready, since, loadTick, extPeople])
+  useExternalFor(managed)
   // 負荷に数える課題と、それを持つ人（ヒートマップとガントで同じ基準）
   const issues = useMemo(() => {
     const mine = loadIssues(all, { projects: prefs.projects, statuses: prefs.statuses })
@@ -345,7 +331,7 @@ export function MembersView() {
         {ext.state === 'loading' && <span className="extnote"><i className="ti ti-loader-2 spin" />登録外のプロジェクトを読み込み中…</span>}
         {ext.state === 'error' && (
           <span className="extnote bad" title={ext.error?.message}><i className="ti ti-alert-triangle" />登録外のプロジェクトを読み込めませんでした（{errorText(ext.error!)}）
-            <a onClick={() => void loadExternal(since, extPeople)}>再試行</a></span>
+            <a onClick={() => void loadExternal(managed)}>再試行</a></span>
         )}
         <div className="sp" />
         <button type="button" className={`btn ${saveV ? 'on' : ''}`} onClick={e => {

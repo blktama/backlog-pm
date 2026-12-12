@@ -6,7 +6,7 @@ import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { EditIssueDialog } from '../components/IssueDialog.tsx'
-import { useCrossIssues, useProjectInfo } from '../components/PersonPanel.tsx'
+import { useCrossIssues, useExternalFor, useProjectInfo } from '../components/PersonPanel.tsx'
 import { Blank, SkeletonRows } from '../components/states.tsx'
 import type { PickData } from '../components/Edit.tsx'
 import { refresh, today, useData } from '../store/data.ts'
@@ -32,6 +32,7 @@ export function PersonView({ name }: { name: string }) {
   const allMilestones = useData(s => s.milestones)
   const projects = useData(s => s.projects)
   const cross = useCrossIssues()
+  useExternalFor([name])
   const info = useProjectInfo()
   const mine = useMemo(() => cross.filter(i => i.assignee === name), [cross, name])
 
