@@ -152,12 +152,11 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, layout, axis, ppd, tableW, p.overlay])
   // 見えている縦範囲に掛かる矢印だけ描く。選んでいる課題・マウスを乗せた課題につながる矢印だけ濃く、ほかは薄く
-  // 逆向き（先行が終わる前に後続が始まる）は、その課題を見ているときだけ線を引き、ふだんは後続のバーの左端に赤い印
+  // 逆向き（先行が終わる前に後続が始まる）はいつも濃い赤で引き、後続のバーの左端にも赤い印
   const focus = (k: string) => k === hoverRow || p.selected.has(k)
   const seen = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1)
   const deps = seen.flatMap(a => {
-    const on = focus(a.pred) || focus(a.succ)
-    if (a.hot && !on) return []
+    const on = a.hot || focus(a.pred) || focus(a.succ)
     return [<path key={a.key} d={a.d} fill="none" className={on ? 'on' : ''} style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={on ? 1.8 : 1.2} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />]
   })
   // 逆向きの印は後続ごとに1つ（先行が複数あればまとめて出す）
