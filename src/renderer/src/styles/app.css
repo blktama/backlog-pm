@@ -557,12 +557,12 @@ html.side-drag .app{transition:none}
 .dlg .ta:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 13%,transparent)}
 /* 大線表（モック masterplan / masterplan-all） */
 .mpwrap{flex:1;min-height:0;overflow:auto;padding:12px 18px}
-.mp{--mpl:330px;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.mp{--mpl:420px;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
 .mph,.mpr{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .mpr:last-child{border-bottom:0}
 .mph{height:34px;background:var(--mp-head);font-size:11.5px;color:var(--tx3);font-weight:500}
 .mpc{flex:none;display:flex;align-items:center;padding:0 10px;font-size:12.5px;white-space:nowrap;overflow:hidden;min-width:0}
-.mpc.mnm{width:170px;gap:5px}.mpc.mper{width:100px;color:var(--tx2);font-size:11.5px}.mpc.mcnt{width:60px;color:var(--tx2);font-size:11.5px;justify-content:flex-end}
+.mpc.mnm{width:260px;gap:5px}.mpc.mper{width:100px;color:var(--tx2);font-size:11.5px}.mpc.mcnt{width:60px;color:var(--tx2);font-size:11.5px;justify-content:flex-end}
 .mp.all .mpc.mper{width:120px}.mp.all .mpc.mcnt{width:70px}
 .mpc.mper.col{flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.5}
 .mpc.mper .fw{color:var(--mp-late);font-size:10.5px}

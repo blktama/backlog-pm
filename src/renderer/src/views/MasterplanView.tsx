@@ -91,7 +91,8 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     setWrapW(el.clientWidth)
     return () => ro.disconnect()
   }, [])
-  const LEFT = one ? 330 : 360
+  // 表の左側の幅（名前260＋予定＋完了）。名前が切れにくいよう広めに
+  const LEFT = one ? 420 : 450
   // 枠の左右の余白（18px×2）と枠線を除いた幅
   const tw = Math.max(320, wrapW - 36 - LEFT - MEMO_W - 4)
   const ppd = tw / days
@@ -146,7 +147,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <div className="mpc mnm">
             <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '工程をたたむ' : '工程を開く'} onClick={() => toggle(pj.key)} />
             <span className="dot" style={{ background: pj.color }} />
-            <b className="lnk" title="このプロジェクトの大線表を開く" onClick={() => setScreen({ kind: 'plan', projectKey: pj.key })}>{pj.name}</b>
+            <b className="lnk" title={`${pj.name}\nこのプロジェクトの大線表を開く`} onClick={() => setScreen({ kind: 'plan', projectKey: pj.key })}>{pj.name}</b>
           </div>
           <div className="mpc mper col">
             {period(line.start, line.end)}
@@ -178,7 +179,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             {canOpen
               ? <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />
               : <i className="ti ti-chevron-right" style={{ visibility: 'hidden' }} />}
-            <b className={p.id == null ? 'none' : ''}>{p.name}</b>
+            <b className={p.id == null ? 'none' : ''} title={p.name}>{p.name}</b>
           </div>
           <div className="mpc mper">{period(p.start, p.end)}</div>
           <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
