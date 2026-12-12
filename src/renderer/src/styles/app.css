@@ -753,3 +753,7 @@ html.side-drag .app{transition:none}
 .mpr .mpc.mmemo{font-size:11px;line-height:1.3}
 .mpr .mpc.mmemo>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .mpr.kid .mpc.mnm{font-size:11.5px}
+/* 条件の横の一覧：画面に収め、中をスクロール。検索欄は上に留める */
+.colmenu.subp{overflow-y:auto;overscroll-behavior:contain}
+.colmenu.subp>.kw{position:sticky;top:-6px;z-index:1}
+.colmenu.subp>.kw{background:var(--field)}

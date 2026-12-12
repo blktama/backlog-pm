@@ -1,6 +1,6 @@
 // 課題の編集に使う部品（モック edit-cell / bulk-pick / row-menu / add-issue / cond-add / save-view / preds）
 // 選択肢・行の右クリックメニュー・選択中の操作バー・課題の追加・先行課題・条件・表示の保存
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Menu, MenuItem } from './Menu.tsx'
 import { statusStyle } from './GanttBody.tsx'
 import { canParent, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
@@ -9,6 +9,7 @@ import { fmtMD, toDay } from '../lib/date.ts'
 import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import type { Meta } from '../store/data.ts'
 import type { BCustomField } from '../lib/backlog.ts'
+import { likeMatch } from '../lib/names.ts'
 import { customDraftForm, missingRequired, type CustomValue } from '../lib/issueform.ts'
 import { CustomFields } from './IssueDialog.tsx'
 import { usePickLoad } from './PersonPanel.tsx'
@@ -444,6 +445,25 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
 }) {
   const [sub, setSub] = useState<{ kind: CondKind; y: number } | null>(initial ? { kind: initial, y: 0 } : null)
   const listRef = useRef<HTMLDivElement>(null)
+  // 横に開く一覧：長いときは画面に収まるよう上へずらし、中をスクロール。選択肢が多ければ検索欄を出す
+  const subRef = useRef<HTMLDivElement>(null)
+  const [q, setQ] = useState('')
+  useEffect(() => setQ(''), [sub?.kind])
+  useLayoutEffect(() => {
+    const el = subRef.current
+    if (!el || !sub) return
+    el.style.transform = ''
+    const max = innerHeight - 24
+    el.style.maxHeight = `${max}px`
+    const r = el.getBoundingClientRect()
+    const over = r.top + Math.min(el.scrollHeight, max) - (innerHeight - 12)
+    if (over > 0) el.style.transform = `translateY(${-Math.min(over, r.top - 12)}px)`
+  }, [sub, q])
+  const search = (n: number, label: string) => n > 8 && (
+    <input className="kw" autoFocus value={q} placeholder={`${label}を検索（% で何文字でも）`} onChange={e => setQ(e.target.value)} onKeyDown={e => e.stopPropagation()} />
+  )
+  const hit = (text: string) => likeMatch(text, q)
+  const none = (n: number) => n === 0 && q.trim() && <div className="t">見つかりません</div>
   // 最初から開く項目（チップを押したとき）は、その項目の高さに合わせる
   useEffect(() => {
     if (!initial || !listRef.current) return
@@ -485,7 +505,8 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
     const k = sub.kind
     if (k === 'assignee') {
       const people = ['自分', '未割当', ...data.meta.users.map(u => u.name).filter(n => n !== me)]
-      panel = (<><div className="t">担当者（どれかに当たる）</div>{people.map(p => ck(!!filters.assignees?.includes(p), p === '未割当' ? <span className="dim">未割当</span> : p, () => onChange({ assignees: toggle(filters.assignees, p) }), p))}</>)
+      const shown = people.filter(hit)
+      panel = (<><div className="t">担当者（どれかに当たる）</div>{search(people.length, '担当者')}{shown.map(p => ck(!!filters.assignees?.includes(p), p === '未割当' ? <span className="dim">未割当</span> : p, () => onChange({ assignees: toggle(filters.assignees, p) }), p))}{none(shown.length)}</>)
     } else if (k === 'status') {
       panel = (
         <>
@@ -499,12 +520,13 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
       panel = (
         <>
           <div className="t">マイルストーン（どれかに当たる）</div>
-          {sortMs(data.milestones).map(m => ck(!!filters.milestones?.includes(m.id), <><span className="ms">◆</span>{m.name}</>, () => onChange({ milestones: toggle(filters.milestones, m.id) }), String(m.id)))}
+          {search(data.milestones.length, 'マイルストーン')}
+          {sortMs(data.milestones).filter(m => hit(m.name)).map(m => ck(!!filters.milestones?.includes(m.id), <><span className="ms">◆</span>{m.name}</>, () => onChange({ milestones: toggle(filters.milestones, m.id) }), String(m.id)))}
           {ck(!!filters.milestones?.includes(0), <span className="dim">マイルストーンなし</span>, () => onChange({ milestones: toggle(filters.milestones, 0) }), '0')}
         </>
       )
     } else if (k === 'type') {
-      panel = (<><div className="t">種別（どれかに当たる）</div>{types.map(t => ck(!!filters.types?.includes(t), t, () => onChange({ types: toggle(filters.types, t) }), t))}{!types.length && <div className="t">種別のある課題がありません</div>}</>)
+      panel = (<><div className="t">種別（どれかに当たる）</div>{search(types.length, '種別')}{types.filter(hit).map(t => ck(!!filters.types?.includes(t), t, () => onChange({ types: toggle(filters.types, t) }), t))}{!types.length && <div className="t">種別のある課題がありません</div>}</>)
     } else if (k === 'keyword') {
       panel = (
         <>
@@ -545,7 +567,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
         <div className="sep" />
         {item('sort', 'arrows-sort', '並べ替え', filters.sort ? `${SORT_LABEL[filters.sort.key]} ${filters.sort.asc ? '↑' : '↓'}` : undefined)}
         {sub && (
-          <div className="colmenu subp" style={{ top: sub.y, width: sub.kind === 'keyword' ? 220 : 212 }} onPointerDown={e => e.stopPropagation()}>
+          <div ref={subRef} className="colmenu subp" style={{ top: sub.y, width: sub.kind === 'keyword' ? 220 : 212 }} onPointerDown={e => e.stopPropagation()}>
             {panel}
           </div>
         )}
