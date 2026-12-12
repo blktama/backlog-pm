@@ -7,6 +7,7 @@ import { MembersView } from './views/MembersView.tsx'
 import { MasterplanView } from './views/MasterplanView.tsx'
 import { SettingsView } from './views/SettingsView.tsx'
 import { SetupView } from './views/SetupView.tsx'
+import { PersonView } from './views/PersonView.tsx'
 import { useUi } from './store/ui.ts'
 import { refresh, reloadIfNewDay, useData } from './store/data.ts'
 import { BROKEN, modKey } from './store/mode.ts'
@@ -64,6 +65,7 @@ export function App() {
       <Sidebar />
       {screen.kind === 'settings' ? <SettingsView />
         : screen.kind === 'members' ? <MembersView />
+        : screen.kind === 'person' ? <PersonView name={screen.name} />
         : screen.kind === 'planAll' ? <MasterplanView />
         : screen.kind === 'plan' && projectKey ? <MasterplanView key={projectKey} projectKey={projectKey} />
         : projectKey ? <GanttView key={projectKey} projectKey={projectKey} />

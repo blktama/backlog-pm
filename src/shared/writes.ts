@@ -76,6 +76,18 @@ export function postAllowed(path: string, form: unknown): form is Form {
   return Object.keys(form).every(k => (rule(POST_REQUIRED, k) ?? rule(POST_OPTIONAL, k) ?? rule(COMMON, k))?.(form[k]) ?? customOk(k, form[k]))
 }
 
+/** マイルストーンの追加（POST /api/v2/projects/ID/versions）として送ってよいか。名前は必須 */
+const VERSION: Record<string, (v: string | string[]) => boolean> = {
+  name: SUMMARY,
+  startDate: v => typeof v === 'string' && DATE.test(v),
+  releaseDueDate: v => typeof v === 'string' && DATE.test(v),
+  description: TEXT(10000)
+}
+export function versionPostAllowed(path: string, form: unknown): form is Form {
+  if (!/^\/api\/v2\/projects\/\d{1,12}\/versions$/.test(path) || !plain(form)) return false
+  return Object.hasOwn(form, 'name') && Object.keys(form).every(k => rule(VERSION, k)?.(form[k]) ?? false)
+}
+
 /** 送る形（application/x-www-form-urlencoded）にする。空の配列は「空にする」として名前だけ送る */
 export function encodeForm(form: Form): string {
   const p = new URLSearchParams()

@@ -26,14 +26,14 @@ export function statusHue(is: Pick<Issue, 'status' | 'statusColor'>): string {
 
 /** 状態のラベル：その色を薄く敷き、文字は同じ色を暗くする */
 export function statusStyle(is: Pick<Issue, 'status' | 'statusColor'>): { background: string; color: string } {
-  const col = statusHue(is)
-  return { background: `color-mix(in srgb, ${col} 20%, var(--panel))`, color: `color-mix(in srgb, ${col} 62%, var(--tx))` }
+  // Backlogと同じく、状態の色で塗って白い文字
+  return { background: statusHue(is), color: '#fff' }
 }
 
-/** 予定バーの色：状態の色を少し薄めて敷く（上に置く実績バーや文字が読めるように）。枠は状態の色そのもの */
+/** 予定バーの色：Backlogと同じく状態の色そのもの（薄めない） */
 export function planStyle(is: Pick<Issue, 'status' | 'statusColor'>): React.CSSProperties {
   const col = statusHue(is)
-  return { ['--bc' as string]: col, ['--bt' as string]: `color-mix(in srgb, ${col} 55%, var(--panel))` }
+  return { ['--bc' as string]: col, ['--bt' as string]: col }
 }
 
 /** 表の列。check（チェック欄）と name（件名）は常に出す */

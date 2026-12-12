@@ -8,10 +8,10 @@ import { Legend } from '../components/Legend.tsx'
 import { GanttBody, type Col, type DragPreview, type EditCol, type EditingCell } from '../components/GanttBody.tsx'
 import { EditIssueDialog } from '../components/IssueDialog.tsx'
 import { PersonPanel } from '../components/PersonPanel.tsx'
-import { ActionBar, AddIssueDialog, CondMenu, PredsDialog, RowMenu, SaveViewPop, ValuePicker, type CondKind, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
+import { ActionBar, AddIssueDialog, CondMenu, MilestoneDialog, RowMenu, SaveViewPop, ValuePicker, type CondKind, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
-import { createIssue, projectMeta, refresh, today, useData, useIssues } from '../store/data.ts'
+import { createIssue, createMilestone, projectMeta, refresh, today, useData, useIssues } from '../store/data.ts'
 import { DEMO, MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SaveToast, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
@@ -591,7 +591,12 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const onRowMenu = (e: React.MouseEvent, is: Issue) => {
     e.preventDefault()
-    if (!canEdit || dragRef.current) return
+    if (dragRef.current) return
+    // 変更できないときは黙らずに理由を出す（読み込みの途中・失敗のあとは表示だけ）
+    if (!canEdit) {
+      setToast({ id: Date.now(), err: true, text: ld?.error ? 'Backlogから読み込めなかったので、今は変更できません。右上の再取得を押してください' : '読み込みが終わるまで変更できません' })
+      return
+    }
     setPick(null)
     setRowMenu({ x: e.clientX + 2, y: e.clientY + 2, keys: selected.has(is.key) ? selKeys : [is.key] })
   }
@@ -607,9 +612,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const [editFor, setEditFor] = useState<string | null>(null)
   const closeEdit = useCallback(() => setEditFor(null), [])
   // 先行課題の編集・課題の追加
-  const [predsFor, setPredsFor] = useState<string | null>(null)
-  const closePreds = useCallback(() => setPredsFor(null), [])
   const [adding, setAdding] = useState(false)
+  const [addingMs, setAddingMs] = useState(false)
+  const [addMenu, setAddMenu] = useState<HTMLElement | null>(null)
   const closeAdd = useCallback(() => setAdding(false), [])
   const addIssue = async (d: Draft): Promise<string | null> => {
     const r = await createIssue(projectKey, d)
@@ -751,7 +756,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const fileBase = `${project.name}_ガント_${toIso(today).replaceAll('-', '')}`
   /** 出力する課題：今の表示条件に合うもの（たたんでいる子も含める） */
   // 編集の選択肢・メニュー・ダイアログが開いている間も←→で日付を動かさない
-  nudgeKey.current.menuOpen ||= !!(pick || rowMenu || cond || saveV || adding || predsFor || xlList)
+  nudgeKey.current.menuOpen ||= !!(pick || rowMenu || cond || saveV || adding || addingMs || addMenu || xlList)
   const exportIssues = () => buildRows(issues, milestones, filters, { flat: true, collapsed: new Set(), today, me, statusOrder }).flatMap(r => (r.kind === 'issue' ? [r.issue] : []))
   const onSaved = (path: string | null) => {
     if (path) setToast({ id: Date.now(), text: `${baseName(path)} を保存しました`, file: path })
@@ -836,10 +841,24 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <i className="ti ti-download" />
           出力
         </button>
-        <button className="btn pri" disabled={!canEdit} title={canEdit ? undefined : '読み込みが終わると追加できます'} onClick={() => setAdding(true)}>
-          <i className="ti ti-plus" />
-          課題を追加
-        </button>
+        <span className="splitb">
+          <button className="btn pri" disabled={!canEdit} title={canEdit ? undefined : '読み込みが終わると追加できます'} onClick={() => setAdding(true)}>
+            <i className="ti ti-plus" />
+            課題を追加
+          </button>
+          <button className="btn pri more" disabled={!canEdit} aria-label="ほかに追加するもの" title="ほかに追加するもの" onClick={e => setAddMenu(addMenu ? null : e.currentTarget)}>
+            <i className="ti ti-chevron-down" />
+          </button>
+        </span>
+        {addMenu && (() => {
+          const r = addMenu.getBoundingClientRect()
+          return (
+            <Menu x={r.right - 190} y={r.bottom + 4} width={190} anchor={addMenu} onClose={() => setAddMenu(null)}>
+              <MenuItem icon="plus" onClick={() => { setAddMenu(null); setAdding(true) }}>課題を追加</MenuItem>
+              <MenuItem icon="diamond" onClick={() => { setAddMenu(null); setAddingMs(true) }}>マイルストーンを追加</MenuItem>
+            </Menu>
+          )
+        })()}
       </TopBar>
 
       <div className="bar2">
@@ -1065,7 +1084,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         </div>
       )}
 
-      {selKeys.length > 0 && !drag && !rowDrag && !adding && !predsFor && canEdit && (
+      {selKeys.length > 0 && !drag && !rowDrag && !adding && canEdit && (
         <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} onClear={() => setSelected(new Set())} onOpen={(k, el) => {
           if (pick?.above && pick.kind === k) return setPick(null)
           const bar = el.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect()
@@ -1079,23 +1098,23 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       {rowMenu && pickData && (
         <RowMenu x={rowMenu.x} y={rowMenu.y} targets={pickOf(rowMenu.keys)} data={pickData}
           canOpen={rowMenu.keys.length === 1 && !!issueUrl(rowMenu.keys[0])}
-          predOk={rowMenu.keys.length === 1 && projectMeta(projectKey)?.predField != null}
           onOpen={() => { const u = issueUrl(rowMenu.keys[0]); if (u) window.open(u); closeRowMenu() }}
           onPick={(k, v) => { applyPick(k, rowMenu.keys, v); closeRowMenu() }}
           onEdit={() => { setEditFor(rowMenu.keys[0]); closeRowMenu() }}
           onPerson={name => { setPerson(name); closeRowMenu() }}
-          onPreds={() => { setPredsFor(rowMenu.keys[0]); closeRowMenu() }}
           onClose={closeRowMenu} />
       )}
       {editFor && pickData && byKey.get(editFor) && (
         <EditIssueDialog key={editFor} issueKey={editFor} data={pickData} onClose={closeEdit}
           onOpenBacklog={issueUrl(editFor) ? () => window.open(issueUrl(editFor)!) : undefined} />
       )}
-      {predsFor && byKey.get(predsFor) && (
-        <PredsDialog issue={byKey.get(predsFor)!} issues={issues} onCancel={closePreds} onSave={keys => {
-          const is = byKey.get(predsFor)!
-          setPredsFor(null)
-          if (keys.join() !== (is.predecessors ?? []).join()) editIssues([{ key: is.key, predecessors: keys }], `${is.key} の先行課題を変えました`)
+      {addingMs && (
+        <MilestoneDialog projectName={project.name} onCancel={() => setAddingMs(false)} onSubmit={async d => {
+          const r = await createMilestone(projectKey, d)
+          if (!r.ok) return errorText(r.error)
+          setAddingMs(false)
+          setToast({ id: Date.now(), text: `マイルストーン「${d.name.trim()}」を追加しました` })
+          return null
         }} />
       )}
       {adding && pickData && (

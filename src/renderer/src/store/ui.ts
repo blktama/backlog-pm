@@ -11,7 +11,7 @@ import type { ExtraCol } from '../lib/report.ts'
 /** 左のメニューの幅（既定・最小・最大） */
 export const SIDE_W = 208, SIDE_MIN = 150, SIDE_MAX = 420
 
-export type Screen = { kind: 'gantt'; projectKey: string } | { kind: 'plan'; projectKey: string } | { kind: 'members' } | { kind: 'planAll' } | { kind: 'settings' }
+export type Screen = { kind: 'gantt'; projectKey: string } | { kind: 'plan'; projectKey: string } | { kind: 'members' } | { kind: 'planAll' } | { kind: 'settings' } | { kind: 'person'; name: string }
 
 /** 大線表の表示（プロジェクトの大線表と全プロジェクトの大線表で共通） */
 export interface PlanPrefs {
@@ -97,6 +97,10 @@ interface UiState {
   setSideWidth: (w: number) => void
   /** 表をたたんでキーと件名だけにする */
   folded: boolean
+  /** プロジェクト横断の「人」に出す人（自分のほかに、気にかけている人） */
+  people: string[]
+  addPerson: (name: string) => void
+  removePerson: (name: string) => void
   /** 人パネルの出し方（リスト／ガント） */
   personView: 'list' | 'gantt'
   setPersonView: (v: 'list' | 'gantt') => void
@@ -179,6 +183,9 @@ export const useUi = create<UiState>()(
       setSideWidth: w => set({ sideWidth: Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w))) }),
       folded: false,
       personView: 'list',
+      people: [],
+      addPerson: name => set(s => (s.people.includes(name) ? {} : { people: [...s.people, name] })),
+      removePerson: name => set(s => ({ people: s.people.filter(x => x !== name) })),
       setPersonView: personView => set({ personView }),
       gantt: (DEMO ? { KAN: { ...DEFAULT_GANTT, collapsed: ['KAN-30'] } } : {}) as Record<string, GanttPrefs>,
       members: MEMBERS_PREFS,
@@ -251,7 +258,17 @@ export const useUi = create<UiState>()(
           return { gantt: { ...s.gantt, [key]: { ...cur, collapsed } } }
         })
     }),
-    // 版を上げたときは古い保存値を捨てて初期値から始める。デモで触った表示はBacklog接続時の表示と分けて保存する
-    { name: DEMO ? 'bpm-ui' : 'bpm-ui-live', version: 3, migrate: () => ({}) as UiState }
+    // デモで触った表示はBacklog接続時の表示と分けて保存する
+    // 3→4：課題キーの列を既定で出さなくしたので、今の表示と保存した表示からも外す。それより古い保存値は捨てて初期値から
+    {
+      name: DEMO ? 'bpm-ui' : 'bpm-ui-live',
+      version: 4,
+      migrate: (old, v) => {
+        if (v !== 3 || !old) return {} as UiState
+        const s = old as UiState
+        const noKey = (c: ColId[] | undefined) => (c ?? []).filter(x => x !== 'key')
+        return { ...s, columns: noKey(s.columns), views: (s.views ?? []).map(x => ({ ...x, columns: noKey(x.columns) })) } as UiState
+      }
+    }
   )
 )

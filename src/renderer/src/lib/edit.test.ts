@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applied, applyEdit, before, canParent, draftForm, editForm, parseHours, type ProjectMeta } from './edit.ts'
-import { encodeForm, patchAllowed, postAllowed } from '../../../shared/writes.ts'
+import { encodeForm, patchAllowed, postAllowed, versionPostAllowed } from '../../../shared/writes.ts'
 import { DEMO_ISSUES } from '../demo/data.ts'
 
 const meta: ProjectMeta = {
@@ -91,4 +91,19 @@ test('メインプロセスの検査：書き込める項目と形だけ通す',
   assert.equal(patchAllowed('/api/v2/issues/KAN-12', { constructor: 'a' } as unknown as Record<string, string>), false)
   assert.equal(patchAllowed('/api/v2/issues/KAN-12', { toString: 'x' } as unknown as Record<string, string>), false)
   assert.equal(postAllowed('/api/v2/issues', { projectId: '1', summary: 'a', issueTypeId: '2', priorityId: '3', valueOf: 'x' } as unknown as Record<string, string>), false)
+})
+
+test('マイルストーンの追加として送ってよいもの', () => {
+  const p = '/api/v2/projects/123/versions'
+  assert.equal(versionPostAllowed(p, { name: '総合テスト完了', startDate: '2027-01-01', releaseDueDate: '2027-04-30', description: 'メモ' }), true)
+  assert.equal(versionPostAllowed(p, { name: '名前だけ' }), true)
+  assert.equal(versionPostAllowed(p, { startDate: '2027-01-01' }), false)
+  assert.equal(versionPostAllowed(p, { name: '' }), false)
+  assert.equal(versionPostAllowed(p, { name: 'a', releaseDueDate: '2027/04/30' }), false)
+  assert.equal(versionPostAllowed(p, { name: 'a', archived: 'true' }), false)
+  assert.equal(versionPostAllowed(p, { name: 'a', constructor: 'x' }), false)
+  assert.equal(versionPostAllowed(p, { name: 'a', description: 'x'.repeat(10001) }), false)
+  assert.equal(versionPostAllowed('/api/v2/projects/123/versions/1', { name: 'a' }), false)
+  assert.equal(versionPostAllowed('/api/v2/projects/abc/versions', { name: 'a' }), false)
+  assert.equal(postAllowed(p, { name: 'a' }), false)
 })

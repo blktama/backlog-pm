@@ -14,7 +14,13 @@ interface SettingsState {
   maps: Record<string, Partial<FieldMap>>
   /** 左メニューのプロジェクトの並び順（プロジェクトキー。ドラッグで並べ替えた順） */
   order: string[]
+  /** 左メニューの区切り（ID→文字。文字は空でもよい）。並びは order の中に '~ID' で入れる */
+  spacers: Record<string, string>
   setOrder: (keys: string[]) => void
+  /** 区切りを足す（cur＝今の左メニューの並び、at＝入れる位置）。足した区切りのID */
+  addSpacer: (cur: string[], at: number) => string
+  setSpacerLabel: (id: string, label: string) => void
+  removeSpacer: (id: string) => void
   setPicked: (origin: string, list: PickedProject[]) => void
   setMap: (origin: string, projectId: number, field: keyof FieldMap, id: number | null) => void
   forget: (origin: string) => void
@@ -24,11 +30,20 @@ export const mapKey = (origin: string, projectId: number) => `${origin}|${projec
 
 export const useSettings = create<SettingsState>()(
   persist(
-    set => ({
+    (set) => ({
       picked: {},
       maps: {},
       order: [],
+      spacers: {},
       setOrder: keys => set({ order: keys }),
+      addSpacer: (cur, at) => {
+        const id = Date.now().toString(36)
+        set(s => ({ spacers: { ...s.spacers, [id]: '' }, order: [...cur.slice(0, at), `~${id}`, ...cur.slice(at)] }))
+        return id
+      },
+      setSpacerLabel: (id, label) => set(s => ({ spacers: { ...s.spacers, [id]: label.slice(0, 40) } })),
+      removeSpacer: id =>
+        set(s => ({ spacers: Object.fromEntries(Object.entries(s.spacers).filter(([k]) => k !== id)), order: s.order.filter(k => k !== `~${id}`) })),
       setPicked: (origin, list) => set(s => ({ picked: { ...s.picked, [origin]: list } })),
       setMap: (origin, projectId, field, id) =>
         set(s => {

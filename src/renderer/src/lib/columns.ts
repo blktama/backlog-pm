@@ -21,7 +21,7 @@ export const COL_DEFS: { id: ColId; label: string; menu: string; width: number }
   { id: 'priority', label: '優先度', menu: '優先度', width: 56 }
 ]
 
-export const DEFAULT_COLUMNS: ColId[] = ['key', 'assignee', 'status', 'hours']
+export const DEFAULT_COLUMNS: ColId[] = ['assignee', 'status', 'hours']
 export const CHECK_W = 32
 export const NAME_W = 220
 /** 件名列の幅の範囲（表とガントの境目のドラッグで変える） */

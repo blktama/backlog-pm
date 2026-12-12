@@ -361,14 +361,24 @@ function sortByOrder(projects: Project[], order: string[]): void {
   projects.sort((a, b) => rank(a.key) - rank(b.key) || idx.get(a.key)! - idx.get(b.key)!)
 }
 
-/** 左のメニューでプロジェクトを並べ替える（from のプロジェクトを to のプロジェクトの前／後ろへ） */
+/** 左メニューの並び（プロジェクトキーと区切り '~ID'）。並び順にないプロジェクトは末尾 */
+export function menuOrder(projects: Project[], order: string[], spacers: Record<string, string>): string[] {
+  const keys = new Set(projects.map(p => p.key))
+  const out = order.filter(k => (k.startsWith('~') ? Object.hasOwn(spacers, k.slice(1)) : keys.has(k)))
+  for (const p of projects) if (!out.includes(p.key)) out.push(p.key)
+  return out
+}
+
+/** 左メニューのプロジェクト・区切りを並べ替える（from を to の前か後ろへ） */
 export function moveProject(from: string, to: string, after: boolean): void {
   if (from === to) return
-  const keys = get().projects.map(p => p.key).filter(k => k !== from)
-  const at = keys.indexOf(to)
+  const st = useSettings.getState()
+  const ids = menuOrder(get().projects, st.order, st.spacers).filter(k => k !== from)
+  const at = ids.indexOf(to)
   if (at < 0) return
-  keys.splice(after ? at + 1 : at, 0, from)
-  useSettings.getState().setOrder(keys)
+  ids.splice(after ? at + 1 : at, 0, from)
+  st.setOrder(ids)
+  const keys = ids.filter(k => !k.startsWith('~'))
   set(s => ({ projects: keys.map(k => s.projects.find(p => p.key === k)!).filter(Boolean) }))
 }
 
@@ -643,6 +653,35 @@ export async function createIssue(projectKey: string, d: Draft): Promise<{ ok: t
   }
   set(s => ({ issues: [...s.issues, issue] }))
   return { ok: true, issue }
+}
+
+/** マイルストーンを追加する（Backlogにすぐ送る）。日付は 'YYYY-MM-DD' か '' */
+export async function createMilestone(projectKey: string, d: { name: string; start: string; due: string; description: string }): Promise<{ ok: true } | { ok: false; error: ApiError }> {
+  const p = get().projects.find(x => x.key === projectKey)
+  if (!p) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
+  const name = d.name.trim()
+  if (!name || /[\r\n]/.test(name) || name.length > 255) return { ok: false, error: { kind: 'input', message: '名前を1行で入れてください' } }
+  if (d.start && d.due && d.start > d.due) return { ok: false, error: { kind: 'input', message: '期日が開始日より前です' } }
+  let ms: Milestone
+  if (DEMO) {
+    ms = { id: Math.max(0, ...get().milestones.map(m => m.id)) + 1, projectKey, name, due: d.due || null, start: d.start || null, description: d.description.trim() }
+  } else {
+    if (p.id == null) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
+    const form: Form = { name }
+    if (d.start) form.startDate = d.start
+    if (d.due) form.releaseDueDate = d.due
+    if (d.description.trim()) form.description = d.description.trim()
+    try {
+      const raw = await call<BVersion>(originOf(p), `/api/v2/projects/${p.id}/versions`, undefined, form, 'POST')
+      ms = toMilestones([raw], projectKey)[0]
+    } catch (e) {
+      const error = asError(e)
+      if (error.kind === 'net') return { ok: false, error: { ...error, message: '通信が切れました。作られている場合があるので、再取得して確かめてから追加し直してください' } }
+      return { ok: false, error }
+    }
+  }
+  set(s => ({ milestones: [...s.milestones, ms] }))
+  return { ok: true }
 }
 
 // ───── 課題の編集（編集画面。開くたびにBacklogから読み直し、変えた項目だけを送る） ─────

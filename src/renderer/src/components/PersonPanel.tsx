@@ -11,6 +11,8 @@ import type { Issue } from '../lib/types.ts'
 
 /** パネルのヒートマップの週数 */
 const WEEKS = 12
+/** 画面いっぱいに出すときの週数（半年） */
+const FULL_WEEKS = 26
 
 /**
  * 負荷に数える課題（全プロジェクト・完了以外）。
@@ -49,20 +51,23 @@ function useProjectInfo() {
 const md = (d: Day) => fmtMD(d)
 
 /** ガントの右に出す、人が抱えている課題のパネル */
-export function PersonPanel({ person, people, onPerson, onOpen, onClose }: {
+export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, full }: {
   person: string
   /** 選べる人（このプロジェクトのメンバー） */
-  people: string[]
-  onPerson: (name: string) => void
+  people?: string[]
+  onPerson?: (name: string) => void
   /** 課題を開く（登録したプロジェクトの課題だけ。登録外は開けない） */
   onOpen: (key: string) => void
-  onClose: () => void
+  onClose?: () => void
+  /** 画面いっぱいに出す（プロジェクト横断の「人」）。ガントだけ、期間を長く */
+  full?: boolean
 }) {
+  const N = full ? FULL_WEEKS : WEEKS
   const issues = useCrossIssues()
   const info = useProjectInfo()
   const ext = useData(s => s.ext)
   const external = useUi(s => !!s.members.external)
-  const weeks = useMemo(() => weekStarts(mondayOf(today), WEEKS), [])
+  const weeks = useMemo(() => weekStarts(mondayOf(today), N), [N])
   const mine = useMemo(() => issues.filter(i => i.assignee === person), [issues, person])
   const cells = useMemo(() => heat(mine, [person], weeks).get(person) ?? [], [mine, person, weeks])
   // プロジェクトごと（左メニューの順、登録外は後ろ）、開始日順
@@ -74,19 +79,20 @@ export function PersonPanel({ person, people, onPerson, onOpen, onClose }: {
       .map(([k, list]) => ({ k, list: list.sort((a, b) => planSpan(a)!.start - planSpan(b)!.start) }))
   }, [mine, info])
   const options = people.includes(person) ? people : [person, ...people]
-  const view = useUi(s => s.personView)
+  const storedView = useUi(s => s.personView)
+  const view = full ? 'gantt' : storedView
   const setView = useUi(s => s.setPersonView)
   const registered = useData(s => s.issues)
   const canOpen = useMemo(() => new Set(registered.map(i => i.key)), [registered])
-  // ガント：負荷のマスと同じ12週。left/width は％
-  const t0 = weeks[0], span = WEEKS * 7
+  // ガント：負荷のマスと同じ週。left/width は％
+  const t0 = weeks[0], span = N * 7
   const pct = (d: Day) => (Math.min(Math.max(d - t0, 0), span) / span) * 100
   const todayPct = ((today - t0) / span) * 100
   const open = (i: Issue) => { if (canOpen.has(i.key)) onOpen(i.key) }
   return (
-    <aside className={`ppanel ${view === 'gantt' ? 'wide' : ''}`} aria-label={`${person} が抱えている課題`}>
-      <div className="pph">
-        <select className="dd" aria-label="人" value={person} onChange={e => onPerson(e.target.value)}>
+    <aside className={`ppanel ${view === 'gantt' ? 'wide' : ''} ${full ? 'full' : ''}`} style={{ ['--wkn' as string]: N }} aria-label={`${person} が抱えている課題`}>
+      {!full && <div className="pph">
+        <select className="dd" aria-label="人" value={person} onChange={e => onPerson?.(e.target.value)}>
           {options.map(p => <option key={p} value={p}>{p}</option>)}
         </select>
         <span className="ppn">完了以外 {mine.length}件</span>
@@ -94,8 +100,8 @@ export function PersonPanel({ person, people, onPerson, onOpen, onClose }: {
           <button type="button" role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>リスト</button>
           <button type="button" role="tab" aria-selected={view === 'gantt'} className={view === 'gantt' ? 'on' : ''} onClick={() => setView('gantt')}>ガント</button>
         </span>
-        <i className="ti ti-x x" role="button" tabIndex={0} aria-label="閉じる" onClick={onClose} onKeyDown={e => { if (e.key === 'Enter') onClose() }} />
-      </div>
+        <i className="ti ti-x x" role="button" tabIndex={0} aria-label="閉じる" onClick={onClose} onKeyDown={e => { if (e.key === 'Enter') onClose?.() }} />
+      </div>}
       <div className="pps">負荷（週ごと・全プロジェクト）</div>
       <div className="ppheat">
         {view === 'gantt' && <span className="ppl">{md(weeks[0])}〜</span>}
@@ -104,7 +110,7 @@ export function PersonPanel({ person, people, onPerson, onOpen, onClose }: {
             title={`${md(weeks[k])}〜 ${c.issues.length}件${c.hours ? `・${Math.round(c.hours * 10) / 10}h` : ''}`} />
         ))}
       </div>
-      <div className="ppm" style={view === 'gantt' ? { marginLeft: 'var(--ppl)' } : undefined}>{weeks.filter((w, k) => (k === 0 && new Date(weeks[1] * 864e5).getUTCDate() > 14) || (k > 0 && new Date(w * 864e5).getUTCDate() <= 7)).map(w => <span key={w} style={{ left: view === 'gantt' ? `${(weeks.indexOf(w) / WEEKS) * 100}%` : weeks.indexOf(w) * 18 }}>{new Date(w * 864e5).getUTCMonth() + 1}月</span>)}</div>
+      <div className="ppm" style={view === 'gantt' ? { marginLeft: 'var(--ppl)' } : undefined}>{weeks.filter((w, k) => (k === 0 && new Date(weeks[1] * 864e5).getUTCDate() > 14) || (k > 0 && new Date(w * 864e5).getUTCDate() <= 7)).map(w => <span key={w} style={{ left: view === 'gantt' ? `${(weeks.indexOf(w) / N) * 100}%` : weeks.indexOf(w) * 18 }}>{new Date(w * 864e5).getUTCMonth() + 1}月</span>)}</div>
       {external && ext.state === 'loading' && <div className="pps"><span className="spin-c sm" style={{ marginLeft: 0 }} /> 登録外のプロジェクトを読み込み中…</div>}
       {/* 読めなかったときは、登録したプロジェクトの分だけだと分かるように */}
       {external && ext.state === 'error' && (
@@ -131,7 +137,7 @@ export function PersonPanel({ person, people, onPerson, onOpen, onClose }: {
                 <span className="pptl">
                   {weeks.map(w => <i key={w} />)}
                   {todayPct >= 0 && todayPct <= 100 && <b className="pptd" style={{ left: `${todayPct}%` }} />}
-                  {b > a && <span className={`ppbar ${s.end < today ? 'past' : ''}`} style={{ left: `${a}%`, width: `${b - a}%`, background: info.get(g.k)?.color ?? 'var(--tx3)' }} />}
+                  {b > a && <span className={`ppbar ${s.end < today ? 'past' : ''}`} style={{ left: `${a}%`, width: `${b - a}%`, background: statusStyle(i).background }} />}
                   {s.start - t0 >= span && <em className="ppcut">›</em>}
                   {s.end + 1 - t0 > span && s.start - t0 < span && <em className="ppcut">›</em>}
                   {s.end < t0 && <em className="ppcut l">‹</em>}

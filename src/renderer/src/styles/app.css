@@ -433,20 +433,9 @@ body.snap .app{grid-template-columns:1fr}
 .pop.savev .inp{margin:0 0 8px;height:30px}
 .pop.savev p{margin:0 0 10px;color:var(--tx3);font-size:11.5px;line-height:1.5}
 .pop.savev .ft{display:flex;justify-content:flex-end;gap:6px}
-.dlg.preds{width:480px}
-.prl{padding:0 20px 4px}
-.prl > .o{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px 0 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
-.prl > .o span:nth-child(2){flex:1}
-.prl > .o em{font-style:normal;color:var(--tx3);font-size:11.5px}
-.prl > .o i{color:var(--tx3);font-size:15px}
-.prl .add{position:relative;margin-top:10px}
-.prl .add .inp{margin:0;height:32px}
-.prl .add .colmenu{position:absolute;left:0;right:0;top:36px;width:auto}
 .pop .ms{color:var(--ms)}
 .pop .o em{margin-left:auto;font-style:normal;color:var(--tx3);font-size:11px}
 .pop .o em + i{margin-left:6px}
-.prl .add .colmenu .o em{margin-left:auto}
-.prl .add .colmenu .key{margin-right:6px}
 /* 実装で足したもの：選択肢・メニューの操作感 */
 .pop .o, .colmenu .o{cursor:default}
 .pop .o:hover, .colmenu .o:not(.off):hover{background:var(--hover)}
@@ -467,7 +456,6 @@ html.row-drag, html.row-drag *{cursor:grabbing!important}
 .chip .lbl{cursor:default}
 .actionbar a{cursor:default}
 .actionbar a:hover{background:color-mix(in srgb,var(--on-ink) 8%,transparent)}
-.prl .add .inp input{border:0;outline:0;font:inherit;flex:1;background:none}
 .nav.sub a .x{margin-left:auto;font-size:13px;color:var(--tx3);visibility:hidden}
 .nav.sub a:hover .x{visibility:visible}
 /* デザインレビューで直した分 */
@@ -489,10 +477,6 @@ html.row-drag, html.row-drag *{cursor:grabbing!important}
 .actionbar a:focus-visible{outline:2px solid var(--on-ink);outline-offset:-2px}
 .chip[role=button]{cursor:pointer}
 .chip[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.prl > .o span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.prl > .o i[role=button]{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:6px;cursor:pointer}
-.prl > .o i[role=button]:hover{background:var(--hover);color:var(--tx)}
-.prl > .o i[role=button]:focus-visible{outline:2px solid var(--accent)}
 .dlg .row .dd{height:30px}
 .rowghost{pointer-events:none}
 .toast.up{bottom:112px}
@@ -554,7 +538,7 @@ html.side-drag .app{transition:none}
 .csz{position:absolute;top:0;bottom:0;right:-4px;width:8px;cursor:col-resize;z-index:3}
 .csz:after{content:"";position:absolute;left:3.5px;top:8px;bottom:8px;width:1.5px;border-radius:1px;background:var(--line2)}
 .csz:hover:after,.csz.on:after{background:var(--accent);top:0;bottom:0}
-/* 予定バー：Backlogのように太く、状態の色（--bt＝薄めた色、--bc＝状態の色）。実績は下の細いバー */
+/* 予定バー：Backlogのように太く、状態の色（--bt＝地、--bc＝枠。どちらも状態の色そのもの）。実績は下の細いバー */
 .b.p{background:var(--bt,var(--plan));top:4px;height:14px;border-radius:4px}
 .b.p.par{background:none;border:1.5px solid var(--bc,var(--planLine));border-top:0;top:6px;height:10px;border-radius:0 0 4px 4px}
 .b.p.none{background:none;border:1.5px dashed var(--bc,var(--planLine))}
@@ -691,7 +675,7 @@ html.side-drag .app{transition:none}
 .ppanel .seg button.on{background:var(--panel);color:var(--tx);box-shadow:0 1px 2px #0000001a,0 0 0 1px var(--line)}
 .ppanel .pph .dd{flex:0 1 140px}
 .ppanel.wide{width:500px;--ppl:150px}
-.ppanel.wide .ppheat{display:grid;grid-template-columns:var(--ppl) repeat(12,1fr);gap:3px}
+.ppanel.wide .ppheat{display:grid;grid-template-columns:var(--ppl) repeat(var(--wkn,12),1fr);gap:3px}
 .ppanel.wide .ppheat .sqm{width:auto;height:12px}
 .ppanel .ppl{color:var(--tx3);font-size:10.5px;align-self:center}
 .ppanel.wide .ppm{position:relative}
@@ -699,10 +683,10 @@ html.side-drag .app{transition:none}
 .ppanel .ppgr .ppt{padding:0 8px 0 14px}
 .ppanel .ppi.can,.ppanel .ppgr.can{cursor:pointer}
 .ppanel .ppi.can:hover,.ppanel .ppgr.can:hover{background:var(--hover)}
-.ppanel .pptl{position:relative;height:100%;display:grid;grid-template-columns:repeat(12,1fr)}
+.ppanel .pptl{position:relative;height:100%;display:grid;grid-template-columns:repeat(var(--wkn,12),1fr)}
 .ppanel .pptl>i{border-left:1px solid var(--line)}
 .ppanel .pptd{position:absolute;top:0;bottom:0;width:1.5px;background:var(--err);z-index:1}
-.ppanel .ppbar{position:absolute;top:6px;height:10px;border-radius:3px;opacity:.85}
+.ppanel .ppbar{position:absolute;top:6px;height:10px;border-radius:3px}
 .ppanel .ppbar.past{opacity:.4}
 .ppanel .ppcut{position:absolute;right:-1px;top:2px;font-style:normal;color:var(--tx3);font-size:11px}
 .ppanel .ppcut.l{right:auto;left:1px}
@@ -723,3 +707,27 @@ html.side-drag .app{transition:none}
 .updn .updp .bar{height:4px;border-radius:2px;background:var(--hover);overflow:hidden;margin-bottom:5px}
 .updn .updp .bar span{display:block;height:100%;background:var(--accent);transition:width .2s}
 .updn .upde{margin-top:7px;color:var(--err);font-size:11.5px;line-height:1.5}
+.nav a .x.home+.x{margin-left:0}
+/* 左メニューの区切り（線だけ、または線の間に文字） */
+.nav .spc{display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;color:var(--tx3);font-size:11px;border-radius:6px;cursor:default}
+.nav .spc::before,.nav .spc::after{content:"";flex:1;border-top:1px solid var(--line2)}
+.nav .spc>span:empty{display:none}
+.nav .spc>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
+.nav .spc input{flex:2;min-width:0;height:20px;font:inherit;font-size:11px;border:1px solid var(--accent);border-radius:4px;padding:0 5px;background:var(--field);color:var(--tx)}
+.nav .spc .x{display:none;font-size:12px;color:var(--tx3);border-radius:4px;order:3}
+.nav .spc:hover .x{display:block}
+.nav .spc.dragging{opacity:.45}
+.nav .spc.dropb{box-shadow:inset 0 2px 0 var(--accent)}
+.nav .spc.dropa{box-shadow:inset 0 -2px 0 var(--accent)}
+.app.rail .nav .spc{padding:0 6px}
+/* プロジェクト横断の「人」：人パネルを画面いっぱいに */
+.ppanel.full{width:auto;flex:1;min-height:0;border-left:0;background:var(--panel);padding:16px 24px 24px;--ppl:240px}
+.ppanel.full .ppgr{height:26px;font-size:12.5px}
+.ppanel.full .ppbar{top:7px;height:12px}
+/* 「課題を追加」と▾をつないだボタン */
+.splitb{display:inline-flex}
+.splitb>.btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.splitb>.btn.more{border-top-left-radius:0;border-bottom-left-radius:0;padding:0 6px;margin-left:1px}
+.dlg.add.ms{width:min(480px,calc(100vw - 80px))}
+.gscroll::-webkit-scrollbar-corner{background:var(--panel)}
+.nav .spc:has(>span:empty){gap:0}

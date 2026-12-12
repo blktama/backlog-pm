@@ -47,26 +47,27 @@
   --scrim:#1F1F1E40;                    /* ダイアログの後ろ */
 }
 
+/* 暗い表示：ネイビーの地 */
 [data-theme="dark"]{
   color-scheme: dark;
-  --bg:#1A1A19; --panel:#212120; --sub:#252524; --pop:#2A2A28; --field:#1C1C1B;
-  --line:#34332F; --line2:#45443F; --rowline:#2B2A28;
-  --tx:#E9E8E4; --tx2:#ABA9A3; --tx3:#7A7872;
-  --hover:#2D2C2A; --sel:#1E2A40; --accent:#5B8DF4;
-  --grp:#262624; --rowhov:#292927; --drop:#20304C; --fail-bg:#3A2524;
-  --ink:#E9E8E4; --on-ink:#1A1A19; --tip-late:#B83A33;
-  --av-bg:#3A3935; --av-tx:#D2D0C9; --tag-bg:#363530; --tag-tx:#D8D6CF;
+  --bg:#0E1726; --panel:#121D30; --sub:#16233A; --pop:#1A2840; --field:#0F1A2B;
+  --line:#24344F; --line2:#30446A; --rowline:#1B2940;
+  --tx:#E3E9F2; --tx2:#A4B1C6; --tx3:#71819B;
+  --hover:#1D2C46; --sel:#1F3558; --accent:#5B8DF4;
+  --grp:#152238; --rowhov:#18263D; --drop:#21395F; --fail-bg:#3A2330;
+  --ink:#E3E9F2; --on-ink:#0E1726; --tip-late:#B83A33;
+  --av-bg:#24344F; --av-tx:#C9D3E3; --tag-bg:#22324C; --tag-tx:#D3DCEA;
   --ok:#3FB27F; --err:#F0756C;
   --warn-bg:#352D1F; --warn-line:#56472B; --warn-tx:#E2CB98; --warn-ic:#E2AA3E; --warn-strong:#F3DFAE;
-  --plan:#5A6B85; --planLine:#71839F; --planRun:#6E95D6; --planDone:#3A414C;
+  --plan:#5A6B85; --planLine:#71839F; --planRun:#6E95D6; --planDone:#2E3A50;
   --act:#86A5D6; --act2:#5E7CAA;
   --late:#E5625D; --late2:#B9504C;
   --ms:#E0A646; --fc:#7787A0; --from:#6F84A5; --dep:#808DA5;
-  --wk:#252523; --hol:#2F2626;
+  --wk:#142036; --hol:#271F33;
   --st-open:#E8756C; --st-run:#4F93D1; --st-fixed:#58B3A3; --st-closed:#A2B13A; --st-other:#8F8E88;
-  --sq0:#2B2A28; --sq1:#33425A; --sq2:#48608C; --sq3:#6886BE; --sq4:#9DB7E8; --heat0:#252523;
-  --mp-plan:#3D4A5F; --mp-prog:#7095D0; --mp-head:#252524; --mp-kid:#242422; --mp-col:#2B2A28; --mp-late:#E58C72; --zig:#F2665D;
-  --scroll:#3A3935; --scroll2:#4E4C47;
-  --sk1:#2B2A28; --sk2:#35342F;
+  --sq0:#1B2940; --sq1:#33425A; --sq2:#48608C; --sq3:#6886BE; --sq4:#9DB7E8; --heat0:#152238;
+  --mp-plan:#2F3F5C; --mp-prog:#7095D0; --mp-head:#16233A; --mp-kid:#14203A; --mp-col:#1B2940; --mp-late:#E58C72; --zig:#F2665D;
+  --scroll:#2A3A57; --scroll2:#3A4D70;
+  --sk1:#1B2940; --sk2:#24344F;
   --scrim:#00000088;
 }

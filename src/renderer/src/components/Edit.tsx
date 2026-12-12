@@ -142,19 +142,16 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
 }
 
 /** 行の右クリックメニュー。担当者・状態・マイルストーン・親課題は横に選択肢を開く */
-export function RowMenu({ x, y, targets, data, canOpen, predOk, onOpen, onEdit, onPerson, onPick, onPreds, onClose }: {
+export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onClose }: {
   x: number; y: number; targets: Issue[]; data: PickData
   /** Backlogで開ける（1件で、スペースが分かる） */
   canOpen: boolean
-  /** 先行課題の属性が対応付けられている */
-  predOk: boolean
   onOpen: () => void
   /** 編集画面を開く（1件のとき） */
   onEdit: () => void
   /** 担当者が抱えている課題を右に出す */
   onPerson: (name: string) => void
   onPick: (kind: PickKind, v: PickValue) => void
-  onPreds: () => void
   onClose: () => void
 }) {
   const [sub, setSub] = useState<{ kind: PickKind; x: number; y: number; focus: boolean } | null>(null)
@@ -212,7 +209,6 @@ export function RowMenu({ x, y, targets, data, canOpen, predOk, onOpen, onEdit, 
       {subItem('milestone', 'flag', 'マイルストーン')}
       {subItem('parent', 'hierarchy-2', '親課題')}
       <div onMouseEnter={leave}>
-        <MenuItem icon="arrow-ramp-right" disabled={!one || !predOk} note={one && !predOk ? '属性なし' : undefined} onClick={plain(onPreds)}>先行課題を編集…</MenuItem>
         <div className="sep" />
         <MenuItem icon="arrow-bar-up" disabled={!targets.some(t => t.parentKey)} onClick={plain(() => onPick('parent', null))}>親から外す</MenuItem>
       </div>
@@ -378,59 +374,62 @@ export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCanc
   )
 }
 
-/** 先行課題の編集（モック preds）。課題キーか件名で探して足す */
-export function PredsDialog({ issue, issues, onSave, onCancel }: { issue: Issue; issues: Issue[]; onSave: (keys: string[]) => void; onCancel: () => void }) {
-  const [keys, setKeys] = useState(issue.predecessors)
-  const [q, setQ] = useState('')
-  const byKey = useMemo(() => new Map(issues.map(i => [i.key, i])), [issues])
-  const t = q.trim().toLowerCase()
-  // 自分と、自分を先行にしている課題（つなぐと輪になる）は出さない
-  const sugg = t ? issues.filter(i => i.key !== issue.key && !keys.includes(i.key) && !i.predecessors.includes(issue.key) && `${i.key} ${i.summary}`.toLowerCase().includes(t)).slice(0, 4) : []
-  const add = (k: string) => {
-    setKeys(ks => [...ks, k])
-    setQ('')
+/** マイルストーンを追加（名前は必須、日付と説明は任意）。Backlogにすぐ反映 */
+export function MilestoneDialog({ projectName, onSubmit, onCancel }: {
+  projectName: string
+  onSubmit: (d: { name: string; start: string; due: string; description: string }) => Promise<string | null>
+  onCancel: () => void
+}) {
+  const [d, setD] = useState({ name: '', start: '', due: '', description: '' })
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const bad = !d.name.trim() ? '名前を入れてください' : d.start && d.due && d.due < d.start ? '期日が開始日より前です' : null
+  const submit = async () => {
+    if (bad || busy) return
+    setBusy(true)
+    setErr(null)
+    const e = await onSubmit(d)
+    setBusy(false)
+    if (e) setErr(e)
   }
+  const set = (p: Partial<typeof d>) => setD(x => ({ ...x, ...p }))
   return (
-    <Dialog className="preds" label="先行課題" onCancel={onCancel}>
-      <h3>{issue.key} {issue.summary} の先行課題</h3>
-      <p className="s">この課題より先に終わっている必要がある課題です。ガントに矢印で出ます。</p>
-      <div className="prl">
-        {keys.map(k => {
-          const p = byKey.get(k)
-          return (
-            <div key={k} className="o">
-              <span className="key">{k}</span>
-              <span>{p?.summary ?? <span style={{ color: 'var(--tx3)' }}>（このプロジェクトに見つかりません）</span>}</span>
-              {p?.due && <em>期限 {md(p.due)}</em>}
-              <i className="ti ti-x" role="button" tabIndex={0} aria-label={`${k}を外す`} title="外す" onClick={() => setKeys(ks => ks.filter(x => x !== k))}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setKeys(ks => ks.filter(x => x !== k)) } }} />
-            </div>
-          )
-        })}
-        <div className="add">
-          <div className="inp">
-            <input autoFocus value={q} placeholder="課題キーか件名で追加" onChange={e => setQ(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && sugg[0]) { e.preventDefault(); add(sugg[0].key) } }} />
-            <i className="ti ti-search" style={{ fontSize: 14 }} />
+    <Dialog className="add ms" label="マイルストーンを追加" onCancel={onCancel} hold={busy ? 'busy' : d.name || d.description ? 'dirty' : undefined}>
+      <form onSubmit={e => { e.preventDefault(); void submit() }}>
+        <h3>マイルストーンを追加</h3>
+        <p className="s">{projectName}に追加します。Backlogにすぐ反映されます。</p>
+        <fieldset className="plain" disabled={busy}>
+          <div className="row">
+            <label htmlFor="ms-name">名前<span className="req">*</span></label>
+            <input id="ms-name" className="dd" autoFocus maxLength={255} value={d.name} onChange={e => set({ name: e.target.value })} />
           </div>
-          {sugg.length > 0 && (
-            <div className="colmenu">
-              {sugg.map((s, i) => (
-                <div key={s.key} className={`o ${i === 0 ? 'on' : ''}`} onClick={() => add(s.key)}>
-                  <span className="key">{s.key}</span>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.summary}</span>
-                  {s.due && <em>期限 {md(s.due)}</em>}
-                </div>
-              ))}
+          <div className="row">
+            <label htmlFor="ms-start">開始日</label>
+            <div className="pair">
+              <input id="ms-start" type="date" className="dd" min="2000-01-01" max="2100-12-31" value={d.start} onChange={e => set({ start: e.target.value })} />
             </div>
-          )}
+          </div>
+          <div className="row">
+            <label htmlFor="ms-due">期日</label>
+            <div className="pair">
+              <input id="ms-due" type="date" className="dd" min="2000-01-01" max="2100-12-31" value={d.due} onChange={e => set({ due: e.target.value })} />
+            </div>
+          </div>
+          <div className="row top">
+            <label htmlFor="ms-desc">説明</label>
+            <textarea id="ms-desc" className="ta cf" rows={3} maxLength={10000} placeholder="（任意）" value={d.description} onChange={e => set({ description: e.target.value })} />
+          </div>
+          <div style={{ height: 8 }} />
+          {(err || (bad && d.name)) && <div className="formerr" role="alert">{err ?? bad}</div>}
+        </fieldset>
+        <div className="ft">
+          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+          <button type="submit" className="btn pri" disabled={!!bad || busy}>
+            {busy && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+            {busy ? '追加しています…' : '追加する'}
+          </button>
         </div>
-        <div style={{ height: 84 }} />
-      </div>
-      <div className="ft">
-        <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
-        <button type="button" className="btn pri" onClick={() => onSave(keys)}>保存</button>
-      </div>
+      </form>
     </Dialog>
   )
 }
