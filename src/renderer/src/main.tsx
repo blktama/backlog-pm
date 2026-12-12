@@ -5,5 +5,12 @@ import '@tabler/icons-webfont/dist/tabler-icons.min.css'
 import './styles/theme.css'
 import './styles/app.css'
 import { App } from './App.tsx'
+import { UpdateNotice } from './components/UpdateNotice.tsx'
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <>
+    <App />
+    {/* 新しい版のお知らせは画面が切り替わっても消えないよう、外側に1つだけ置く */}
+    <UpdateNotice />
+  </>
+)

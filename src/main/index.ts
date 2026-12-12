@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { addSpace, api, listSpaces, removeSpace } from './backlog'
 import { fontData, openFile, renderFile, saveFile, showFile } from './files'
 import { patchAllowed, postAllowed } from '../shared/writes'
+import { applyUpdate, checkUpdate, cleanupUpdate, prepareUpdate } from './update'
 
 // --demo で起動すると、Backlogにつながずデモデータで動かす（配布物の見た目の確認用）
 const DEMO = process.argv.includes('--demo') || process.env.BPM_DEMO === '1'
@@ -64,6 +65,13 @@ function openExternal(url: string): void {
 
 // 画面からの呼び出し。APIキーはメインプロセスの中だけで扱う
 ipcMain.handle('bpm:spaces', () => listSpaces())
+// アプリの更新：デモでは確かめない
+ipcMain.handle('bpm:checkUpdate', () => (DEMO ? null : checkUpdate()))
+ipcMain.handle('bpm:prepareUpdate', e => prepareUpdate(p => { if (!e.sender.isDestroyed()) e.sender.send('bpm:updateProgress', p) }))
+ipcMain.handle('bpm:applyUpdate', () => applyUpdate())
+app.on('will-quit', cleanupUpdate)
+// リリースのページを開く（このリポジトリのページだけ）
+ipcMain.handle('bpm:openUrl', (_e, url: string) => { if (String(url).startsWith('https://github.com/blktama/backlog-pm/')) openExternal(String(url)) })
 ipcMain.handle('bpm:addSpace', (_e, url: string, key: string) => addSpace(String(url), String(key)))
 ipcMain.handle('bpm:removeSpace', (_e, origin: string) => removeSpace(String(origin)))
 // 出力（保存先はユーザーが選ぶ。開く・表示はこのアプリで保存したファイルだけ）

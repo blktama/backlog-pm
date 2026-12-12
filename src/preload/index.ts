@@ -13,7 +13,16 @@ const bridge: Bridge = {
   render: (name, kind, html) => ipcRenderer.invoke('bpm:render', name, kind, html),
   openFile: path => ipcRenderer.invoke('bpm:openFile', path),
   showFile: path => ipcRenderer.invoke('bpm:showFile', path),
-  fontData: urls => ipcRenderer.invoke('bpm:fontData', urls)
+  fontData: urls => ipcRenderer.invoke('bpm:fontData', urls),
+  checkUpdate: () => ipcRenderer.invoke('bpm:checkUpdate'),
+  prepareUpdate: () => ipcRenderer.invoke('bpm:prepareUpdate'),
+  applyUpdate: () => ipcRenderer.invoke('bpm:applyUpdate'),
+  onUpdateProgress: cb => {
+    const h = (_e: unknown, p: number) => cb(p)
+    ipcRenderer.on('bpm:updateProgress', h)
+    return () => { ipcRenderer.removeListener('bpm:updateProgress', h) }
+  },
+  openUrl: url => ipcRenderer.invoke('bpm:openUrl', url)
 }
 
 contextBridge.exposeInMainWorld('bpm', bridge)

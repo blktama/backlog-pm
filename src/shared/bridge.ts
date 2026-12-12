@@ -18,6 +18,21 @@ export type ApiResult<T = unknown> = { ok: true; data: T } | { ok: false; error:
 export type Method = 'GET' | 'PATCH' | 'POST'
 export type Query = Record<string, string | number | (string | number)[]>
 
+/** GitHubのリリースにある新しい版 */
+export interface UpdateInfo {
+  version: string
+  /** 今の版 */
+  current: string
+  /** リリースの説明（変更点） */
+  notes: string
+  /** リリースのページ */
+  url: string
+  /** このPCでそのまま入れ替えられるか（できなければリリースのページを開いてもらう） */
+  canInstall: boolean
+  /** 前回の入れ替えに失敗した（手で入れてもらう） */
+  failed?: boolean
+}
+
 export interface Bridge {
   platform: string
   /** デモ（Backlogにつながず、デモデータで動かす）。起動オプション --demo */
@@ -36,4 +51,14 @@ export interface Bridge {
   showFile(path: string): Promise<void>
   /** 同梱フォントの中身（base64）。HTMLに埋め込むため */
   fontData(urls: string[]): Promise<Record<string, string>>
+  /** 新しい版があるか（なければ null） */
+  checkUpdate(): Promise<UpdateInfo | null>
+  /** 新しい版を取ってきて確かめる（入れ替えはまだ。この間も使える） */
+  prepareUpdate(): Promise<{ ok: true } | { ok: false; message: string }>
+  /** 確かめた新しい版に入れ替える。始められたらアプリは終了し、入れ替えたあと起動し直す */
+  applyUpdate(): Promise<{ ok: true } | { ok: false; message: string }>
+  /** 取ってくる途中の割合（0〜1）。止めるときは返り値を呼ぶ */
+  onUpdateProgress(cb: (p: number) => void): () => void
+  /** リリースのページなど（httpsのみ）を既定のブラウザで開く */
+  openUrl(url: string): Promise<void>
 }

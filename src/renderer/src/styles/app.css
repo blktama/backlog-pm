@@ -711,3 +711,15 @@ html.side-drag .app{transition:none}
 .gbody svg.dep>path.on{opacity:1}
 /* 先行が終わる前に始まる課題の印（後続のバーの左端） */
 .deplate{position:absolute;width:4px;height:22px;border-radius:2px;background:var(--late);z-index:2;cursor:help}
+/* 新しい版のお知らせ（左下、左メニューの上に重ねる） */
+.updn{position:fixed;left:12px;bottom:64px;width:256px;z-index:20;background:var(--pop);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0000001f;padding:10px 12px;font-size:12.5px;color:var(--tx)}
+.updn .updh{display:flex;align-items:flex-start;gap:7px;line-height:1.5}
+.updn .updh>.ti-sparkles{color:var(--accent);font-size:16px;margin-top:1px}
+.updn .updh em{display:block;font-style:normal;color:var(--tx3);font-size:11.5px}
+.updn .updh .x{margin-left:auto;color:var(--tx3);cursor:pointer;padding:2px}
+.updn .upda{display:flex;align-items:center;gap:12px;margin-top:9px}
+.updn .upda .lnk{font-size:12px}
+.updn .updp{margin-top:9px;color:var(--tx2);font-size:11.5px}
+.updn .updp .bar{height:4px;border-radius:2px;background:var(--hover);overflow:hidden;margin-bottom:5px}
+.updn .updp .bar span{display:block;height:100%;background:var(--accent);transition:width .2s}
+.updn .upde{margin-top:7px;color:var(--err);font-size:11.5px;line-height:1.5}
