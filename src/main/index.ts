@@ -76,7 +76,7 @@ ipcMain.handle('bpm:addSpace', (_e, url: string, key: string) => addSpace(String
 ipcMain.handle('bpm:removeSpace', (_e, origin: string) => removeSpace(String(origin)))
 // 出力（保存先はユーザーが選ぶ。開く・表示はこのアプリで保存したファイルだけ）
 ipcMain.handle('bpm:saveFile', (e, name: string, kind: string, data: unknown) =>
-  (kind === 'html' || kind === 'xlsx') && (typeof data === 'string' || data instanceof Uint8Array)
+  (kind === 'html' || kind === 'xlsx' || (kind === 'json' && typeof data === 'string' && data.length < 8 * 1024 * 1024)) && (typeof data === 'string' || data instanceof Uint8Array)
     ? saveFile(BrowserWindow.fromWebContents(e.sender), String(name), kind, data)
     : null)
 ipcMain.handle('bpm:render', (e, name: string, kind: string, html: unknown) =>

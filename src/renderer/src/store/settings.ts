@@ -16,7 +16,11 @@ interface SettingsState {
   order: string[]
   /** 左メニューの区切り（ID→文字。文字は空でもよい）。並びは order の中に '~ID' で入れる */
   spacers: Record<string, string>
+  /** 読み込んだ設定にあって、このPCでまだAPIキーを入れていないスペース */
+  waiting: { origin: string; host: string }[]
   setOrder: (keys: string[]) => void
+  /** 読み込み待ちのスペースを外す（使わないことにした） */
+  dropWaiting: (origin: string) => void
   /** 区切りを足す（cur＝今の左メニューの並び、at＝入れる位置）。足した区切りのID */
   addSpacer: (cur: string[], at: number) => string
   setSpacerLabel: (id: string, label: string) => void
@@ -35,7 +39,9 @@ export const useSettings = create<SettingsState>()(
       maps: {},
       order: [],
       spacers: {},
+      waiting: [],
       setOrder: keys => set({ order: keys }),
+      dropWaiting: origin => set(s => ({ waiting: s.waiting.filter(w => w.origin !== origin) })),
       addSpacer: (cur, at) => {
         const id = Date.now().toString(36)
         set(s => ({ spacers: { ...s.spacers, [id]: '' }, order: [...cur.slice(0, at), `~${id}`, ...cur.slice(at)] }))

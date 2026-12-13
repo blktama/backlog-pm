@@ -348,6 +348,8 @@ export async function addSpace(url: string, key: string): Promise<ApiError | nul
   if (DEMO) return null
   const r = await window.bpm!.addSpace(url, key)
   if (!r.ok) return r.error
+  // 読み込んだ設定でAPIキー待ちだったスペースなら、待ちから外す（どの入力欄から接続しても）
+  useSettings.getState().dropWaiting(r.data.origin)
   await refresh('full')
   return null
 }

@@ -40,7 +40,7 @@ function chips(f: Filters, names: Map<string, string>, msNames: Map<number, stri
   if (f.statuses) {
     const rest = ALL_STATUS.filter(s => s !== '完了')
     const base = f.statuses.length === rest.length && rest.every(s => f.statuses!.includes(s)) ? '完了以外' : f.statuses.join(', ')
-    out.push({ id: 'status', label: '状態', value: base + (f.doneThisWeek ? ' + 完了(今週)' : '') })
+    out.push({ id: 'status', label: '状態', value: base + (f.doneThisWeek ? ' + 完了(直近7日)' : '') })
   }
   if (f.milestones) out.push({ id: 'milestone', label: 'マイルストーン', value: f.milestones.map(id => (id === 0 ? 'なし' : msNames.get(id) ?? '（削除済み）')).join(', ') })
   if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })

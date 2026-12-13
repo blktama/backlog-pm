@@ -3,8 +3,31 @@ import { useState } from 'react'
 import { addSpace } from '../store/data.ts'
 import { errorText } from '../lib/backlog.ts'
 import { SpaceForm } from './SettingsView.tsx'
+import { SyncStart } from '../components/SettingsSync.tsx'
+import { useSettings } from '../store/settings.ts'
 
 export function SetupView() {
+  // 設定ファイルを読み込んだあとは、そのスペースのAPIキーを入れてもらう
+  const waiting = useSettings(s => s.waiting)
+  const drop = useSettings(s => s.dropWaiting)
+  const w = waiting[0]
+  if (w)
+    return (
+      <main className="main">
+        <div className="setup">
+          <div className="card">
+            <span className="logo big" />
+            <h3>{w.host} のAPIキー</h3>
+            <p className="s">設定ファイルを読み込みました。このパソコンで使う自分のAPIキーを入れると、読み込んだ設定どおりに表示します。<br />APIキーはこのPCの中に暗号化して保存します。</p>
+            <SpaceForm key={w.origin} submitLabel="接続する" wide fixedUrl={w.origin} />
+            <p className="note">
+              Backlogの「個人設定 → API」で発行できます。
+              <button type="button" className="linklike" onClick={() => drop(w.origin)}>{waiting.length > 1 ? 'このスペースは使わない（次へ）' : 'このスペースは使わない'}</button>
+            </p>
+          </div>
+        </div>
+      </main>
+    )
   return (
     <main className="main">
       <div className="setup">
@@ -14,6 +37,7 @@ export function SetupView() {
           <p className="s">スペースのURLと、自分のAPIキーを入れてください。<br />APIキーはこのPCの中に暗号化して保存します。</p>
           <SpaceForm submitLabel="接続する" wide />
           <p className="note">Backlogの「個人設定 → API」で発行できます。キーの権限は持ち主と同じです。</p>
+          <SyncStart />
         </div>
       </div>
     </main>

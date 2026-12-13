@@ -13,7 +13,7 @@ const today = toDay(DEMO_TODAY)
 const opt = { flat: false, collapsed: new Set<string>(), today, me: '青木' }
 const keys = (rows: Row[]) => rows.map(r => (r.kind === 'ms' ? `[${r.milestone?.name ?? 'なし'}]` : r.kind === 'proj' ? r.name : (r.depth ? '  ' : '') + r.issue.key + (r.dim ? '(薄)' : '')))
 
-// モックと同じ条件：4人・完了以外＋今週完了・完了予定日の昇順
+// モックと同じ条件：4人・完了以外＋直近7日に完了・完了予定日の昇順
 const MOCK: Filters = {
   assignees: ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣'],
   statuses: ['未対応', '処理中', '処理済み'],
@@ -21,7 +21,7 @@ const MOCK: Filters = {
   sort: { key: 'due', asc: true }
 }
 
-test('モックの条件：過去に完了した要件定義は出ず、今週完了のKAN-11は出る', () => {
+test('モックの条件：過去に完了した要件定義は出ず、直近7日に完了したKAN-11は出る', () => {
   const r = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, MOCK, { ...opt, collapsed: new Set(['KAN-30']) }))
   assert.deepEqual(r.slice(0, 6), ['[基本設計完了]', 'KAN-14', 'KAN-10', '  KAN-11', '  KAN-12', '  KAN-13'])
   assert.ok(!r.includes('[要件定義完了]'))

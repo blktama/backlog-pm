@@ -757,3 +757,12 @@ html.side-drag .app{transition:none}
 .colmenu.subp{overflow-y:auto;overscroll-behavior:contain}
 .colmenu.subp>.kw{position:sticky;top:-6px;z-index:1}
 .colmenu.subp>.kw{background:var(--field)}
+
+/* 別のパソコンと設定をそろえる */
+.syncb{display:flex;gap:8px}
+.syncb .btn i{margin-right:4px}
+.set p.syncm{margin:10px 0 0;display:flex;align-items:center;gap:5px;overflow-wrap:anywhere}
+.set p.syncm i{color:var(--ok)}
+.setup .syncst{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--tx2)}
+.setup .note .linklike{margin-left:6px}
+.sp1.wait{border-style:dashed}

@@ -513,7 +513,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
           <div className="t">状態（どれかに当たる）</div>
           {data.meta.statuses.map(s => ck(!!filters.statuses?.includes(s.name), <span className="st" style={statusStyle({ status: s.name, statusColor: s.color })}>{s.name}</span>, () => onChange({ statuses: toggle(filters.statuses, s.name) }), s.name))}
           <div className="sep" />
-          {ck(filters.doneThisWeek, '今週完了した課題も出す', () => onChange({ doneThisWeek: !filters.doneThisWeek }), 'dtw')}
+          {ck(filters.doneThisWeek, '直近7日に完了した課題も出す', () => onChange({ doneThisWeek: !filters.doneThisWeek }), 'dtw')}
         </>
       )
     } else if (k === 'milestone') {

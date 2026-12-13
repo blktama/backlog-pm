@@ -9,7 +9,8 @@ const KINDS = {
   html: { name: 'HTMLファイル', ext: 'html' },
   xlsx: { name: 'Excelブック', ext: 'xlsx' },
   pdf: { name: 'PDF', ext: 'pdf' },
-  png: { name: 'PNG画像', ext: 'png' }
+  png: { name: 'PNG画像', ext: 'png' },
+  json: { name: 'Backlog PM 設定ファイル', ext: 'json' }
 } as const
 export type FileKind = keyof typeof KINDS
 

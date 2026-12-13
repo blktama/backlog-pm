@@ -1,5 +1,5 @@
 // ガントの行の組み立て：マイルストーン → 親課題 → 子課題のツリー、フィルタ、ソート、フラット表示
-import { type Day, toDay, mondayOf } from './date.ts'
+import { type Day, toDay } from './date.ts'
 import type { Issue, Milestone, StatusName } from './types.ts'
 
 export type SortKey = 'due' | 'start' | 'actualEnd' | 'key' | 'assignee' | 'status'
@@ -10,7 +10,7 @@ export interface Filters {
   assignees: string[] | null
   /** 状態。null＝条件なし */
   statuses: StatusName[] | null
-  /** 状態の条件に加えて「今週完了した課題」も含める */
+  /** 状態の条件に加えて「直近7日（今日を含む）に完了した課題」も含める（名前は保存値との互換のため据え置き） */
   doneThisWeek: boolean
   sort: { key: SortKey; asc: boolean } | null
   /** マイルストーンのID（0＝マイルストーンなし）。null＝条件なし。古い保存値にはないので省略可 */
@@ -80,8 +80,8 @@ export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
     if (!ok) return false
   }
   if (f.statuses) {
-    const mon = mondayOf(today)
-    const doneThisWeek = f.doneThisWeek && i.status === '完了' && !!i.actualEnd && toDay(i.actualEnd) >= mon && toDay(i.actualEnd) <= mon + 6
+    // 直近7日＝今日と、その前の6日（実績終了日で判定）
+    const doneThisWeek = f.doneThisWeek && i.status === '完了' && !!i.actualEnd && toDay(i.actualEnd) >= today - 6 && toDay(i.actualEnd) <= today
     if (!f.statuses.includes(i.status) && !doneThisWeek) return false
   }
   if (f.milestones && !f.milestones.includes(i.milestoneId ?? 0)) return false

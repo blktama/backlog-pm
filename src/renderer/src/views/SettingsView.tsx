@@ -5,6 +5,7 @@ import { useSettings, type PickedProject } from '../store/settings.ts'
 import { FIELD_SPEC, errorText, type FieldMap } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
 import { useConnect } from './SetupView.tsx'
+import { SyncSection } from '../components/SettingsSync.tsx'
 import type { Space } from '../../../shared/bridge.ts'
 
 /** 入力されたURLからホスト名だけ取り出す（APIキーの発行ページを開くため） */
@@ -137,6 +138,25 @@ export function SettingsView() {
               </Fragment>
             )
           })}
+          {/* 読み込んだ設定にあって、このPCでまだAPIキーを入れていないスペース */}
+          {settings.waiting.filter(w => !spaces.some(s => s.origin === w.origin)).map(w => (
+            <Fragment key={w.origin}>
+              <div className="sp1 wait">
+                <span className="av">{w.host.slice(0, 1)}</span>
+                <div>
+                  <b>{w.host}</b>
+                  <small><span className="okd" style={{ background: 'var(--warn-ic)' }} />APIキーを入れると、読み込んだ設定どおりに表示します</small>
+                </div>
+                <button type="button" className="btn pri" onClick={() => setEditing(editing === w.origin ? null : w.origin)}>APIキーを入れる</button>
+                <button type="button" className="btn icon" title="このスペースは使わない" onClick={() => settings.dropWaiting(w.origin)}><i className="ti ti-x" /></button>
+              </div>
+              {editing === w.origin && (
+                <div className="spadd">
+                  <SpaceForm submitLabel="接続する" fixedUrl={w.origin} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />
+                </div>
+              )}
+            </Fragment>
+          ))}
           {adding ? (
             <div className="spadd">
               <SpaceForm submitLabel="接続する" onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
@@ -232,6 +252,8 @@ export function SettingsView() {
             </div>
           ))}
         </section>
+
+        <SyncSection />
         <p className="ver">Backlog PM {__APP_VERSION__}　·　設定は変えるとすぐ保存されます</p>
       </div>
     </main>
