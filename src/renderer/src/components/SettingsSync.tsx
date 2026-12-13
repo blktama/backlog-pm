@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react'
 import { DEMO, useData } from '../store/data.ts'
 import { useSettings } from '../store/settings.ts'
-import { useUi } from '../store/ui.ts'
+import { UI_MIN_VERSION, useUi } from '../store/ui.ts'
 import { BACKUP_MAX, backupFileName, buildBackup, mergeBackup, parseBackup, type Expect, type Stored } from '../lib/backup.ts'
 
 const readStored = (name: string): Stored | null => {
@@ -15,8 +15,6 @@ const readStored = (name: string): Stored | null => {
 }
 const names = () => ({ settings: useSettings.persist.getOptions().name!, ui: useUi.persist.getOptions().name! })
 const versions = () => ({ settings: useSettings.persist.getOptions().version ?? 0, ui: useUi.persist.getOptions().version ?? 0 })
-/** ui は 3 からなら persist の migrate が今の形に移す（store/ui.ts） */
-const UI_MIN_VERSION = 3
 
 /** まだ一度も保存していなければ、初期値を今の版で書き出す */
 const current = (name: string, version: number, init: object): Stored => readStored(name) ?? { state: init as Record<string, unknown>, version }

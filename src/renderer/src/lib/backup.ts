@@ -59,12 +59,12 @@ export interface Expect {
   ui: { version: number; minVersion: number; init: Record<string, unknown> }
 }
 
-/** 初期値にあるキーは、同じ種類の値（配列・オブジェクト・文字・数・真偽）でなければだめ。初期値が null のキーは問わない */
+/** 初期値にあるキーは、同じ種類の値（配列・オブジェクト・文字・数・真偽）でなければだめ（null も不可）。初期値が null のキーは問わない */
 const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
 function shapeOk(state: Record<string, unknown>, init: Record<string, unknown>): boolean {
   return Object.entries(state).every(([k, v]) => {
     if (!(k in init) || typeof init[k] === 'function' || init[k] === null || init[k] === undefined) return true
-    return v === null || kindOf(v) === kindOf(init[k])
+    return kindOf(v) === kindOf(init[k])
   })
 }
 

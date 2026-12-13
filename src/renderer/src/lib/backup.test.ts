@@ -61,3 +61,15 @@ test('読み込み：保存形式の版が合わない・値の種類が違う�
   assert.equal(typeof parseBackup(JSON.stringify({ ...f, ui: { ...f.ui, state: { view: 'a', extra: 1 } } })), 'object')
   assert.match(parseBackup(JSON.stringify({ ...f, demo: true })) as string, /デモ/)
 })
+
+test('読み込み：初期値が null でない設定に null が入ったファイルは壊れているとみなす', () => {
+  const f = file()
+  const ex: Expect = { ...EX, ui: { ...EX.ui, init: { ...EX.ui.init, columns: ['summary'] } } }
+  assert.match(parseBackup(JSON.stringify({ ...f, settings: { ...f.settings, state: { ...f.settings.state, picked: null } } })) as string, /壊れて/)
+  assert.match(parseBackup(JSON.stringify({ ...f, settings: { ...f.settings, state: { ...f.settings.state, order: null } } })) as string, /壊れて/)
+  assert.match(parseBackup(JSON.stringify({ ...f, ui: { ...f.ui, state: { people: null } } })) as string, /壊れて/)
+  assert.match(parseBackup(JSON.stringify({ ...f, ui: { ...f.ui, state: { theme: null } } })) as string, /壊れて/)
+  assert.match(parse(JSON.stringify({ ...f, ui: { ...f.ui, state: { columns: null } } }), ex) as string, /壊れて/)
+  // 初期値が null のキー（保存した表示を選んでいない など）は null のままでよい
+  assert.equal(typeof parseBackup(JSON.stringify({ ...f, ui: { ...f.ui, state: { view: null } } })), 'object')
+})

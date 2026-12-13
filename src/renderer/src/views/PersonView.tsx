@@ -24,13 +24,11 @@ const WEEKS = 26
 
 export function PersonView({ name }: { name: string }) {
   const ui = useUi()
-  const setScreen = ui.setScreen
   const busy = useData(s => Object.values(s.load).some(l => l.state === 'loading' || l.busy))
   const ready = useData(s => s.ready)
   const me = useData(s => s.spaces[0]?.userName)
   const allIssues = useData(s => s.issues)
   const allMilestones = useData(s => s.milestones)
-  const projects = useData(s => s.projects)
   const cross = useCrossIssues()
   useExternalFor([name])
   const info = useProjectInfo()

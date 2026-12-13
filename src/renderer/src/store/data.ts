@@ -389,7 +389,6 @@ export function moveProject(from: string, to: string, after: boolean): void {
   set(s => ({ projects: keys.map(k => s.projects.find(p => p.key === k)!).filter(Boolean) }))
 }
 
-let extSeq = 0
 /**
  * 登録していないプロジェクトの課題を、人から調べる（担当者を指定して問い合わせる。プロジェクトからは読まない）。
  * 完了は Backlog 側で除く（状態 未対応・処理中・処理済み だけ。プロジェクトで足した状態の課題は取れない）。100件ずつ。

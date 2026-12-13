@@ -8,7 +8,7 @@
 import { app, net } from 'electron'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, readFileSync, rmSync, accessSync, constants } from 'node:fs'
+import { createWriteStream, existsSync, rmSync, accessSync, constants } from 'node:fs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -31,6 +31,13 @@ let found: { info: UpdateInfo; asset: Asset | null } | null = null
 /** 取ってきて確かめた、入れ替えの材料 */
 let ready: { version: string; dir: string; file: string; next?: string } | null = null
 let busy = false
+/** 取ってきている途中・展開している途中の作業フォルダ（途中で終了しても消すため） */
+const work = new Set<string>()
+/** 作業フォルダを消して、追跡からも外す */
+function drop(dir: string): void {
+  rmSync(dir, { recursive: true, force: true })
+  work.delete(dir)
+}
 /** 入れ替えを始めた（材料は入れ替えのスクリプトが片付ける） */
 let applied = false
 
@@ -114,7 +121,8 @@ async function download(asset: Asset, dir: string, onProgress: (p: number) => vo
         poke()
         got += chunk.length
         hash.update(chunk)
-        onProgress(Math.min(got / asset.size, 1))
+        // 大きさが 0 と書かれていても NaN にしない
+        onProgress(asset.size > 0 ? Math.min(got / asset.size, 1) : 0)
         cb(null, chunk)
       }
     })
@@ -138,42 +146,57 @@ async function unpackMac(zip: string, version: string): Promise<{ dir: string; n
   const cur = macApp()
   // 同じボリュームに置く（入れ替えを名前の付け替えだけにして、途中で壊れたアプリが残らないように）
   const dir = await mkdtemp(join(dirname(cur), '.backlogpm-update-'))
-  await run('/usr/bin/ditto', ['-x', '-k', zip, dir])
-  const next = join(dir, 'Backlog PM.app')
-  const plist = join(next, 'Contents', 'Info.plist')
-  const read = async (key: string) => (await run('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', plist])).stdout.trim()
-  if (!existsSync(plist) || (await read('CFBundleShortVersionString')) !== version || (await read('CFBundleIdentifier')) !== BUNDLE_ID) {
-    throw Object.assign(new Error('取ってきたアプリの中身が想定と違います'), { dir })
+  work.add(dir)
+  // どこで失敗しても（ditto・plutil を含む）、作った隠しフォルダは消してから知らせる
+  try {
+    await run('/usr/bin/ditto', ['-x', '-k', zip, dir])
+    const next = join(dir, 'Backlog PM.app')
+    const plist = join(next, 'Contents', 'Info.plist')
+    const read = async (key: string) => (await run('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', plist])).stdout.trim()
+    if (!existsSync(plist) || (await read('CFBundleShortVersionString')) !== version || (await read('CFBundleIdentifier')) !== BUNDLE_ID) {
+      throw new Error('取ってきたアプリの中身が想定と違います')
+    }
+    await run('/usr/bin/codesign', ['--verify', '--deep', next]).catch(() => { throw new Error('取ってきたアプリの署名を確かめられませんでした') })
+    // ダウンロードの印が付いていれば外す（初回起動の確認を出さない）
+    await run('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', next]).catch(() => {})
+    return { dir, next }
+  } catch (e) {
+    drop(dir)
+    throw e
   }
-  await run('/usr/bin/codesign', ['--verify', '--deep', next]).catch(() => { throw Object.assign(new Error('取ってきたアプリの署名を確かめられませんでした'), { dir }) })
-  // ダウンロードの印が付いていれば外す（初回起動の確認を出さない）
-  await run('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', next]).catch(() => {})
-  return { dir, next }
 }
 
 /** 新しい版を取ってきて確かめる（入れ替えはまだ）。この間もアプリは使える */
 export async function prepareUpdate(onProgress: (p: number) => void): Promise<{ ok: true } | { ok: false; message: string }> {
   const f = found
   if (!f?.asset || !f.info.canInstall) return { ok: false, message: 'このPCでは自動で入れ替えられません。リリースのページから入れてください' }
-  if (busy) return { ok: false, message: '更新を進めています' }
+  if (busy || applied) return { ok: false, message: '更新を進めています' }
+  // 同じ版の材料がもうあれば、取り直さない
+  if (ready?.version === f.info.version) return { ok: true }
   busy = true
-  const dir = await mkdtemp(join(tmpdir(), 'backlogpm-update-'))
+  let dir: string | null = null
   try {
+    dir = await mkdtemp(join(tmpdir(), 'backlogpm-update-'))
+    work.add(dir)
     const file = await download(f.asset, dir, onProgress)
+    // 前に取ってきた別の版の材料は片付ける
+    if (ready) rmSync(ready.dir, { recursive: true, force: true })
+    ready = null
     if (process.platform === 'darwin') {
       const m = await unpackMac(file, f.info.version)
-      rmSync(dir, { recursive: true, force: true })
+      drop(dir)
+      work.delete(m.dir)
       ready = { version: f.info.version, dir: m.dir, file, next: m.next }
     } else {
+      work.delete(dir)
       ready = { version: f.info.version, dir, file }
     }
     return { ok: true }
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true })
-    const d = (e as { dir?: string }).dir
-    if (d) rmSync(d, { recursive: true, force: true })
-    busy = false
+    if (dir) drop(dir)
     return { ok: false, message: e instanceof Error ? e.message : String(e) }
+  } finally {
+    busy = false
   }
 }
 
@@ -189,13 +212,19 @@ function started(c: ChildProcess): Promise<void> {
 export async function applyUpdate(): Promise<{ ok: true } | { ok: false; message: string }> {
   const r = ready
   if (!r) return { ok: false, message: '先に新しい版を取ってきてください' }
+  // 二重に始めない（始められなかったときは applied を戻して、もう一度試せるようにする）
+  if (applied) return { ok: false, message: '更新を始めています' }
+  if (busy) return { ok: false, message: '更新を進めています' }
+  applied = true
   try {
     if (process.platform === 'darwin') {
       const cur = macApp()
       const old = join(dirname(cur), `.backlogpm-old-${Date.now()}.app`)
       // このアプリが終わるのを待ってから（最大2分）入れ替える。失敗したら元に戻し、印を置いて、元のアプリを起動する
+      // 2分たっても終わっていなければ入れ替えない（動いているアプリを動かさない）。印を置いて材料を片付けるだけ
       const script = [
         'n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 600 ]; do sleep 0.2; n=$((n+1)); done',
+        'if kill -0 "$1" 2>/dev/null; then touch "$6"; rm -rf "$5"; exit 1; fi',
         'if mv "$2" "$3" && mv "$4" "$2"; then rm -rf "$3"',
         'else if [ -d "$3" ]; then rm -rf "$2"; mv "$3" "$2"; fi; touch "$6"; fi',
         'rm -rf "$5"',
@@ -207,15 +236,16 @@ export async function applyUpdate(): Promise<{ ok: true } | { ok: false; message
       await started(spawn(r.file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }))
     }
   } catch (e) {
+    applied = false
     return { ok: false, message: `更新を始められませんでした（${e instanceof Error ? e.message : String(e)}）` }
   }
-  applied = true
   // 入れ替えは終了を待って始まる
   setTimeout(() => app.quit(), 300)
   return { ok: true }
 }
 
-/** 取ってきたが入れ替えなかった材料を片付ける（終了するとき。Macはアプリの隣の隠しフォルダが残らないように） */
+/** 取ってきたが入れ替えなかった材料と、途中の作業フォルダを片付ける（終了するとき。Macはアプリの隣の隠しフォルダが残らないように） */
 export function cleanupUpdate(): void {
+  for (const d of [...work]) drop(d)
   if (ready && !applied) rmSync(ready.dir, { recursive: true, force: true })
 }

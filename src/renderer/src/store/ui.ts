@@ -10,6 +10,8 @@ import type { ExtraCol } from '../lib/report.ts'
 
 /** 左のメニューの幅（既定・最小・最大） */
 export const SIDE_W = 208, SIDE_MIN = 150, SIDE_MAX = 420
+/** 保存形式（persist の version）のうち、今の形へ移せるいちばん古い版。これより古い保存値・設定ファイルは使えない */
+export const UI_MIN_VERSION = 3
 
 export type Screen = { kind: 'gantt'; projectKey: string } | { kind: 'plan'; projectKey: string } | { kind: 'members' } | { kind: 'planAll' } | { kind: 'settings' } | { kind: 'person'; name: string }
 
@@ -259,12 +261,13 @@ export const useUi = create<UiState>()(
         })
     }),
     // デモで触った表示はBacklog接続時の表示と分けて保存する
+    // UI_MIN_VERSION より古い保存値は移せない（設定の読み込みもこの版で判断する）
     // 3→4：課題キーの列を既定で出さなくしたので、今の表示と保存した表示からも外す。それより古い保存値は捨てて初期値から
     {
       name: DEMO ? 'bpm-ui' : 'bpm-ui-live',
       version: 4,
       migrate: (old, v) => {
-        if (v !== 3 || !old) return {} as UiState
+        if (v < UI_MIN_VERSION || !old) return {} as UiState
         const s = old as UiState
         const noKey = (c: ColId[] | undefined) => (c ?? []).filter(x => x !== 'key')
         return { ...s, columns: noKey(s.columns), views: (s.views ?? []).map(x => ({ ...x, columns: noKey(x.columns) })) } as UiState

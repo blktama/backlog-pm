@@ -9,6 +9,9 @@ interface Stored extends Space { key: string }
 
 const file = () => join(app.getPath('userData'), 'spaces.json')
 
+/** 復号したAPIキー（origin → キー）。このプロセスのメモリにだけ置き、毎回の読み込み・復号を省く */
+const keys = new Map<string, string>()
+
 function load(): Stored[] {
   try {
     const v = JSON.parse(readFileSync(file(), 'utf8'))
@@ -98,6 +101,8 @@ async function request<T>(origin: string, apiKey: string, method: Method, path: 
 
 async function keyOf(s: Stored): Promise<string> {
   const r = await safeStorage.decryptStringAsync(Buffer.from(s.key, 'base64'))
+  // 待っている間に削除・差し替えされていなければ覚えておく
+  if (load().some(x => x.origin === s.origin && x.key === s.key)) keys.set(s.origin, r.result)
   // OS側の鍵が新しくなっていれば、新しい鍵で暗号化し直して保存する（失敗しても読み出せたキーは使う）
   if (r.shouldReEncrypt) {
     try {
@@ -118,9 +123,12 @@ async function storeKey(space: Space, key: string): Promise<void> {
   const i = all.findIndex(x => x.origin === space.origin)
   // 並び順は保つ（キーの差し替えでスペースの順が変わらないように）
   save(i >= 0 ? all.map((x, j) => (j === i ? stored : x)) : [...all, stored])
+  keys.set(space.origin, key)
 }
 
 export async function api<T>(origin: string, method: Method, path: string, query?: Query, form?: Form): Promise<ApiResult<T>> {
+  const cached = keys.get(origin)
+  if (cached) return request<T>(origin, cached, method, path, query, form)
   const s = load().find(x => x.origin === origin)
   if (!s) return fail('auth', 'スペースが登録されていません')
   let key: string
@@ -147,5 +155,6 @@ export async function addSpace(url: string, apiKey: string): Promise<ApiResult<S
 }
 
 export function removeSpace(origin: string): void {
+  keys.delete(origin)
   save(load().filter(x => x.origin !== origin))
 }

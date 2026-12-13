@@ -3,7 +3,8 @@ import { app, BrowserWindow, dialog, shell } from 'electron'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, isAbsolute, extname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { randomUUID } from 'node:crypto'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const KINDS = {
   html: { name: 'HTMLファイル', ext: 'html' },
@@ -80,11 +81,13 @@ export async function renderFile(win: BrowserWindow | null, name: string, kind: 
   try {
     dir = await mkdtemp(join(tmpdir(), 'bpm-'))
     const file = join(dir, 'out.html')
-    off = new BrowserWindow({ show: false, width: 1600, height: 400, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, partition: 'bpm-render' } })
+    // 呼び出しごとに別の保存しないセッション（persist: なし）を使う。同時に出力しても互いの読み込みを止めないように
+    off = new BrowserWindow({ show: false, width: 1600, height: 400, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, partition: `bpm-render-${randomUUID()}` } })
     off.webContents.on('will-navigate', e => e.preventDefault())
     off.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    // 読み込むのはこの一時ファイルとそこに埋め込んだものだけ（file: と data: 以外は止める）
-    off.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools):/.test(d.url) }))
+    // 読み込むのはこの一時ファイルとそこに埋め込んだもの（data:）だけ。ほかのファイルや外への通信は止める
+    const self = pathToFileURL(file).href
+    off.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url === self || d.url.startsWith('data:')) }))
     await writeFile(file, html)
     await off.loadFile(file)
     // 画面では枠の中でスクロールさせている部分も、全部広げて描く（切れないように）

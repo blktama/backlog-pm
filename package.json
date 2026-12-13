@@ -1,7 +1,7 @@
 {
   "name": "backlog-pm",
   "productName": "Backlog PM",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "Backlogを正本とするプロジェクトマネジメント補助ツール",
   "main": "out/main/index.js",
   "private": true,
@@ -11,7 +11,7 @@
     "preview": "electron-vite preview",
     "web": "vite --config vite.web.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test --experimental-strip-types src/renderer/src/lib/*.test.ts",
+    "test": "node --test --experimental-strip-types src/renderer/src/lib/*.test.ts src/shared/*.test.ts",
     "dist:win": "electron-vite build && electron-builder --win",
     "compare": "electron-vite build && electron scripts/compare.cjs",
     "dist:mac": "electron-vite build && electron-builder --mac"
