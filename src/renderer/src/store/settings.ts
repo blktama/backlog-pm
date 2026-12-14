@@ -18,6 +18,9 @@ interface SettingsState {
   spacers: Record<string, string>
   /** 読み込んだ設定にあって、このPCでまだAPIキーを入れていないスペース */
   waiting: { origin: string; host: string }[]
+  /** たたんだ区切り（区切りのID）。次の区切りの手前までのプロジェクトを隠す */
+  folded: string[]
+  toggleFold: (id: string) => void
   setOrder: (keys: string[]) => void
   /** 読み込み待ちのスペースを外す（使わないことにした） */
   dropWaiting: (origin: string) => void
@@ -40,6 +43,8 @@ export const useSettings = create<SettingsState>()(
       order: [],
       spacers: {},
       waiting: [],
+      folded: [],
+      toggleFold: id => set(s => ({ folded: s.folded.includes(id) ? s.folded.filter(x => x !== id) : [...s.folded, id] })),
       setOrder: keys => set({ order: keys }),
       dropWaiting: origin => set(s => ({ waiting: s.waiting.filter(w => w.origin !== origin) })),
       addSpacer: (cur, at) => {
@@ -49,7 +54,7 @@ export const useSettings = create<SettingsState>()(
       },
       setSpacerLabel: (id, label) => set(s => ({ spacers: { ...s.spacers, [id]: label.slice(0, 40) } })),
       removeSpacer: id =>
-        set(s => ({ spacers: Object.fromEntries(Object.entries(s.spacers).filter(([k]) => k !== id)), order: s.order.filter(k => k !== `~${id}`) })),
+        set(s => ({ spacers: Object.fromEntries(Object.entries(s.spacers).filter(([k]) => k !== id)), order: s.order.filter(k => k !== `~${id}`), folded: s.folded.filter(x => x !== id) })),
       setPicked: (origin, list) => set(s => ({ picked: { ...s.picked, [origin]: list } })),
       setMap: (origin, projectId, field, id) =>
         set(s => {

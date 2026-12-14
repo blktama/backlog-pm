@@ -1,5 +1,5 @@
 // 左メニュー（プロジェクト一覧・メンバー・保存した表示）。Ctrl+Bでたたむとアイコンだけのレールになる
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { SIDE_W, useUi } from '../store/ui.ts'
 import { hideProject, menuOrder, moveProject, showProject, today, useData } from '../store/data.ts'
 import { useSettings } from '../store/settings.ts'
@@ -8,6 +8,7 @@ import { likeMatch } from '../lib/names.ts'
 import { DEMO, keyLabel } from '../store/mode.ts'
 import type { Milestone, Project } from '../lib/types.ts'
 import { toIso } from '../lib/date.ts'
+import { STALL_DAYS, stalledByProject } from '../lib/stall.ts'
 
 /** setup：まだBacklogにつないでいない（プロジェクトの場所に案内だけ出す） */
 export function Sidebar({ setup }: { setup?: boolean }) {
@@ -50,7 +51,8 @@ export function Sidebar({ setup }: { setup?: boolean }) {
       if (from && host !== undefined && from.host !== host) return
       e.preventDefault()
       const r = e.currentTarget.getBoundingClientRect()
-      const after = e.clientY > r.top + r.height / 2
+      // たたんだ区切りの後ろに落とすと、たたんだ中に入って見えなくなるので、前にだけ落とす
+      const after = e.clientY > r.top + r.height / 2 && !shutIds.has(id)
       if (drop?.key !== id || drop.after !== after) setDrop({ key: id, after })
     },
     onDrop: (e: React.DragEvent) => { e.preventDefault(); if (drag && drop) moveProject(drag, drop.key, drop.after); endDrag() },
@@ -58,23 +60,38 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   })
   const dndCls = (id: string) => `${drag === id ? 'dragging' : ''} ${drop?.key === id ? (drop.after ? 'dropa' : 'dropb') : ''}`
   // 区切り：入れたい所にだけ。文字は入れても入れなくてもよい（ダブルクリックで書き換え）
-  const { spacers, order, addSpacer, setSpacerLabel, removeSpacer } = useSettings()
+  const { spacers, order, addSpacer, setSpacerLabel, removeSpacer, folded, toggleFold } = useSettings()
+  // 期限を過ぎて止まっている課題の数（プロジェクトごと）。名前を赤くし、件数はマウスを乗せたときに出す
+  const issues = useData(s => s.issues)
+  const stalled = useMemo(() => stalledByProject(issues, today), [issues])
+  const stallText = (n: number) => `期限を${STALL_DAYS}営業日以上過ぎて、処理済み・完了になっていない課題：${n}件`
   const [editSp, setEditSp] = useState<string | null>(null)
   const spEsc = useRef(false)
   // 区切りは属するスペース（host）の中でだけ、プロジェクトを前後に落とせる
-  const spacer = (id: string, host: string | undefined) => (
-    <div key={`~${id}`} className={`spc ${dndCls(`~${id}`)}`} {...dnd(`~${id}`, host)} draggable={!rail && editSp !== id} title={rail ? spacers[id] : 'ドラッグで動かす／ダブルクリックで文字を書く'}
+  // たたんだ区切りは、隠したプロジェクトの数と、その中の滞留の合計を出す（たたんでも見落とさないように）
+  const spacer = (id: string, host: string | undefined, hidden: string[] | null, canFold: boolean) => {
+    const st = hidden ? hidden.reduce((n, k) => n + (stalled[k] ?? 0), 0) : 0
+    const tip = rail ? spacers[id] : `${hidden ? `たたんだプロジェクト：${hidden.length}件\n` : ''}${st ? `${stallText(st)}\n` : ''}ドラッグで動かす／ダブルクリックで文字を書く`
+    return (
+    <div key={`~${id}`} className={`spc ${hidden ? 'shut' : ''} ${st ? 'stall' : ''} ${dndCls(`~${id}`)}`} {...dnd(`~${id}`, host)} draggable={!rail && editSp !== id} title={tip}
       onDoubleClick={() => !rail && setEditSp(id)}>
+      {!rail && canFold && (
+        <i className={`ti ti-chevron-${hidden ? 'right' : 'down'} fd`} role="button" tabIndex={0} aria-expanded={!hidden}
+          aria-label={hidden ? '区切りの下を開く' : '区切りの下をたたむ'} title={hidden ? '開く' : '次の区切りまでをたたむ'}
+          onClick={e => { e.stopPropagation(); toggleFold(id) }} onDoubleClick={e => e.stopPropagation()}
+          onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleFold(id))} />
+      )}
       {editSp === id ? (
         <input autoFocus defaultValue={spacers[id]} placeholder="文字（なくてもよい）" aria-label="区切りの文字"
           onBlur={e => { if (!spEsc.current) setSpacerLabel(id, e.target.value.trim()); spEsc.current = false; setEditSp(null) }}
           onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { spEsc.current = true; e.currentTarget.blur() } }} />
       ) : (
-        <span>{rail ? '' : spacers[id]}</span>
+        <span>{rail ? '' : `${spacers[id]}${hidden ? `（${hidden.length}）` : ''}`}</span>
       )}
       {!rail && editSp !== id && <i className="ti ti-x x" role="button" aria-label="区切りを外す" title="区切りを外す" onClick={e => { e.stopPropagation(); removeSpacer(id) }} />}
     </div>
-  )
+    )
+  }
   // プロジェクトと区切りを並び順に。スペースが2つ以上のときは、区切りは前のプロジェクト（先頭なら次）のスペースに入れる
   const ids = menuOrder(projects, order, spacers)
   const hostOf = (i: number): string | undefined => {
@@ -82,6 +99,27 @@ export function Sidebar({ setup }: { setup?: boolean }) {
     for (let j = i; j < ids.length; j++) { const p = projects.find(x => x.key === ids[j]); if (p) return p.host }
     return undefined
   }
+  // たたんだ区切りの下（次の区切りの手前まで）のプロジェクト。たたんだメニュー（レール）では全部出す
+  // 同じスペースのプロジェクトだけ。今開いているプロジェクトは、たたんでも出したままにする（どこを見ているか分かるように）
+  const under = (i: number) => {
+    const out: string[] = []
+    const host = hostOf(i)
+    for (let j = i + 1; j < ids.length && !ids[j].startsWith('~'); j++) {
+      const p = projects.find(x => x.key === ids[j])
+      if (p && p.host === host && !cur(p.key)) out.push(p.key)
+    }
+    return out
+  }
+  // たたんでいる区切り（下にプロジェクトがあるものだけ）と、それで隠すプロジェクト
+  const shutIds = new Set<string>()
+  const hiddenKeys = new Set<string>()
+  if (!rail) ids.forEach((k, i) => {
+    if (!k.startsWith('~') || !folded.includes(k.slice(1))) return
+    const u = under(i)
+    if (!u.length) return
+    shutIds.add(k)
+    u.forEach(x => hiddenKeys.add(x))
+  })
   // 区切りを足す：そのスペースの最後のプロジェクトの後ろ（スペースが1つなら末尾）
   const addSp = (host?: string) => {
     let at = ids.length
@@ -97,15 +135,21 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const addSpBtn = (host?: string) => secBtn('区切り', '区切りを追加', () => addSp(host))
   const entries = (host?: string) => ids.flatMap((k, i) => {
     if (host !== undefined && hostOf(i) !== host) return []
-    if (k.startsWith('~')) return [spacer(k.slice(1), hostOf(i))]
+    if (k.startsWith('~')) {
+      // 下にプロジェクトが無い区切りは、たたむものが無い
+      const u = under(i)
+      return [spacer(k.slice(1), hostOf(i), shutIds.has(k) ? u : null, u.length > 0)]
+    }
+    if (hiddenKeys.has(k)) return []
     const p = projects.find(x => x.key === k)
     return p ? [item(p)] : []
   })
   const item = (p: Project) => {
     const last = lastMs(p.key)
+    const st = stalled[p.key]
     return (
-    <a key={p.key} className={`${cur(p.key) ? 'on' : ''} ${dndCls(p.key)}`}
-      title={last ? `${p.name}\n最終マイルストーン：${last.name} ${last.due!.replaceAll('-', '/')}` : p.name}
+    <a key={p.key} className={`${cur(p.key) ? 'on' : ''} ${st ? 'stall' : ''} ${dndCls(p.key)}`}
+      title={[p.name, last && `最終マイルストーン：${last.name} ${last.due!.replaceAll('-', '/')}`, st && stallText(st)].filter(Boolean).join('\n')}
       {...dnd(p.key, p.host)}
       onClick={() => setScreen({ kind: screen.kind === 'plan' ? 'plan' : 'gantt', projectKey: p.key })}>
       <span className="dot" style={{ background: p.color }} />
@@ -185,6 +229,8 @@ export function Sidebar({ setup }: { setup?: boolean }) {
         <span className="lbl">Backlog PM</span>
         <i className="ti ti-layout-sidebar-left-collapse fold-side" title={`${rail ? 'メニューを開く' : 'メニューをたたむ'}（${keyLabel('B')}）`} onClick={toggleRail} />
       </div>
+      {/* プロジェクトが多くても下まで見られるよう、ロゴと自分の欄のあいだだけスクロールする */}
+      <div className="sidescroll">
       {setup ? (
         <>
           <div className="sec" style={{ paddingTop: 4 }}>プロジェクト</div>
@@ -270,7 +316,7 @@ export function Sidebar({ setup }: { setup?: boolean }) {
           </nav>
         </>
       )}
-      <div className="grow" />
+      </div>
       {setup || !me ? (
         <div className="me">{settings}</div>
       ) : (

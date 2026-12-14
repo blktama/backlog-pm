@@ -766,3 +766,21 @@ html.side-drag .app{transition:none}
 .setup .syncst{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--tx2)}
 .setup .note .linklike{margin-left:6px}
 .sp1.wait{border-style:dashed}
+
+/* 左メニューが長くても、画面（グリッドの行）を伸ばさない。伸びるとガントの下も画面の外に出る */
+.app{grid-template-rows:minmax(0,1fr)}
+.side{min-height:0}
+.side .sidescroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:0 -10px;padding:0 10px}
+.side .sidescroll::-webkit-scrollbar{width:8px}
+.side .sidescroll::-webkit-scrollbar-thumb{background:transparent;border-radius:4px;border:2px solid var(--bg)}
+.side .sidescroll:hover::-webkit-scrollbar-thumb{background:var(--scroll)}
+
+/* 滞留（期限を過ぎて止まっている課題）のあるプロジェクトは名前を赤く */
+.nav a.stall .pnm,.nav a.stall em{color:var(--late)}
+.nav .spc.stall>span{color:var(--late)}
+/* 区切りの折りたたみ */
+.nav .spc .fd{order:-1;font-size:12px;color:var(--tx3);border-radius:4px;padding:1px;margin-left:-4px;cursor:pointer}
+.nav .spc .fd:hover{color:var(--tx);background:var(--hover)}
+/* たたんだメニュー（レール）でも、滞留のあるプロジェクトのキーを赤く */
+.app.rail .nav a.stall em,.app.rail .nav a.stall.on em{color:var(--late)}
+.app.rail .side .sidescroll{align-self:stretch}
