@@ -784,3 +784,36 @@ html.side-drag .app{transition:none}
 /* たたんだメニュー（レール）でも、滞留のあるプロジェクトのキーを赤く */
 .app.rail .nav a.stall em,.app.rail .nav a.stall.on em{color:var(--late)}
 .app.rail .side .sidescroll{align-self:stretch}
+/* 最近のコメント */
+.pop.cmts{padding:0;overflow:hidden}
+.pop.cmts .cmh{display:flex;align-items:center;gap:8px;padding:9px 12px 7px;border-bottom:1px solid var(--line);color:var(--tx);font-weight:600}
+.pop.cmts .cmh span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop.cmts .cmh .lnk{font-weight:400;font-size:11.5px;display:inline-flex;align-items:center;gap:3px}
+.pop.cmts .scroll{max-height:min(420px,60vh);overflow-y:auto}
+.pop.cmts .cm{padding:8px 12px;border-bottom:1px solid var(--line)}
+.pop.cmts .cm:last-child{border-bottom:0}
+.pop.cmts .cmw{display:flex;align-items:baseline;gap:8px}
+.pop.cmts .cmw small{color:var(--tx3);font-size:11px}
+.pop.cmts .cm p{margin:3px 0 0;color:var(--tx2);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;user-select:text}
+.pop.cmts .empty{padding:14px 12px;color:var(--tx3);display:flex;align-items:center;gap:6px}
+.pop.cmts .cmf{padding:6px 12px;border-top:1px solid var(--line);color:var(--tx3);font-size:11px}
+/* 予定日のない行：時間軸をドラッグして予定を引く */
+.gbody .hit.draw{cursor:crosshair;background:transparent}
+.gbody .rw:hover .hit.draw{background:repeating-linear-gradient(90deg,transparent 0 6px,color-mix(in srgb,var(--accent) 6%,transparent) 6px 12px)}
+.gbody .ghost.draw{height:16px;border-radius:4px}
+.colmenu .note{color:var(--tx3);font-size:11px;padding:6px 7px 2px;line-height:1.5;border-top:1px solid var(--line);margin-top:4px}
+/* 先行課題の選択（編集画面） */
+.predpick{position:relative;flex:1;min-width:0}
+.predpick .chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:30px;padding:3px 6px;border:1px solid var(--line2);border-radius:6px;background:var(--field);cursor:text}
+.predpick .chips:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent)}
+.predpick .chips input{flex:1;min-width:90px;border:0;outline:0;background:transparent;font:inherit;color:var(--tx);padding:2px}
+.predpick .pchip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:1px 4px 1px 7px;border-radius:4px;background:var(--hover);font-size:12px}
+.predpick .pchip span{color:var(--tx2);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.predpick .pchip i{color:var(--tx3);cursor:pointer;font-size:13px}
+.predpick .pchip i:hover{color:var(--tx)}
+.predpick .plist{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;max-height:240px;overflow-y:auto;background:var(--pop);border:1px solid var(--line2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px}
+.predpick .plist [role=option]{display:flex;gap:8px;padding:5px 8px;border-radius:5px;cursor:pointer;font-size:12.5px}
+.predpick .plist [role=option] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx2)}
+.predpick .plist .hi{background:var(--sel)}
+.predpick .plist .none,.predpick .plist .note{padding:6px 8px;color:var(--tx3);font-size:11.5px}
+.predpick .plist .note{border-top:1px solid var(--line);margin-top:2px}

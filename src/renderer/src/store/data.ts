@@ -1,12 +1,12 @@
 // 画面が使うデータの入口。Backlogから取得し、変更はBacklogへ書き込む（デモのときはデモデータ）
 import { create } from 'zustand'
-import { toDay, localToday } from '../lib/date.ts'
+import { toDay, toIso, localToday } from '../lib/date.ts'
 import type { Issue, Milestone, Project, StatusName } from '../lib/types.ts'
 import {
   mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
   type BCustomField, type BIssue, type BProject, type BUser, type BVersion, type FieldMap
 } from '../lib/backlog.ts'
-import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, parseHours, PRIORITY_ID, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
+import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, parseHours, PRIORITY_ID, withActuals, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
 import type { ApiError, Method, Query, Space } from '../../../shared/bridge.ts'
 import type { Form } from '../../../shared/writes.ts'
 import { BROKEN, DEMO, SIM } from './mode.ts'
@@ -547,7 +547,27 @@ export function projectMeta(projectKey: string): ProjectMeta | null {
   if (ids) for (const [id, k] of ids) byKey.set(k, id)
   // デモは課題番号を仮のIDにする
   const idOf = (k: string) => (DEMO ? (s.issues.some(i => i.key === k) ? Number(k.split('-')[1]) : undefined) : byKey.get(k))
-  return { ...m, predField: s.load[projectKey]?.map?.predecessors ?? null, idOf }
+  const map = s.load[projectKey]?.map
+  return { ...m, predField: map?.predecessors ?? null, actualStartField: map?.actualStart ?? null, actualEndField: map?.actualEnd ?? null, idOf }
+}
+
+/**
+ * 状態を処理中にしたら実績開始日、処理済み・完了にしたら実績終了日を、空なら今日にする。
+ * 画面からの変更（取り消しを作る前）でだけ使う。writeEdits では使わない（取り消し・巻き戻しにまで今日が入らないように）
+ */
+export function fillActuals(edits: Edit[]): Edit[] {
+  if (!edits.some(e => 'status' in e)) return edits
+  const byKey = new Map(get().issues.map(i => [i.key, i]))
+  const metas = new Map<string, ProjectMeta | null>()
+  // 書き込む日なので、開いたまま日をまたいでも今の日付にする（デモは固定）
+  const day = toIso(DEMO ? today : localToday())
+  return edits.map(e => {
+    const cur = byKey.get(e.key)
+    if (!cur || !('status' in e)) return e
+    if (!metas.has(cur.projectKey)) metas.set(cur.projectKey, projectMeta(cur.projectKey))
+    const m = metas.get(cur.projectKey)
+    return m ? withActuals(e, cur, m, day) : e
+  })
 }
 
 function writeEdits(edits: Edit[]): void {
@@ -659,6 +679,39 @@ async function run(): Promise<void> {
   worker = null
   // 全部うまくいけば保存の表示は消す（失敗があれば残す）
   set(s => ({ save: s.save && s.save.failed.length ? { ...s.save, running: false } : null }))
+}
+
+/** 課題のコメント（新しい順） */
+export interface IssueComment { id: number; author: string; created: string; content: string }
+
+/**
+ * 課題の最近のコメントを、押したときに1回だけ問い合わせる（一括では読まない）。
+ * 状態の変更だけの記録（本文なし）は除き、本文のあるものを新しい順に n 件
+ */
+export async function fetchComments(key: string, n = 5): Promise<{ ok: true; list: IssueComment[] } | { ok: false; error: ApiError }> {
+  if (DEMO) {
+    await new Promise(r => setTimeout(r, 300))
+    const is = get().issues.find(i => i.key === key)
+    const list: IssueComment[] = is?.assignee
+      ? [
+          { id: 2, author: is.assignee, created: '2026-12-04T15:40:00Z', content: `${is.summary}の進み具合を更新しました。\n残りは確認だけです。` },
+          { id: 1, author: '青木', created: '2026-12-01T09:12:00Z', content: '着手したら状態を処理中にしてください。' }
+        ]
+      : []
+    return { ok: true, list }
+  }
+  const is = get().issues.find(i => i.key === key)
+  const p = get().projects.find(x => x.key === is?.projectKey)
+  if (!p) return { ok: false, error: { kind: 'notfound', message: '課題が見つかりません' } }
+  try {
+    const raw = await call<{ id: number; content: string | null; created: string; createdUser?: { name?: string } | null }[]>(
+      originOf(p), `/api/v2/issues/${encodeURIComponent(key)}/comments`, { count: 100, order: 'desc' })
+    const list = raw.filter(c => c.content?.trim()).slice(0, n)
+      .map(c => ({ id: c.id, author: c.createdUser?.name ?? '（不明）', created: c.created, content: c.content!.trim() }))
+    return { ok: true, list }
+  } catch (e) {
+    return { ok: false, error: asError(e) }
+  }
 }
 
 /** 課題を追加する（すぐBacklogに作り、返ってきた課題を足す）。デモでは手元だけで足す */

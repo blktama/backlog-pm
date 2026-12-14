@@ -2,11 +2,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { BCustomField } from '../lib/backlog.ts'
 import { applies, changedForm, checkFields, fieldsOf, hasOther, isMulti, type CustomValue, type IssueFields } from '../lib/issueform.ts'
-import { canParent, PRIORITY_ID } from '../lib/edit.ts'
-import { errorText } from '../lib/backlog.ts'
-import { openIssue, projectMeta, saveIssue, type Choice, type EditChoices } from '../store/data.ts'
+import { actualFor, canParent, PRIORITY_ID } from '../lib/edit.ts'
+import { errorText, parseKeys } from '../lib/backlog.ts'
+import { predCandidates } from '../lib/preds.ts'
+import type { Issue } from '../lib/types.ts'
+import { openIssue, projectMeta, saveIssue, today, type Choice, type EditChoices } from '../store/data.ts'
 import { Dialog, sortMs, type PickData } from './Edit.tsx'
-import { fmtMD, toDay } from '../lib/date.ts'
+import { fmtMD, toDay, toIso } from '../lib/date.ts'
 
 const md = (iso: string | null) => (iso ? fmtMD(toDay(iso)) : '')
 
@@ -96,6 +98,8 @@ export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { is
   const m = projectMeta(projectKey)
   const self = data.issues.find(i => i.key === issueKey)
   // 親課題の候補：Backlogは1階層まで（親を持たない課題で、自分の子を持つ課題は親を持てない）
+  // 先行課題の候補（同じプロジェクト）。入力のたびに作り直さないように
+  const sameProject = useMemo(() => data.issues.filter(i => i.projectKey === projectKey), [data.issues, projectKey])
   const parents = useMemo(() => (self ? data.issues.filter(p => canParent(self, p, data.issues)) : []), [self, data.issues])
   const ready = loaded && 'before' in loaded ? loaded : null
   const defs = ready?.choices.defs ?? []
@@ -105,6 +109,12 @@ export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { is
   const done = m?.statuses.find(s => s.id === v?.statusId)?.name === '完了'
 
   const set = (p: Partial<IssueFields>) => setV(x => (x ? { ...x, ...p } : x))
+  // 状態を処理中にしたら実績開始日、処理済み・完了にしたら実績終了日を、空なら今日にする（保存前に欄で見える）
+  const setStatus = (id: number) => {
+    const f = actualFor(m?.statuses.find(s => s.id === id)?.name ?? '')
+    const fid = f === 'actualStart' ? m?.actualStartField : f === 'actualEnd' ? m?.actualEndField : null
+    setV(x => (!x ? x : fid != null && !x.custom[fid] ? { ...x, statusId: id, custom: { ...x.custom, [fid]: toIso(today) } } : { ...x, statusId: id }))
+  }
   const submit = async () => {
     if (!ready || !v || bad || busy) return
     if (!Object.keys(form).length) { onClose(); return }
@@ -139,7 +149,15 @@ export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { is
                   <textarea id="ei-desc" className="ta" rows={9} value={v.description} onChange={e => set({ description: e.target.value })} />
                 </div>
                 {defs.some(d => applies(d, v.issueTypeId)) && <div className="grp-h">このプロジェクトの項目</div>}
-                <CustomFields defs={defs} typeId={v.issueTypeId} values={v.custom} other={v.other} prefix="ei"
+                {m.predField != null && defs.some(d => d.id === m.predField && applies(d, v.issueTypeId)) && (
+                  <div className="row top">
+                    <label htmlFor="ei-pred">先行課題</label>
+                    <PredPicker id="ei-pred" self={issueKey} issues={sameProject}
+                      value={parseKeys(typeof v.custom[m.predField] === 'string' ? v.custom[m.predField] : '', issueKey)}
+                      onChange={keys => set({ custom: { ...v.custom, [m.predField!]: keys.join(', ') } })} />
+                  </div>
+                )}
+                <CustomFields defs={defs} typeId={v.issueTypeId} values={v.custom} other={v.other} prefix="ei" skip={m.predField != null ? [m.predField] : []}
                   onChange={(id, x) => set({ custom: { ...v.custom, [id]: x } })} onOther={(id, x) => set({ other: { ...v.other, [id]: x } })} />
                 <div className="row top">
                   <label htmlFor="ei-cmt">コメント</label>
@@ -149,7 +167,7 @@ export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { is
               <div>
                 <div className="row">
                   <label htmlFor="ei-st">状態</label>
-                  <select id="ei-st" className="dd" value={v.statusId} onChange={e => set({ statusId: Number(e.target.value) })}>
+                  <select id="ei-st" className="dd" value={v.statusId} onChange={e => setStatus(Number(e.target.value))}>
                     {m.statuses.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </div>
@@ -237,5 +255,50 @@ export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { is
         </div>
       </form>
     </Dialog>
+  )
+}
+
+/** 先行課題：同じプロジェクトの課題から選ぶ（自分と、循環になる後続は出さない）。選んだものはチップで並べる */
+function PredPicker({ id, self, issues, value, onChange }: { id: string; self: string; issues: Issue[]; value: string[]; onChange: (keys: string[]) => void }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const [hi, setHi] = useState(0)
+  const byKey = useMemo(() => new Map(issues.map(i => [i.key, i])), [issues])
+  const cands = useMemo(() => predCandidates(self, issues), [self, issues])
+  const t = q.trim().toLowerCase()
+  const list = cands.filter(i => !value.includes(i.key) && (!t || i.key.toLowerCase().includes(t) || i.summary.toLowerCase().includes(t))).slice(0, 30)
+  const add = (k: string) => { onChange([...value, k]); setQ(''); setHi(0) }
+  return (
+    <div className="predpick">
+      <div className="chips" onClick={e => (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.focus()}>
+        {value.map(k => (
+          <span key={k} className="pchip" title={byKey.get(k)?.summary ?? '（このプロジェクトに無い課題）'}>
+            <b>{k}</b>{byKey.get(k) && <span>{byKey.get(k)!.summary}</span>}
+            <i className="ti ti-x" role="button" aria-label={`${k} を外す`} onClick={() => onChange(value.filter(x => x !== k))} />
+          </span>
+        ))}
+        <input id={id} value={q} placeholder={value.length ? '' : 'キーか件名で探す'} autoComplete="off"
+          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onChange={e => { setQ(e.target.value); setHi(0); setOpen(true) }}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, list.length - 1)) }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)) }
+            else if (e.key === 'Enter' && open && list[hi]) { e.preventDefault(); add(list[hi].key) }
+            else if (e.key === 'Backspace' && !q && value.length) onChange(value.slice(0, -1))
+            else if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false) }
+          }} />
+      </div>
+      {open && (
+        <div className="plist" role="listbox">
+          {list.map((i, n) => (
+            <div key={i.key} role="option" aria-selected={n === hi} className={n === hi ? 'hi' : ''} onMouseDown={e => { e.preventDefault(); add(i.key) }} onMouseEnter={() => setHi(n)}>
+              <b>{i.key}</b><span>{i.summary}</span>
+            </div>
+          ))}
+          {!list.length && <div className="none">{t ? '当てはまる課題はありません' : '選べる課題はありません'}</div>}
+          {cands.length < issues.length - 1 && <div className="note">この課題の後続（循環になる課題）は出していません</div>}
+        </div>
+      )}
+    </div>
   )
 }

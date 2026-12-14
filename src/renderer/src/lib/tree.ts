@@ -19,9 +19,18 @@ export interface Filters {
   types?: string[] | null
   /** キーワード（件名・課題キーに含む） */
   keyword?: string | null
+  /** 入力もれ（どれかに当たる）：予定日なし・実績開始日なし・実績終了日なし */
+  missing?: Missing[] | null
 }
 
-export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null }
+/** 入力もれの条件 */
+export type Missing = 'plan' | 'actualStart' | 'actualEnd'
+export const MISSING_LABEL: Record<Missing, string> = { plan: '予定日なし', actualStart: '実績開始日なし', actualEnd: '実績終了日なし' }
+/** 入力もれに当たるか（予定日なし＝開始日も期限日も無い） */
+export const isMissing = (i: Pick<Issue, 'start' | 'due' | 'actualStart' | 'actualEnd'>, m: Missing): boolean =>
+  m === 'plan' ? !i.start && !i.due : m === 'actualStart' ? !i.actualStart : !i.actualEnd
+
+export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null, missing: null }
 
 export type Row =
   | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
@@ -86,6 +95,9 @@ export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
   }
   if (f.milestones && !f.milestones.includes(i.milestoneId ?? 0)) return false
   if (f.types && !f.types.includes(i.issueType ?? '')) return false
+  // 知らない値（新しい版で書き出した設定など）は無視する
+  const miss = f.missing?.filter(m => m in MISSING_LABEL)
+  if (miss?.length && !miss.some(m => isMissing(i, m))) return false
   const kw = f.keyword?.trim().toLowerCase()
   if (kw && !i.summary.toLowerCase().includes(kw) && !i.key.toLowerCase().includes(kw)) return false
   return true

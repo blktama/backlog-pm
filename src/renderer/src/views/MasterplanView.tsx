@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Blank, LoadError } from '../components/states.tsx'
+import { SaveViewPop } from '../components/Edit.tsx'
 import { useUi, DEFAULT_PLAN, type PlanPrefs } from '../store/ui.ts'
 import { refresh, today, useData, useIssues } from '../store/data.ts'
 import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
@@ -30,6 +31,10 @@ type Line =
 export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const prefs: PlanPrefs = { ...DEFAULT_PLAN, ...useUi(s => s.plan) }
   const setPlan = useUi(s => s.setPlan)
+  // 表示を保存（全プロジェクトの大線表だけ）
+  const curView = useUi(s => s.view)
+  const savePlanView = useUi(s => s.savePlanView)
+  const [saveV, setSaveV] = useState<{ x: number; y: number; anchor: HTMLElement } | null>(null)
   const setScreen = useUi(s => s.setScreen)
   const allProjects = useData(s => s.projects)
   const load = useData(s => s.load)
@@ -262,6 +267,14 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       <button type="button" className={`btn ${prefs.zig ? 'on' : ''}`} aria-pressed={prefs.zig} title="今日の時点の進みを折れ線で示す" onClick={() => setPlan({ zig: !prefs.zig })}>
         <i className="ti ti-bolt" />イナズマ線
       </button>
+      {!one && (
+        <button type="button" className={`btn ${saveV ? 'on' : ''}`} title="出すプロジェクト・期間・区切り・イナズマ線を、名前を付けて左のメニューに保存" onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setSaveV(saveV ? null : { x: r.right - 280, y: r.bottom + 6, anchor: e.currentTarget })
+        }}>
+          <i className="ti ti-pin" />表示を保存
+        </button>
+      )}
       <Btn icon="refresh" title="Backlogから再取得" onClick={() => void refresh('full')} />
       <button type="button" className="btn" disabled={busy} onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}><i className={`ti ti-${busy ? 'loader-2 spin' : 'download'}`} />{busy ? '作成中…' : '出力'}</button>
     </>
@@ -343,6 +356,10 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       </div>
       {outMenu && (
         <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={out.html} onPdf={out.pdf} onPng={out.png} onExcel={out.xlsx} excelNote="工程の一覧と週ごとの帯" />
+      )}
+      {saveV && (
+        <SaveViewPop x={saveV.x} y={saveV.y} anchor={saveV.anchor} current={curView} note="出すプロジェクト・期間・区切り・イナズマ線を"
+          onClose={() => setSaveV(null)} onSave={name => { savePlanView(name); setSaveV(null) }} />
       )}
       {done && (
         <div key={done.id} className="toast" role="status">

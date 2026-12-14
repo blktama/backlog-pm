@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { buildRows, comparator, effectiveFilters, NO_FILTERS, type Filters, type Row } from './tree.ts'
+import { buildRows, comparator, effectiveFilters, matches, NO_FILTERS, type Filters, type Row } from './tree.ts'
 import { DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
 
 // デモデータのうち、モックと見比べる基幹刷新（KAN）だけ
@@ -107,4 +107,14 @@ test('状態で並べ替える：プロジェクトの状態の順、知らな�
   const is = ['完了', '謎', '処理中', 'レビュー待ち', '未対応'].map((st, n) => ({ ...DEMO_ISSUES[n], status: st }))
   assert.deepEqual([...is].sort(comparator({ key: 'status', asc: true }, order)).map(i => i.status), ['未対応', 'レビュー待ち', '処理中', '完了', '謎'])
   assert.deepEqual([...is].sort(comparator({ key: 'status', asc: false }, order)).map(i => i.status)[0], '謎')
+})
+
+test('入力もれ：どれかに当たる課題だけ', () => {
+  const base = { ...NO_FILTERS }
+  const all = ALL_ISSUES.filter(i => matches(i, { ...base, missing: ['plan'] }, toDay(DEMO_TODAY), '青木'))
+  assert.ok(all.every(i => !i.start && !i.due))
+  const ae = ALL_ISSUES.filter(i => matches(i, { ...base, missing: ['actualEnd'] }, toDay(DEMO_TODAY), '青木'))
+  assert.ok(ae.length > 0 && ae.every(i => !i.actualEnd))
+  const both = ALL_ISSUES.filter(i => matches(i, { ...base, missing: ['plan', 'actualEnd'] }, toDay(DEMO_TODAY), '青木'))
+  assert.equal(both.length, ALL_ISSUES.filter(i => (!i.start && !i.due) || !i.actualEnd).length)
 })

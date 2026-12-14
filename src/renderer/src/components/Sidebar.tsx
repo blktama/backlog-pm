@@ -16,9 +16,10 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const { projects, spaces, spaceProjects } = useData()
   // 保存した表示は、今のプロジェクト（ガント以外の画面なら先頭のプロジェクト）のガントで開く
   const openView = (name: string) => {
-    if (views.find(v => v.name === name)?.screen === 'members') {
+    const sv = views.find(v => v.name === name)?.screen
+    if (sv === 'members' || sv === 'planAll') {
       applyView(name, null)
-      setScreen({ kind: 'members' })
+      setScreen({ kind: sv })
       return
     }
     const key = (screen.kind === 'gantt' || screen.kind === 'plan') && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
@@ -303,9 +304,9 @@ export function Sidebar({ setup }: { setup?: boolean }) {
           <div className="sec">保存した表示</div>
           <nav className="nav sub">
             {views.map(v => (
-              <a key={v.name} className={v.name === view && (v.screen === 'members') === (screen.kind === 'members') ? 'cur' : ''}
-                title={rail ? v.name : v.screen === 'members' ? 'メンバー画面で開く' : 'ガントで開く'} onClick={() => openView(v.name)}>
-                <i className={`ti ti-${v.screen === 'members' ? 'users' : 'pin'}`} />
+              <a key={v.name} className={v.name === view && (v.screen ?? 'gantt') === (screen.kind === 'members' || screen.kind === 'planAll' ? screen.kind : 'gantt') ? 'cur' : ''}
+                title={rail ? v.name : v.screen === 'members' ? 'メンバー画面で開く' : v.screen === 'planAll' ? '全プロジェクトの大線表で開く' : 'ガントで開く'} onClick={() => openView(v.name)}>
+                <i className={`ti ti-${v.screen === 'members' ? 'users' : v.screen === 'planAll' ? 'timeline' : 'pin'}`} />
                 {v.name}
                 {!rail && (
                   <i className="ti ti-x x" role="button" aria-label={`${v.name}を削除`} title="この表示を削除"

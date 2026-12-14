@@ -3,7 +3,7 @@ import type { Issue, StatusName } from './types.ts'
 import type { Form } from '../../../shared/writes.ts'
 
 /** 書き換えられる項目 */
-export const EDIT_FIELDS = ['start', 'due', 'assignee', 'status', 'estimatedHours', 'actualHours', 'milestoneId', 'parentKey', 'predecessors'] as const
+export const EDIT_FIELDS = ['start', 'due', 'assignee', 'status', 'estimatedHours', 'actualHours', 'milestoneId', 'parentKey', 'predecessors', 'actualStart', 'actualEnd'] as const
 export type EditField = (typeof EDIT_FIELDS)[number]
 
 /** 課題の変更。key と、変える項目だけを持つ */
@@ -20,6 +20,9 @@ export interface ProjectMeta {
   types: TypeDef[]
   /** 先行課題の属性ID（対応付けが「なし」ならnull） */
   predField: number | null
+  /** 実績開始日・実績終了日の属性ID（対応付けが「なし」ならnull） */
+  actualStartField: number | null
+  actualEndField: number | null
   /** 課題キー→課題ID（親課題の指定に使う） */
   idOf: (key: string) => number | undefined
 }
@@ -42,6 +45,22 @@ export function before(i: Issue, e: Edit): Edit {
   const out: Edit = { key: i.key }
   for (const f of fieldsOf(e)) (out as Record<string, unknown>)[f] = i[f]
   return out
+}
+
+/** 状態を変えたら実績日を入れる状態か：処理中→実績開始日、処理済み・完了→実績終了日 */
+export const actualFor = (status: string): 'actualStart' | 'actualEnd' | null =>
+  status === '処理中' ? 'actualStart' : status === '処理済み' || status === '完了' ? 'actualEnd' : null
+
+/**
+ * 状態を変える変更に、空の実績日（今日）を足す。属性を対応付けていなければ足さない。
+ * 同じ変更で実績日も変えているときは、そちらを優先する
+ */
+export function withActuals(e: Edit, cur: Pick<Issue, 'actualStart' | 'actualEnd'>, m: Pick<ProjectMeta, 'actualStartField' | 'actualEndField'>, todayIso: string): Edit {
+  if (!('status' in e) || !e.status) return e
+  const f = actualFor(e.status)
+  if (!f || f in e || cur[f]) return e
+  if ((f === 'actualStart' ? m.actualStartField : m.actualEndField) == null) return e
+  return { ...e, [f]: todayIso }
 }
 
 /** 2つの変更をまとめる（後のほうが勝つ） */
@@ -83,6 +102,14 @@ export function editForm(e: Edit, m: ProjectMeta): Form {
       if (id === undefined) throw new EditError(`親課題 ${e.parentKey} が見つかりません`)
       f.parentIssueId = String(id)
     }
+  }
+  if ('actualStart' in e) {
+    if (m.actualStartField == null) throw new EditError('「実績開始日」の属性が対応付けられていません（設定画面）')
+    f[`customField_${m.actualStartField}`] = e.actualStart ?? ''
+  }
+  if ('actualEnd' in e) {
+    if (m.actualEndField == null) throw new EditError('「実績終了日」の属性が対応付けられていません（設定画面）')
+    f[`customField_${m.actualEndField}`] = e.actualEnd ?? ''
   }
   if ('predecessors' in e) {
     if (m.predField == null) throw new EditError('「先行課題」の属性が対応付けられていません（設定画面）')

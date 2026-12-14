@@ -11,14 +11,15 @@ import { PersonPanel } from '../components/PersonPanel.tsx'
 import { ActionBar, AddIssueDialog, CondMenu, MilestoneDialog, RowMenu, SaveViewPop, ValuePicker, type CondKind, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
-import { createIssue, createMilestone, refresh, today, useData, useIssues } from '../store/data.ts'
+import { createIssue, createMilestone, fillActuals, refresh, today, useData, useIssues } from '../store/data.ts'
+import { CommentsPop } from '../components/Comments.tsx'
 import { DEMO, MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SaveToast, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, effectiveFilters, matches, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey } from '../lib/tree.ts'
+import { buildRows, effectiveFilters, matches, MISSING_LABEL, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
-import { planSpan } from '../lib/bars.ts'
+import { bizDays, planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
 import { amount, doneMessage, fmtAmount, fmtCount, planShift, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
@@ -45,6 +46,7 @@ function chips(f: Filters, names: Map<string, string>, msNames: Map<number, stri
   if (f.milestones) out.push({ id: 'milestone', label: 'マイルストーン', value: f.milestones.map(id => (id === 0 ? 'なし' : msNames.get(id) ?? '（削除済み）')).join(', ') })
   if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })
   if (f.keyword?.trim()) out.push({ id: 'keyword', label: 'キーワード', value: f.keyword.trim() })
+  if (f.missing?.length) out.push({ id: 'missing', label: '入力もれ', value: f.missing.map(m => MISSING_LABEL[m]?.replace(/なし$/, '') ?? m).join(', ') })
   if (f.sort) out.push({ id: 'sort', label: 'ソート', value: `${SORT_LABEL[f.sort.key]} ${f.sort.asc ? '↑' : '↓'}` })
   return out
 }
@@ -484,12 +486,69 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   }
 
   // ガント本体に渡す関数は毎回同じものにし、ドラッグ中にカーソル横の表示だけが動くときは本体を描き直さない
-  const latest = useRef({ toggleSelect, onBarDown, toggleCollapse: (id: string) => ui.toggleCollapsed(projectKey, id) })
-  latest.current = { toggleSelect, onBarDown, toggleCollapse: (id: string) => ui.toggleCollapsed(projectKey, id) }
+  // 予定日のない課題の行で、時間軸をドラッグして予定を引く（離したら開始日〜期限日を入れる。Esc で中止）
+  // 引いている範囲（本体に渡す。日が変わったときだけ更新）と、カーソル横の表示の位置（本体は描き直さない）は分けて持つ
+  const [drawing, setDrawing] = useState<{ key: string; a: Day; b: Day } | null>(null)
+  const [drawPill, setDrawPill] = useState<{ x: number; y: number } | null>(null)
+  const onDrawDown = (e: React.PointerEvent, is: Issue, d0: Day) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || readOnlyRef.current) return
+    e.preventDefault()
+    endBarDrag.current?.()
+    const hit = e.currentTarget as HTMLElement, wrap = wrapRef.current!
+    // 時間軸の左端の日（押した日と押した位置から逆算）。離した日もカーソルの下の日にそろえる
+    const base = d0 - Math.floor((e.clientX - hit.getBoundingClientRect().left) / ppd)
+    const x0 = e.clientX
+    let b = d0, started = false, shown = false
+    const at = (cx: number, cy: number) => {
+      // 少し動かすまでは引かない（クリックで1日だけの予定が入らないように）
+      if (!started) {
+        if (Math.abs(cx - x0) < 4) return
+        started = true
+        dragRef.current = true
+        document.documentElement.classList.add('drag-edge')
+      }
+      const nb = base + Math.floor((cx - hit.getBoundingClientRect().left) / ppd)
+      if (nb !== b || !shown) {
+        b = nb
+        shown = true
+        setDrawing({ key: is.key, a: d0, b })
+      }
+      const r = wrap.getBoundingClientRect()
+      setDrawPill({ x: cx - r.left, y: cy - r.top })
+    }
+    const move = (ev: PointerEvent) => at(ev.clientX, ev.clientY)
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(false) } }
+    const end = (commit: boolean) => {
+      endBarDrag.current = null
+      dragRef.current = false
+      document.documentElement.classList.remove('drag-edge')
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', cancel)
+      removeEventListener('blur', cancel)
+      removeEventListener('keydown', key, true)
+      setDrawing(null)
+      setDrawPill(null)
+      if (!commit || !started) return
+      const s = Math.min(d0, b), t = Math.max(d0, b)
+      editIssues([{ key: is.key, start: toIso(s), due: toIso(t) }], `${is.key} の予定を ${fmtMD(s)}〜${fmtMD(t)} にしました`)
+    }
+    const up = (ev: PointerEvent) => { if (ev.button === 0) end(true) }
+    const cancel = () => end(false)
+    endBarDrag.current = cancel
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', cancel)
+    addEventListener('blur', cancel)
+    addEventListener('keydown', key, true)
+  }
+  const latest = useRef({ toggleSelect, onBarDown, onDrawDown, toggleCollapse: (id: string) => ui.toggleCollapsed(projectKey, id) })
+  latest.current = { toggleSelect, onBarDown, onDrawDown, toggleCollapse: (id: string) => ui.toggleCollapsed(projectKey, id) }
   const stable = useMemo(() => ({
     toggleSelect: (k: string) => latest.current.toggleSelect(k),
     toggleCollapse: (id: string) => latest.current.toggleCollapse(id),
-    barDown: (e: React.PointerEvent, is: Issue, edge: Edge) => latest.current.onBarDown(e, is, edge)
+    barDown: (e: React.PointerEvent, is: Issue, edge: Edge) => latest.current.onBarDown(e, is, edge),
+    drawDown: (e: React.PointerEvent, is: Issue, d: Day) => latest.current.onDrawDown(e, is, d)
   }), [])
 
   // ←→キーで選択中を1営業日ずつ（Shift＋←→で1週間＝5営業日）。Alt なら選択した課題だけ
@@ -521,7 +580,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const editIssues = (edits: Edit[], text: string) => {
     if (readOnlyRef.current) return
     const cur = new Map(useIssues.getState().issues.map(i => [i.key, i]))
-    const list = edits.filter(e => cur.has(e.key))
+    // 自動で入れる実績日も、取り消しで元に戻るよう先に足しておく
+    const list = fillActuals(edits.filter(e => cur.has(e.key)))
     if (!list.length) return
     const undoList = list.map(e => before(cur.get(e.key)!, e))
     useData.getState().writeEdits(list)
@@ -612,7 +672,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const [editFor, setEditFor] = useState<string | null>(null)
   const closeEdit = useCallback(() => setEditFor(null), [])
   // 先行課題の編集・課題の追加
-  const [adding, setAdding] = useState(false)
+  // 課題の追加（子課題を追加なら親課題とマイルストーンを入れておく）
+  const [adding, setAdding] = useState<false | Partial<Draft>>(false)
+  // 最近のコメント（右クリックから）
+  const [comments, setComments] = useState<{ x: number; y: number; key: string } | null>(null)
   const [addingMs, setAddingMs] = useState(false)
   const [addMenu, setAddMenu] = useState<HTMLElement | null>(null)
   const closeAdd = useCallback(() => setAdding(false), [])
@@ -756,7 +819,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const fileBase = `${project.name}_ガント_${toIso(today).replaceAll('-', '')}`
   /** 出力する課題：今の表示条件に合うもの（たたんでいる子も含める） */
   // 編集の選択肢・メニュー・ダイアログが開いている間も←→で日付を動かさない
-  nudgeKey.current.menuOpen ||= !!(pick || rowMenu || cond || saveV || adding || addingMs || addMenu || xlList)
+  nudgeKey.current.menuOpen ||= !!(pick || rowMenu || cond || saveV || adding || addingMs || addMenu || xlList || comments)
   const exportIssues = () => buildRows(issues, milestones, filters, { flat: true, collapsed: new Set(), today, me, statusOrder }).flatMap(r => (r.kind === 'issue' ? [r.issue] : []))
   const onSaved = (path: string | null) => {
     if (path) setToast({ id: Date.now(), text: `${baseName(path)} を保存しました`, file: path })
@@ -842,7 +905,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           出力
         </button>
         <span className="splitb">
-          <button className="btn pri" disabled={!canEdit} title={canEdit ? undefined : '読み込みが終わると追加できます'} onClick={() => setAdding(true)}>
+          <button className="btn pri" disabled={!canEdit} title={canEdit ? undefined : '読み込みが終わると追加できます'} onClick={() => setAdding({})}>
             <i className="ti ti-plus" />
             課題を追加
           </button>
@@ -854,7 +917,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           const r = addMenu.getBoundingClientRect()
           return (
             <Menu x={r.right - 190} y={r.bottom + 4} width={190} anchor={addMenu} onClose={() => setAddMenu(null)}>
-              <MenuItem icon="plus" onClick={() => { setAddMenu(null); setAdding(true) }}>課題を追加</MenuItem>
+              <MenuItem icon="plus" onClick={() => { setAddMenu(null); setAdding({}) }}>課題を追加</MenuItem>
               <MenuItem icon="diamond" onClick={() => { setAddMenu(null); setAddingMs(true) }}>マイルストーンを追加</MenuItem>
             </Menu>
           )
@@ -977,6 +1040,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             onToggleCollapse={stable.toggleCollapse}
             drag={preview}
             onBarDown={stable.barDown}
+            onDrawDown={canEdit ? stable.drawDown : undefined}
+            drawing={drawing}
             failed={failed}
             editing={editing}
             onCellClick={canEdit ? editStable.cellClick : undefined}
@@ -1013,6 +1078,16 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           </>
         )}
         {drag && pill && <DragPill key={drag.edge} drag={drag} items={dragItems} x={pill.x} y={pill.y} />}
+        {drawing && drawPill && (() => {
+          const a = Math.min(drawing.a, drawing.b), b = Math.max(drawing.a, drawing.b)
+          const wd = (d: Day) => '日月火水木金土'[dow(d)]
+          return (
+            <div className="dragpill" style={{ left: drawPill.x + 16, top: Math.max(48, drawPill.y - 44) }}>
+              <b>{fmtMD(a)}（{wd(a)}）〜 {fmtMD(b)}（{wd(b)}）</b>
+              <span className="dim">{bizDays(a, b)}営業日</span>
+            </div>
+          )
+        })()}
         {!ui.folded && (
           <div className={`splitter ${dragging ? 'on' : ''}`} style={{ left: TABLE_W - 1, top: 44 }} title="ドラッグで表の幅を調整" onPointerDown={onSplitDown} />
         )}
@@ -1102,7 +1177,14 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           onPick={(k, v) => { applyPick(k, rowMenu.keys, v); closeRowMenu() }}
           onEdit={() => { setEditFor(rowMenu.keys[0]); closeRowMenu() }}
           onPerson={name => { setPerson(name); closeRowMenu() }}
+          onComments={is => { setComments({ x: rowMenu.x, y: rowMenu.y, key: is.key }); closeRowMenu() }}
+          onAddChild={is => { setAdding({ parentKey: is.key, milestoneId: is.milestoneId ?? null }); closeRowMenu() }}
+          onFit={(is, sp) => { editIssues([{ key: is.key, start: sp.start, due: sp.due }], `${is.key} の予定を子の予定に合わせました`); closeRowMenu() }}
           onClose={closeRowMenu} />
+      )}
+      {comments && byKey.get(comments.key) && (
+        <CommentsPop x={comments.x} y={comments.y} issue={byKey.get(comments.key)!} onClose={() => setComments(null)}
+          onOpen={issueUrl(comments.key) ? () => window.open(issueUrl(comments.key)!) : undefined} />
       )}
       {editFor && pickData && byKey.get(editFor) && (
         <EditIssueDialog key={editFor} issueKey={editFor} data={pickData} onClose={closeEdit}
@@ -1118,7 +1200,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         }} />
       )}
       {adding && pickData && (
-        <AddIssueDialog projectName={project.name} projectKey={projectKey} data={pickData} onSubmit={addIssue} onCancel={closeAdd} />
+        <AddIssueDialog projectName={project.name} projectKey={projectKey} data={pickData} initial={adding || undefined} onSubmit={addIssue} onCancel={closeAdd} />
       )}
       {cond && pickData && (
         <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={ui.filters} me={me} data={pickData} types={types}

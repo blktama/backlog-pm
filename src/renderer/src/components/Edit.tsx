@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Menu, MenuItem } from './Menu.tsx'
 import { statusStyle } from './GanttBody.tsx'
 import { canParent, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
-import { SORT_LABEL, type Filters, type SortKey } from '../lib/tree.ts'
+import { MISSING_LABEL, SORT_LABEL, type Filters, type Missing, type SortKey } from '../lib/tree.ts'
 import { fmtMD, toDay } from '../lib/date.ts'
 import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import type { Meta } from '../store/data.ts'
@@ -143,7 +143,15 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
 }
 
 /** 行の右クリックメニュー。担当者・状態・マイルストーン・親課題は横に選択肢を開く */
-export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onClose }: {
+/** 子課題の予定の範囲（最も早い開始日〜最も遅い期限日）。日付のある子が無ければ null */
+export function childSpan(parentKey: string, issues: Issue[]): { start: string; due: string } | null {
+  const kids = issues.filter(i => i.parentKey === parentKey)
+  const starts = kids.map(i => i.start ?? i.due).filter((d): d is string => !!d).sort()
+  const dues = kids.map(i => i.due ?? i.start).filter((d): d is string => !!d).sort()
+  return starts.length && dues.length ? { start: starts[0], due: dues[dues.length - 1] } : null
+}
+
+export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onAddChild, onFit, onComments, onClose }: {
   x: number; y: number; targets: Issue[]; data: PickData
   /** Backlogで開ける（1件で、スペースが分かる） */
   canOpen: boolean
@@ -153,10 +161,20 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   /** 担当者が抱えている課題を右に出す */
   onPerson: (name: string) => void
   onPick: (kind: PickKind, v: PickValue) => void
+  /** 子課題を追加（親課題とマイルストーンを入れて追加画面を開く） */
+  onAddChild?: (parent: Issue) => void
+  /** 親の予定を子の予定（最小開始〜最大期限）に合わせる */
+  onFit?: (parent: Issue, span: { start: string; due: string }) => void
+  /** 最近のコメントを出す */
+  onComments?: (issue: Issue) => void
   onClose: () => void
 }) {
   const [sub, setSub] = useState<{ kind: PickKind; x: number; y: number; focus: boolean } | null>(null)
   const one = targets.length === 1 ? targets[0] : null
+  // 子を持てるのは、親を持たない課題（Backlogは1階層まで）。合わせる先は子の予定の範囲
+  const canHaveChild = !!one && !one.parentKey
+  const span = one && data.issues.some(i => i.parentKey === one.key) ? childSpan(one.key, data.issues) : null
+  const sameSpan = !!span && one?.start === span.start && one?.due === span.due
   // マウスを乗せて開くのは少し待つ（通りすぎるだけで開いてちらつかないように）
   const hover = useRef(0)
   useEffect(() => () => clearTimeout(hover.current), [])
@@ -202,6 +220,13 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
       <div onMouseEnter={leave}>
         <MenuItem icon="edit" disabled={!one} onClick={plain(onEdit)}>編集…</MenuItem>
         <MenuItem icon="external-link" disabled={!canOpen} onClick={plain(onOpen)}>Backlogで開く</MenuItem>
+        {onComments && <MenuItem icon="message-circle" disabled={!one} onClick={plain(() => onComments(one!))}>最近のコメント…</MenuItem>}
+        {onAddChild && canHaveChild && <MenuItem icon="subtask" onClick={plain(() => onAddChild(one!))}>子課題を追加…</MenuItem>}
+        {onFit && span && (
+          <MenuItem icon="arrows-horizontal" disabled={sameSpan} note={`${md(span.start)}〜${md(span.due)}`} onClick={plain(() => onFit(one!, span))}>
+            {sameSpan ? '子の予定と同じです' : '子の予定に合わせる'}
+          </MenuItem>
+        )}
         {one?.assignee && <MenuItem icon="user-search" onClick={plain(() => onPerson(one.assignee!))}>{data.names.get(one.assignee) ?? one.assignee}さんの抱えている課題</MenuItem>}
       </div>
       <div className="sep" />
@@ -265,12 +290,14 @@ export function Dialog({ className, label, onCancel, hold, children }: {
 }
 
 /** 課題を追加（モック add-issue）。作るのは onSubmit（Backlogにすぐ反映）。失敗はダイアログ内に出す */
-export function AddIssueDialog({ projectName, projectKey, data, onSubmit, onCancel }: {
+export function AddIssueDialog({ projectName, projectKey, data, initial, onSubmit, onCancel }: {
   projectName: string; projectKey: string; data: PickData
+  /** 最初から入れておく値（子課題を追加：親課題とマイルストーン） */
+  initial?: Partial<Draft>
   onSubmit: (d: Draft) => Promise<string | null>
   onCancel: () => void
 }) {
-  const [d, setD] = useState<Draft>({ summary: '', typeId: data.meta.types[0]?.id ?? 0, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null })
+  const [d, setD] = useState<Draft>({ summary: '', typeId: data.meta.types[0]?.id ?? 0, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null, ...initial })
   const [hours, setHours] = useState('')
   // カスタム属性（選んだ種別で使うものだけ出す。必須は入れないと追加できない）
   const [custom, setCustom] = useState<Record<number, CustomValue>>({})
@@ -436,7 +463,7 @@ export function MilestoneDialog({ projectName, onSubmit, onCancel }: {
 }
 
 /** 条件の項目 */
-export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'sort'
+export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'missing' | 'sort'
 
 /** 「＋条件」のメニュー（モック cond-add）。項目にマウスを乗せると横に選択肢（チェックで複数） */
 export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onChange, onClose }: {
@@ -477,6 +504,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
       case 'milestone': return !!filters.milestones
       case 'type': return !!filters.types
       case 'keyword': return !!filters.keyword?.trim()
+      case 'missing': return !!filters.missing?.length
       default: return false
     }
   }
@@ -527,6 +555,14 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
       )
     } else if (k === 'type') {
       panel = (<><div className="t">種別（どれかに当たる）</div>{search(types.length, '種別')}{types.filter(hit).map(t => ck(!!filters.types?.includes(t), t, () => onChange({ types: toggle(filters.types, t) }), t))}{!types.length && <div className="t">種別のある課題がありません</div>}</>)
+    } else if (k === 'missing') {
+      panel = (
+        <>
+          <div className="t">入力もれ（どれかに当たる）</div>
+          {(Object.keys(MISSING_LABEL) as Missing[]).map(m => ck(!!filters.missing?.includes(m), MISSING_LABEL[m], () => onChange({ missing: toggle(filters.missing, m) }), m))}
+          <div className="note">状態の条件と組み合わせると、入れ忘れを探せます（例：処理中 ＋ 実績開始日なし）</div>
+        </>
+      )
     } else if (k === 'keyword') {
       panel = (
         <>
@@ -564,6 +600,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
         {item('milestone', 'flag', 'マイルストーン')}
         {item('type', 'tag', '種別')}
         {item('keyword', 'search', 'キーワード')}
+        {item('missing', 'calendar-off', '入力もれ')}
         <div className="sep" />
         {item('sort', 'arrows-sort', '並べ替え', filters.sort ? `${SORT_LABEL[filters.sort.key]} ${filters.sort.asc ? '↑' : '↓'}` : undefined)}
         {sub && (

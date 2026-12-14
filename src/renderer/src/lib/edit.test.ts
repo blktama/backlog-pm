@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applied, applyEdit, before, canParent, draftForm, editForm, parseHours, type ProjectMeta } from './edit.ts'
+import { applied, applyEdit, before, canParent, draftForm, editForm, parseHours, withActuals, type ProjectMeta } from './edit.ts'
 import { encodeForm, patchAllowed, postAllowed, versionPostAllowed } from '../../../shared/writes.ts'
 import { DEMO_ISSUES } from '../demo/data.ts'
 
@@ -10,6 +10,8 @@ const meta: ProjectMeta = {
   statuses: [{ id: 1, name: '未対応' }, { id: 2, name: '処理中' }, { id: 3, name: '処理済み' }, { id: 4, name: '完了' }],
   types: [{ id: 5, name: 'タスク' }],
   predField: 99,
+  actualStartField: 97,
+  actualEndField: 98,
   idOf: k => ({ 'KAN-10': 1010, 'KAN-20': 1020 } as Record<string, number>)[k]
 }
 const kan12 = DEMO_ISSUES.find(i => i.key === 'KAN-12')!
@@ -106,4 +108,21 @@ test('マイルストーンの追加として送ってよいもの', () => {
   assert.equal(versionPostAllowed('/api/v2/projects/123/versions/1', { name: 'a' }), false)
   assert.equal(versionPostAllowed('/api/v2/projects/abc/versions', { name: 'a' }), false)
   assert.equal(postAllowed(p, { name: 'a' }), false)
+})
+
+test('状態を変えたら、空の実績日に今日を入れる（対応付けが無ければ入れない）', () => {
+  const T = '2026-12-14', none = { actualStart: null, actualEnd: null }
+  assert.deepEqual(withActuals({ key: 'A-1', status: '処理中' }, none, meta, T), { key: 'A-1', status: '処理中', actualStart: T })
+  assert.deepEqual(withActuals({ key: 'A-1', status: '処理済み' }, none, meta, T), { key: 'A-1', status: '処理済み', actualEnd: T })
+  assert.deepEqual(withActuals({ key: 'A-1', status: '完了' }, none, meta, T), { key: 'A-1', status: '完了', actualEnd: T })
+  // 入っていれば変えない
+  assert.deepEqual(withActuals({ key: 'A-1', status: '処理中' }, { actualStart: '2026-12-01', actualEnd: null }, meta, T), { key: 'A-1', status: '処理中' })
+  // 同じ変更で実績日を変えていればそちら
+  assert.deepEqual(withActuals({ key: 'A-1', status: '完了', actualEnd: '2026-12-10' }, none, meta, T), { key: 'A-1', status: '完了', actualEnd: '2026-12-10' })
+  // 未対応・状態を変えない・属性が無い
+  assert.deepEqual(withActuals({ key: 'A-1', status: '未対応' }, none, meta, T), { key: 'A-1', status: '未対応' })
+  assert.deepEqual(withActuals({ key: 'A-1', due: T }, none, meta, T), { key: 'A-1', due: T })
+  assert.deepEqual(withActuals({ key: 'A-1', status: '処理中' }, none, { actualStartField: null, actualEndField: 98 }, T), { key: 'A-1', status: '処理中' })
+  // 書き込む項目
+  assert.deepEqual(editForm({ key: 'A-1', status: '処理中', actualStart: T }, meta), { statusId: '2', customField_97: T })
 })

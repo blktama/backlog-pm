@@ -2,7 +2,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Zoom } from '../lib/timeline.ts'
-import type { Filters } from '../lib/tree.ts'
+import { NO_FILTERS, type Filters } from '../lib/tree.ts'
 import type { LoadFilters, Metric } from '../lib/load.ts'
 import { DEFAULT_COLUMNS, NAME_MAX, NAME_MIN, NAME_W, type ColId } from '../lib/columns.ts'
 import { DEMO } from './mode.ts'
@@ -43,7 +43,7 @@ export interface GanttPrefs {
   view?: string | null
 }
 
-export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword'
+export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword' | 'missing'
 
 /** 保存した表示：条件・並べ替え・列・表示の切替・表示単位 */
 export interface SavedView {
@@ -56,9 +56,11 @@ export interface SavedView {
   overlay: boolean
   columns: ColId[]
   zoom: Zoom
-  /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件で開く */
-  screen?: 'members'
+  /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件、全プロジェクトの大線表なら plan の表示で開く */
+  screen?: 'members' | 'planAll'
   members?: Pick<MembersPrefs, 'projects' | 'statuses' | 'metric' | 'external'>
+  /** 全プロジェクトの大線表：出すプロジェクト・期間・区切り・イナズマ線 */
+  plan?: Pick<PlanPrefs, 'projects' | 'from' | 'to' | 'unit' | 'zig'>
 }
 
 /** メンバー画面の表示（起点は画面ごとに記憶） */
@@ -127,6 +129,8 @@ interface UiState {
   saveView: (name: string, zoom: Zoom, projectKey: string) => void
   /** メンバー画面の今の条件（プロジェクト・状態・課題数／予定時間）を保存 */
   saveMembersView: (name: string) => void
+  /** 全プロジェクトの大線表の今の表示（出すプロジェクト・期間・区切り・イナズマ線）を保存 */
+  savePlanView: (name: string) => void
   /** 保存した表示に切り替える。表示単位は渡したプロジェクトに当てる */
   applyView: (name: string, projectKey: string | null) => void
   removeView: (name: string) => void
@@ -145,7 +149,6 @@ const keyOf = (s: Screen): string | null => (s.kind === 'gantt' || s.kind === 'p
 /** 今の検索条件を、そのプロジェクトの設定にしまう */
 const stash = (s: UiState, key: string): Record<string, GanttPrefs> => ({ ...s.gantt, [key]: { ...DEFAULT_GANTT, ...s.gantt[key], filters: s.filters, view: s.view } })
 
-const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null }
 const DEMO_FILTERS: Filters = {
   ...NO_FILTERS,
   assignees: ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣'],
@@ -196,7 +199,8 @@ export const useUi = create<UiState>()(
       // 条件（プロジェクト・状態・数え方）を変えたら、保存した表示からは外れる
       setMembers: p => set(s => ({ members: { ...MEMBERS_PREFS, ...s.members, ...p }, view: 'projects' in p || 'statuses' in p || 'metric' in p || 'external' in p ? null : s.view })),
       plan: DEFAULT_PLAN,
-      setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p } })),
+      // 大線表の表示を変えたら、選んでいた大線表の保存した表示からは外れる
+      setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p }, ...(s.views.find(v => v.name === s.view)?.screen === 'planAll' && !('open' in p && Object.keys(p).length === 1) ? { view: null } : {}) })),
       // 検索条件はプロジェクトごとに覚える：離れるプロジェクトに今の条件をしまい、開くプロジェクトの条件を出す
       // （初めて開くプロジェクトは条件なし。保存した表示を選ぶと、そのプロジェクトの条件はそれで上書き）
       setScreen: screen =>
@@ -221,6 +225,7 @@ export const useUi = create<UiState>()(
             : id === 'milestone' ? { ...s.filters, milestones: null }
             : id === 'type' ? { ...s.filters, types: null }
             : id === 'keyword' ? { ...s.filters, keyword: null }
+            : id === 'missing' ? { ...s.filters, missing: null }
             : { ...s.filters, sort: null }
         })),
       setFilters: p => set(s => ({ view: null, filters: { ...s.filters, ...p } })),
@@ -237,11 +242,19 @@ export const useUi = create<UiState>()(
           const i = s.views.findIndex(x => x.name === name)
           return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
         }),
+      savePlanView: name =>
+        set(s => {
+          const { projects, from, to, unit, zig } = { ...DEFAULT_PLAN, ...s.plan }
+          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', screen: 'planAll', plan: { projects, from, to, unit, zig } }
+          const i = s.views.findIndex(x => x.name === name)
+          return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
+        }),
       applyView: (name, projectKey) =>
         set(s => {
           const v = s.views.find(x => x.name === name)
           if (!v) return {}
           if (v.screen === 'members') return { view: name, members: { ...MEMBERS_PREFS, ...s.members, ...v.members } }
+          if (v.screen === 'planAll') return { view: name, plan: { ...DEFAULT_PLAN, ...s.plan, ...v.plan } }
           const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom } } : s.gantt
           // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す
           const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null } : {}) }

@@ -68,6 +68,10 @@ interface Props {
   failed?: ReadonlySet<string>
   /** 予定バーを押した（edge：中央なら move、両端なら start / end） */
   onBarDown: (e: React.PointerEvent, issue: Issue, edge: Edge) => void
+  /** 予定日のない課題の行で、時間軸を押した（day＝押した日）。ドラッグで予定を引く */
+  onDrawDown?: (e: React.PointerEvent, issue: Issue, day: Day) => void
+  /** 予定を引いている課題と、その範囲 */
+  drawing?: { key: string; a: Day; b: Day } | null
   // ───── 編集（なければ編集できない表示だけ。出力したHTMLなど） ─────
   /** 編集中のセル（枠を付ける。工数はその場で入力） */
   editing?: EditingCell | null
@@ -242,6 +246,19 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const ends = [ps?.end, ac?.end, fc?.draw?.end].filter((d): d is Day => d != null)
     if (ends.length) {
       bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{is.summary}</span>)
+    }
+    // 予定日のない課題：時間軸のどこでも、押してドラッグすると予定を引ける
+    if (!ps && !is.start && !is.due && p.onDrawDown) {
+      const dr = p.drawing?.key === is.key ? p.drawing : null
+      if (dr) bars.push(<div key="dg" className="ghost draw" style={{ left: x(Math.min(dr.a, dr.b)), width: w(Math.min(dr.a, dr.b), Math.max(dr.a, dr.b)), top: 5 }} />)
+      bars.push(
+        <div key="dr" className="hit draw" style={{ left: 0, width: tw }} title="ドラッグで予定（開始日〜期限日）を引く"
+          onPointerDown={e => {
+            setTip(null)
+            const r = e.currentTarget.getBoundingClientRect()
+            p.onDrawDown!(e, is, axis.start + Math.floor((e.clientX - r.left) / ppd))
+          }} />
+      )
     }
     if (ps) {
       // つかむ範囲：予定の期間 × 行の高さ（細いバーでもつかめるように）。両端はつまみ（開始・期限だけ変える）
