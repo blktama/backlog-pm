@@ -819,3 +819,7 @@ html.side-drag .app{transition:none}
 .predpick .plist .note{border-top:1px solid var(--line);margin-top:2px}
 .nav .spc.can{cursor:pointer}
 .nav .spc.can:hover .fd{color:var(--tx)}
+/* 子を持つ親の行（まとめ行）：薄い灰色の帯、件名は太字、線は子の範囲の括弧だけ */
+.rw.sumrow:not(.sel):not(.hov),.rw.sumrow:not(.sel):not(.hov) .cols{background:color-mix(in srgb,var(--hover) 75%,var(--panel))}
+.rw.sumrow .c.name{font-weight:600}
+.rw .kids{color:var(--tx3);font-weight:400}

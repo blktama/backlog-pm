@@ -7,6 +7,7 @@ import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
 import type { Row } from '../lib/tree.ts'
 import type { Issue, Priority } from '../lib/types.ts'
 import { diffCell, type ColId } from '../lib/columns.ts'
+import { kidsOf } from '../lib/rollup.ts'
 import type { Edge, Kind } from '../lib/shift.ts'
 
 /** 行の高さ（モックと同じ） */
@@ -77,8 +78,8 @@ interface Props {
   editing?: EditingCell | null
   /** 担当・状態・マイルストーン・工数のセルを押した */
   onCellClick?: (e: React.MouseEvent, issue: Issue, col: EditCol, sum: boolean) => void
-  /** 押して変えられる列（なし＝担当・状態・マイルストーン・工数のすべて） */
-  editCols?: EditCol[]
+  /** 変えられる課題か（読み込み中・登録外のプロジェクトの課題は変えない）。なし＝すべて */
+  editable?: (issue: Issue) => boolean
   /** 工数の入力を確定した（入力のまま。数かどうかは受け取る側で見る） */
   onHoursCommit?: (issue: Issue, est: string, act: string) => void
   onEditEnd?: () => void
@@ -227,7 +228,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const sel = p.selected.has(is.key)
     const ps = planSpan(is), ac = actualSpan(is, today)
     const fc = p.showForecast ? forecast(is, today) : null
-    const parent = r.sum
+    // 子を持つ親（日付は子から計算したもの）。親自身の予定・実績・見込みは出さず、子の範囲の括弧だけ
+    const kids = kidsOf(is)
+    const parent = r.sum || kids !== undefined
     // 親の括弧は重ね表示でも括弧のまま。実績は括弧の下に置く（括弧と重ならないように）
     const ov = p.overlay && !parent
     const onBar = (e: React.MouseEvent) => setTip({ issue: is, x: e.clientX, y: top })
@@ -237,20 +240,20 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       const cls = parent ? 'b p par' : p.overlay ? 'b po' : 'b p'
       bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end), ...planStyle(is) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
     }
-    if (ac) {
+    if (ac && !parent) {
       const cls = `b ${ov ? 'ao' : 'a'} ${ac.late ? 'late' : ''} ${ac.running ? 'run' : ''}`
       bars.push(<div key="a" className={cls} style={{ left: x(ac.start), width: w(ac.start, ac.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
     }
-    if (fc?.draw) {
+    if (fc?.draw && !parent) {
       bars.push(<div key="f" className={`fc ${ov ? 'ov' : ''}`} style={{ left: x(fc.draw.start), width: w(fc.draw.start, fc.draw.end) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
     }
     // 件名はバーに重ねず、予定・実績・見込みのうち一番右の端の後ろに置く（予実の2本と重なって読みにくくならないように）
-    const ends = [ps?.end, ac?.end, fc?.draw?.end].filter((d): d is Day => d != null)
+    const ends = (parent ? [ps?.end] : [ps?.end, ac?.end, fc?.draw?.end]).filter((d): d is Day => d != null)
     if (ends.length) {
       bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{is.summary}</span>)
     }
     // 予定日のない課題：時間軸のどこでも、押してドラッグすると予定を引ける
-    if (!ps && !is.start && !is.due && p.onDrawDown) {
+    if (!ps && !parent && !is.start && !is.due && p.onDrawDown && (!p.editable || p.editable(is))) {
       const dr = p.drawing?.key === is.key ? p.drawing : null
       if (dr) bars.push(<div key="dg" className="ghost draw" style={{ left: x(Math.min(dr.a, dr.b)), width: w(Math.min(dr.a, dr.b), Math.max(dr.a, dr.b)), top: 5 }} />)
       bars.push(
@@ -279,7 +282,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
           onMouseLeave={() => setTip(null)}
           onDoubleClick={p.onEdit && (e => { if (!(e.target as HTMLElement).dataset.edge) p.onEdit!(is) })}
         >
-          {is.start && is.due && W >= 16 && (
+          {is.start && is.due && W >= 16 && !parent && (!p.editable || p.editable(is)) && (
             <>
               <i className="hdl l" data-edge="start" />
               <i className="hdl r" data-edge="end" />
@@ -307,7 +310,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
           <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', marginRight: 3 }} onClick={() => p.onToggleCollapse(is.key)} />
         )}
         <span>{is.summary}</span>
-        {r.collapsed && <span style={{ color: 'var(--tx3)' }}> · 子{r.childCount}件</span>}
+        {parent && (r.childCount || kids) ? <span className="kids"> · 子{r.childCount || kids}件</span> : null}
       </>
     )
     // 予定（上段）と実績（下段）の2行。実績が予定より遅ければ赤
@@ -355,7 +358,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       <div
         key={is.key}
         data-key={is.key}
-        className={`rw ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''}`}
+        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''}`}
         style={{ top, width: tableW + tw }}
         onMouseEnter={() => setHoverRow(is.key)}
         onMouseLeave={() => setHoverRow(null)}
@@ -363,8 +366,10 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       >
         <div className="cols">
           {cols.map(c => {
-            const ec = (c.id === 'assignee' || c.id === 'status' || c.id === 'milestone' || c.id === 'hours') && p.onCellClick && (!p.editCols || p.editCols.includes(c.id)) ? c.id : null
-            const grab = (c.id === 'key' || c.id === 'name') && p.onRowGrab
+            // 変えられない課題のセルも押せる（押すと理由を出す）。行のドラッグはしない
+            const can = !p.editable || p.editable(is)
+            const ec = (c.id === 'assignee' || c.id === 'status' || c.id === 'milestone' || c.id === 'hours') && p.onCellClick ? c.id : null
+            const grab = (c.id === 'key' || c.id === 'name') && p.onRowGrab && can
             const ed = ec !== null && editingHere(ec)
             return (
               <div

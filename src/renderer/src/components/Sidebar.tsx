@@ -9,6 +9,7 @@ import { DEMO, keyLabel } from '../store/mode.ts'
 import type { Milestone, Project } from '../lib/types.ts'
 import { toIso } from '../lib/date.ts'
 import { STALL_DAYS, stalledByProject } from '../lib/stall.ts'
+import { rollupParents } from '../lib/rollup.ts'
 
 /** setup：まだBacklogにつないでいない（プロジェクトの場所に案内だけ出す） */
 export function Sidebar({ setup }: { setup?: boolean }) {
@@ -64,7 +65,8 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const { spacers, order, addSpacer, setSpacerLabel, removeSpacer, folded, toggleFold } = useSettings()
   // 期限を過ぎて止まっている課題の数（プロジェクトごと）。名前を赤くし、件数はマウスを乗せたときに出す
   const issues = useData(s => s.issues)
-  const stalled = useMemo(() => stalledByProject(issues, today), [issues])
+  // 親は子から計算した期限で見る（親自身の期限は使わない）
+  const stalled = useMemo(() => stalledByProject(rollupParents(issues), today), [issues])
   const stallText = (n: number) => `期限を${STALL_DAYS}営業日以上過ぎて、処理済み・完了になっていない課題：${n}件`
   const [editSp, setEditSp] = useState<string | null>(null)
   const spEsc = useRef(false)

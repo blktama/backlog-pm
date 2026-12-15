@@ -4,15 +4,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
-import { GanttBody, type Col, type EditCol } from '../components/GanttBody.tsx'
-import { EditIssueDialog } from '../components/IssueDialog.tsx'
+import { GanttBody, type Col } from '../components/GanttBody.tsx'
+import { useIssueEdit } from './useIssueEdit.tsx'
 import { useCrossIssues, useExternalFor, useIssueUrl, useProjectInfo } from '../components/PersonPanel.tsx'
 import { Blank, SkeletonRows } from '../components/states.tsx'
-import { ValuePicker, type PickData } from '../components/Edit.tsx'
-import { fillActuals, refresh, today, useData } from '../store/data.ts'
-import { before, type Edit } from '../lib/edit.ts'
-import type { Issue } from '../lib/types.ts'
-import { DEMO, MAC } from '../store/mode.ts'
+import { refresh, today, useData } from '../store/data.ts'
+import { MAC } from '../store/mode.ts'
 import { useUi } from '../store/ui.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
@@ -24,9 +21,6 @@ import { bucket, heat, SQ_COLORS, weekStarts } from '../lib/load.ts'
 /** 負荷を出す週数（半年） */
 const WEEKS = 26
 
-/** 人の画面で押して変えられる列（担当はみな同じ人なので状態だけ） */
-const STATUS_ONLY: EditCol[] = ['status']
-
 export function PersonView({ name }: { name: string }) {
   const ui = useUi()
   const busy = useData(s => Object.values(s.load).some(l => l.state === 'loading' || l.busy))
@@ -37,6 +31,7 @@ export function PersonView({ name }: { name: string }) {
   const cross = useCrossIssues()
   useExternalFor([name])
   const info = useProjectInfo()
+  // 負荷と同じく親は出さない（子で見る）
   const mine = useMemo(() => cross.filter(i => i.assignee === name), [cross, name])
 
   // 列：プロジェクトのガントで選んでいる列と同じ（担当はみな同じ人なので出さない）
@@ -105,6 +100,16 @@ export function PersonView({ name }: { name: string }) {
     return { start: range.start, end: Math.max(range.end, range.start + days - 1) }
   }, [range, view.width, ppd])
   const tw = (axis.end - axis.start + 1) * ppd
+  // 日程を動かして全体の範囲の左端が変わっても、見ている位置がずれないようにする
+  const prevStart = useRef(range.start)
+  useLayoutEffect(() => {
+    const el = scroller.current, d = prevStart.current - range.start
+    prevStart.current = range.start
+    if (el && d) el.scrollLeft += d * ppd
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range.start])
+  /** バーをドラッグ中（ズームなど他の操作を止める） */
+  const dragRef = useRef(false)
 
   const frame = useRef(0)
   const sync = () => {
@@ -155,6 +160,8 @@ export function PersonView({ name }: { name: string }) {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !(MAC && e.metaKey)) return
       e.preventDefault()
+      // ドラッグ中はズームしない（動かす量の計算がずれるので）
+      if (dragRef.current) return
       acc += e.deltaY
       if (Math.abs(acc) < 100) return
       const dir = acc > 0 ? 1 : -1
@@ -176,48 +183,16 @@ export function PersonView({ name }: { name: string }) {
   const weeks = useMemo(() => weekStarts(mondayOf(today), WEEKS), [])
   const cells = useMemo(() => heat(mine, [name], weeks).get(name) ?? [], [mine, name, weeks])
 
-  // 編集：登録したプロジェクトの課題だけ（ダブルクリック）。Backlogで開くのは課題キーから
-  const [editFor, setEditFor] = useState<string | null>(null)
-  const meta = useData(s => s.meta)
-  const load = useData(s => s.load)
-  const projectOf = (key: string) => key.slice(0, key.lastIndexOf('-'))
-  /** その課題のプロジェクトの選択肢。読み込み中・再取得に失敗している・登録外のプロジェクトでは null（変えない） */
-  const dataFor = useCallback((key: string): PickData | null => {
-    const k = projectOf(key)
-    const m = meta[k], ld = load[k]
-    if (!m || ld?.state !== 'ok' || ld.error) return null
-    return { meta: m, milestones: allMilestones.filter(x => x.projectKey === k), issues: allIssues.filter(i => i.projectKey === k), names, fields: ld.fields ?? [] }
-  }, [meta, load, allMilestones, allIssues, names])
-  const pickData = useMemo(() => (editFor ? dataFor(editFor) : null), [editFor, dataFor])
-  // 状態のセルを押すと値の一覧（プロジェクトのガントと同じ）。すぐBacklogへ反映し、トーストの「取り消し」で戻す
-  const [pick, setPick] = useState<{ key: string; x: number; y: number; anchor: HTMLElement; data: PickData } | null>(null)
-  const [toast, setToast] = useState<{ id: number; text: string; undo?: Edit[]; err?: boolean } | null>(null)
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), toast.undo ? 8000 : 3000)
-    return () => clearTimeout(t)
-  }, [toast])
-  const onCellClick = useCallback((e: React.MouseEvent, is: Issue, col: string) => {
-    if (col !== 'status') return
-    const d = dataFor(is.key)
-    if (!d) { setToast({ id: Date.now(), text: '読み込みが終わっていないか、登録していないプロジェクトの課題なので変えられません', err: true }); return }
-    const r = e.currentTarget.getBoundingClientRect()
-    setPick({ key: is.key, x: r.left, y: r.bottom + 4, anchor: e.currentTarget as HTMLElement, data: d })
-  }, [dataFor])
-  const setStatus = (key: string, status: string) => {
-    const cur = allIssues.find(i => i.key === key)
-    if (!cur || cur.status === status) return
-    // 実績日の自動入力も含めて、取り消しで元に戻るように先に足す
-    const list = fillActuals([{ key, status }])
-    useData.getState().writeEdits(list)
-    setToast({ id: Date.now(), text: `${key} を「${status}」にしました`, undo: list.map(x => before(cur, x)) })
-  }
-  // 登録したプロジェクトの課題は編集画面、登録外（編集に要る情報を読んでいない）はBacklogのページを開く
+  // 編集：プロジェクトのガントと同じ操作（課題ごとにそのプロジェクトの選択肢で変える）。登録外のプロジェクトの課題は表示だけ
   const urlOf = useIssueUrl()
-  const registered = useMemo(() => new Set(allIssues.map(i => i.key)), [allIssues])
-  const onOpenIssue = useCallback((is: { key: string }) => { const u = urlOf(is.key); if (u) window.open(u) }, [urlOf])
-  const onEdit = useCallback((is: { key: string }) => { if (registered.has(is.key)) setEditFor(is.key); else onOpenIssue(is) }, [registered, onOpenIssue])
-  const noop = useCallback(() => {}, [])
+  const projects = useData(s => s.projects)
+  const editKeys = useMemo(() => new Set(groups.map(g => g[0]).filter(k => projects.some(p => p.key === k))), [groups, projects])
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const ed = useIssueEdit({
+    projectKeys: editKeys, shown: mine, selected, setSelected, toggleSelect, scroller, wrapRef, tableRef, dragRef, ppd, names, msNames,
+    menuOpen: false, urlOf,
+    addedNote: i => (i.assignee !== name ? `（${i.assignee ? '担当がほかの人' : '担当が未設定'}なので、ここには出ません）` : i.parentKey ? '（親の課題はこの画面では子で見るので、親の行は出なくなります）' : '')
+  })
 
   return (
     <main className="main">
@@ -240,8 +215,8 @@ export function PersonView({ name }: { name: string }) {
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
       </div>
       <div className="gsplit">
-        <div className="gwrap">
-          <div className={`grid gscroll ro ${panning ? 'panning' : ''}`} ref={scroller} onScroll={sync} onPointerDown={onPanDown}>
+        <div className="gwrap" ref={wrapRef}>
+          <div className={`grid gscroll ${panning ? 'panning' : ''}`} ref={scroller} onScroll={sync} onPointerDown={onPanDown}>
             <div className="hd" style={{ width: Math.floor(TABLE_W + tw) }}>
               <div className="cols">
                 {cols.map(c => <div key={c.id} className="c" style={{ width: c.width }}>{c.label}</div>)}
@@ -265,32 +240,13 @@ export function PersonView({ name }: { name: string }) {
               selected={selected}
               onToggleSelect={toggleSelect}
               onToggleCollapse={toggleCollapse}
-              drag={null}
-              onBarDown={noop}
-              onOpenIssue={DEMO ? undefined : onOpenIssue}
-              onEdit={onEdit}
-              onCellClick={onCellClick}
-              editCols={STATUS_ONLY}
+              {...ed.body}
             />}
           </div>
+          {ed.overlays}
         </div>
       </div>
-      {pick && (
-        <ValuePicker kind="status" x={pick.x} y={pick.y} anchor={pick.anchor} data={pick.data}
-          targets={allIssues.filter(i => i.key === pick.key)}
-          onPick={v => { if (typeof v === 'string') setStatus(pick.key, v); setPick(null) }} onClose={() => setPick(null)} />
-      )}
-      {toast && (
-        <div key={toast.id} className="toast" role="status">
-          {toast.err ? <span className="ngc"><i className="ti ti-exclamation-mark" /></span> : <span className="okc"><i className="ti ti-check" /></span>}
-          {toast.text}
-          {toast.undo && <button type="button" onClick={() => { useData.getState().writeEdits(toast.undo!); setToast(null) }}>取り消し</button>}
-        </div>
-      )}
-      {editFor && pickData && (
-        <EditIssueDialog key={editFor} issueKey={editFor} data={pickData} onClose={() => setEditFor(null)}
-          onOpenBacklog={urlOf(editFor) ? () => window.open(urlOf(editFor)!) : undefined} />
-      )}
+      {ed.layers}
     </main>
   )
 }

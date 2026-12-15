@@ -7,6 +7,7 @@ import { Blank, LoadError } from '../components/states.tsx'
 import { SaveViewPop } from '../components/Edit.tsx'
 import { useUi, DEFAULT_PLAN, type PlanPrefs } from '../store/ui.ts'
 import { refresh, today, useData, useIssues } from '../store/data.ts'
+import { rollupParents } from '../lib/rollup.ts'
 import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
 import { buildPhases, projectLine, zigDay, type Phase, type PhaseItem, type ProjectLine } from '../lib/masterplan.ts'
 import { snapshotHtml } from '../lib/snapshot.ts'
@@ -39,7 +40,9 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const allProjects = useData(s => s.projects)
   const load = useData(s => s.load)
   const milestones = useData(s => s.milestones)
-  const issues = useIssues(s => s.issues)
+  // 親の日付は子から計算する（ガントと同じ）
+  const raw = useIssues(s => s.issues)
+  const issues = useMemo(() => rollupParents(raw), [raw])
   const one = projectKey ? allProjects.find(p => p.key === projectKey) ?? null : null
   const projects = useMemo(
     () => (one ? [one] : allProjects.filter(p => !prefs.projects || prefs.projects.includes(p.key))),

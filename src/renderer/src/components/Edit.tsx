@@ -159,7 +159,8 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   /** 編集画面を開く（1件のとき） */
   onEdit: () => void
   /** 担当者が抱えている課題を右に出す */
-  onPerson: (name: string) => void
+  /** ○○さんの抱えている課題（無ければ出さない） */
+  onPerson?: (name: string) => void
   onPick: (kind: PickKind, v: PickValue) => void
   /** 子課題を追加（親課題とマイルストーンを入れて追加画面を開く） */
   onAddChild?: (parent: Issue) => void
@@ -227,7 +228,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
             {sameSpan ? '子の予定と同じです' : '子の予定に合わせる'}
           </MenuItem>
         )}
-        {one?.assignee && <MenuItem icon="user-search" onClick={plain(() => onPerson(one.assignee!))}>{data.names.get(one.assignee) ?? one.assignee}さんの抱えている課題</MenuItem>}
+        {one?.assignee && onPerson && <MenuItem icon="user-search" onClick={plain(() => onPerson(one.assignee!))}>{data.names.get(one.assignee) ?? one.assignee}さんの抱えている課題</MenuItem>}
       </div>
       <div className="sep" />
       {subItem('assignee', 'user', '担当者')}
