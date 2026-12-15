@@ -77,6 +77,8 @@ interface Props {
   editing?: EditingCell | null
   /** 担当・状態・マイルストーン・工数のセルを押した */
   onCellClick?: (e: React.MouseEvent, issue: Issue, col: EditCol, sum: boolean) => void
+  /** 押して変えられる列（なし＝担当・状態・マイルストーン・工数のすべて） */
+  editCols?: EditCol[]
   /** 工数の入力を確定した（入力のまま。数かどうかは受け取る側で見る） */
   onHoursCommit?: (issue: Issue, est: string, act: string) => void
   onEditEnd?: () => void
@@ -361,7 +363,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       >
         <div className="cols">
           {cols.map(c => {
-            const ec = (c.id === 'assignee' || c.id === 'status' || c.id === 'milestone' || c.id === 'hours') && p.onCellClick ? c.id : null
+            const ec = (c.id === 'assignee' || c.id === 'status' || c.id === 'milestone' || c.id === 'hours') && p.onCellClick && (!p.editCols || p.editCols.includes(c.id)) ? c.id : null
             const grab = (c.id === 'key' || c.id === 'name') && p.onRowGrab
             const ed = ec !== null && editingHere(ec)
             return (

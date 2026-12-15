@@ -72,9 +72,11 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   // たたんだ区切りは、隠したプロジェクトの数と、その中の滞留の合計を出す（たたんでも見落とさないように）
   const spacer = (id: string, host: string | undefined, hidden: string[] | null, canFold: boolean) => {
     const st = hidden ? hidden.reduce((n, k) => n + (stalled[k] ?? 0), 0) : 0
-    const tip = rail ? spacers[id] : `${hidden ? `たたんだプロジェクト：${hidden.length}件\n` : ''}${st ? `${stallText(st)}\n` : ''}ドラッグで動かす／ダブルクリックで文字を書く`
+    const tip = rail ? spacers[id] : `${hidden ? `たたんだプロジェクト：${hidden.length}件\n` : ''}${st ? `${stallText(st)}\n` : ''}${canFold ? (hidden ? '押して開く／' : '押してたたむ／') : ''}ドラッグで動かす／ダブルクリックで文字を書く`
     return (
-    <div key={`~${id}`} className={`spc ${hidden ? 'shut' : ''} ${st ? 'stall' : ''} ${dndCls(`~${id}`)}`} {...dnd(`~${id}`, host)} draggable={!rail && editSp !== id} title={tip}
+    <div key={`~${id}`} className={`spc ${!rail && canFold ? 'can' : ''} ${hidden ? 'shut' : ''} ${st ? 'stall' : ''} ${dndCls(`~${id}`)}`} {...dnd(`~${id}`, host)} draggable={!rail && editSp !== id} title={tip}
+      // 区切りの行のどこを押してもたたむ／開く（ダブルクリックは2回切り替わって元に戻り、文字を書く）
+      onClick={!rail && canFold && editSp !== id ? () => toggleFold(id) : undefined}
       onDoubleClick={() => !rail && setEditSp(id)}>
       {!rail && canFold && (
         <i className={`ti ti-chevron-${hidden ? 'right' : 'down'} fd`} role="button" tabIndex={0} aria-expanded={!hidden}
