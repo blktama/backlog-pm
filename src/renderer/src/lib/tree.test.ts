@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
 import { buildRows, comparator, effectiveFilters, matches, NO_FILTERS, type Filters, type Row } from './tree.ts'
-import { DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
+import { DEMO_FIELDS, DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
+import { groupersOf, listFields } from './grouping.ts'
 
 // デモデータのうち、モックと見比べる基幹刷新（KAN）だけ
 const DEMO_ISSUES = ALL_ISSUES.filter(i => i.projectKey === 'KAN')
@@ -11,7 +12,7 @@ const DEMO_MILESTONES = ALL_MS.filter(m => m.projectKey === 'KAN')
 
 const today = toDay(DEMO_TODAY)
 const opt = { flat: false, collapsed: new Set<string>(), today, me: '青木' }
-const keys = (rows: Row[]) => rows.map(r => (r.kind === 'ms' ? `[${r.milestone?.name ?? 'なし'}]` : r.kind === 'proj' ? r.name : (r.depth ? '  ' : '') + r.issue.key + (r.dim ? '(薄)' : '')))
+const keys = (rows: Row[]) => rows.map(r => (r.kind === 'ms' ? `[${r.milestone?.name ?? 'なし'}]` : r.kind === 'proj' ? r.name : r.kind === 'grp' ? `${r.depth ? '> ' : ''}<${r.label} ${r.count}>` : (r.depth ? '  ' : '') + r.issue.key + (r.dim ? '(薄)' : '')))
 
 // モックと同じ条件：4人・完了以外＋直近7日に完了・完了予定日の昇順
 const MOCK: Filters = {
@@ -117,4 +118,26 @@ test('入力もれ：どれかに当たる課題だけ', () => {
   assert.ok(ae.length > 0 && ae.every(i => !i.actualEnd))
   const both = ALL_ISSUES.filter(i => matches(i, { ...base, missing: ['plan', 'actualEnd'] }, toDay(DEMO_TODAY), '青木'))
   assert.equal(both.length, ALL_ISSUES.filter(i => (!i.start && !i.due) || !i.actualEnd).length)
+})
+
+// まとめ方：大区分（f:7）→小区分（f:8）。子は親のまとめに入る（KAN-21 は共通基盤／認証だが親 KAN-20 の受注検索に出る）
+test('まとめ方：大区分→小区分の見出し、選択肢の順、未設定は最後', () => {
+  const g = groupersOf(['f:7', 'f:8'], listFields(DEMO_FIELDS.KAN), DEMO_MILESTONES, DEMO_ISSUES)
+  assert.equal(g.length, 2)
+  const r = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: g }))
+  assert.deepEqual(r.slice(0, 7), ['<受注管理 9>', '> <受注登録 5>', 'KAN-10', '  KAN-11', '  KAN-12', '  KAN-13', 'KAN-40'])
+  assert.deepEqual(r.slice(7, 12), ['> <受注検索 4>', 'KAN-20', '  KAN-21', '  KAN-22', '  KAN-23'])
+  assert.equal(r[12], '<在庫管理 6>')
+  assert.ok(r.indexOf('<共通基盤 6>') > r.indexOf('<在庫管理 6>'))
+  assert.deepEqual(r.slice(-4), ['<（大区分 未設定） 2>', '> <（小区分 未設定） 2>', 'KAN-24', 'KAN-41'])
+})
+
+test('まとめ方：たたんだ見出しの中は出さない。マイルストーン→大区分も作れる。消えた属性は無視', () => {
+  const fs = listFields(DEMO_FIELDS.KAN)
+  const g = groupersOf(['f:7', 'f:8'], fs, DEMO_MILESTONES, DEMO_ISSUES)
+  const r = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: g, collapsed: new Set(['g:f:7=受注管理']) }))
+  assert.deepEqual(r.slice(0, 2), ['<受注管理 9>', '<在庫管理 6>'])
+  const m = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: groupersOf(['ms', 'f:7'], fs, DEMO_MILESTONES, DEMO_ISSUES) }))
+  assert.deepEqual(m.slice(0, 2), ['[要件定義完了]', '> <共通基盤 2>'])
+  assert.equal(groupersOf(['f:99', 'f:7'], fs, DEMO_MILESTONES, DEMO_ISSUES).map(x => x.key).join(), 'f:7')
 })

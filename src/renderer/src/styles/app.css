@@ -823,3 +823,10 @@ html.side-drag .app{transition:none}
 .rw.sumrow:not(.sel):not(.hov),.rw.sumrow:not(.sel):not(.hov) .cols{background:color-mix(in srgb,var(--hover) 75%,var(--panel))}
 .rw.sumrow .c.name{font-weight:600}
 .rw .kids{color:var(--tx3);font-weight:400}
+/* まとめ方の見出し：2段目は1段目より薄い地。括弧は灰色（状態の色ではないので） */
+.rw.grp.grp2:not(.sel),.rw.grp.grp2 .cols{background:color-mix(in srgb,var(--grp) 50%,var(--panel))}
+.rw.grp.grp2 .c.name{padding-left:14px}
+.b.p.par.gb{--bc:var(--tx3);pointer-events:auto}
+/* ガントのツールバー：中の文字は折り返さず、入りきらなければ部品ごと次の行へ */
+.bar2:not(.pload){flex-wrap:wrap;row-gap:6px}
+.bar2:not(.pload) > .chip,.bar2:not(.pload) > .seg,.bar2:not(.pload) > .btn{white-space:nowrap;flex:none}

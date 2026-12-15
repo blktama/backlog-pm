@@ -1,6 +1,7 @@
 // ガントの行の組み立て：マイルストーン → 親課題 → 子課題のツリー、フィルタ、ソート、フラット表示
 import { type Day, toDay } from './date.ts'
 import type { Issue, Milestone, StatusName } from './types.ts'
+import { groupTitle, partition, type Grouper } from './grouping.ts'
 
 export type SortKey = 'due' | 'start' | 'actualEnd' | 'key' | 'assignee' | 'status'
 export const SORT_LABEL: Record<SortKey, string> = { due: '完了予定日', start: '開始日', actualEnd: '実績終了日', key: '課題キー', assignee: '担当者', status: '状態' }
@@ -34,6 +35,8 @@ export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWe
 
 export type Row =
   | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
+  /** まとめ方（大区分など）の見出し。depth 1 は2段目。issues：中の課題（括弧の期間を出すため） */
+  | { kind: 'grp'; id: string; label: string; none: boolean; depth: 0 | 1; count: number; collapsed: boolean; issues: Issue[] }
   /** プロジェクトの見出し（人の画面で、プロジェクトごとにまとめるとき） */
   | { kind: 'proj'; id: string; name: string; color: string; count: number; collapsed: boolean }
   | {
@@ -61,6 +64,8 @@ export interface BuildOptions {
   me: string
   /** 状態の並び順（プロジェクトの状態の順。なければ標準の4つ） */
   statusOrder?: readonly string[]
+  /** まとめ方（なし・マイルストーン1段だけ＝今までどおりマイルストーンごと） */
+  group?: Grouper[]
 }
 
 /** 標準の状態の順 */
@@ -149,6 +154,52 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
     return issues.filter(ok).sort(cmp).map(i => ({ kind: 'issue', issue: i, depth: 0, childCount: 0, collapsed: false, dim: false, ...hours(i) }))
   }
 
+  // まとめの中の行：親（期限などの順）→子。条件に合わない親は、合う子があれば薄く出す
+  const blockOf = (tops: Issue[]): Row[] => {
+    const block: Row[] = []
+    for (const p of [...tops].sort(cmp)) {
+      const kids = (children.get(p.key) ?? []).filter(ok).sort(cmp)
+      if (!ok(p) && kids.length === 0) continue
+      const collapsed = o.collapsed.has(p.key)
+      block.push({ kind: 'issue', issue: p, depth: 0, childCount: kids.length, collapsed, dim: !ok(p), ...hours(p) })
+      if (!collapsed) for (const k of kids) block.push({ kind: 'issue', issue: k, depth: 1, childCount: 0, collapsed: false, dim: false, ...hours(k) })
+    }
+    return block
+  }
+  // 見出しに出す件数と、括弧の期間に使う課題（たたんでいても中の全部）
+  const familyOf = (tops: Issue[]): Issue[] => tops.flatMap(p => {
+    const kids = (children.get(p.key) ?? []).filter(ok)
+    return ok(p) || kids.length ? [p, ...kids] : []
+  })
+
+  // まとめ方を選んでいるとき：1段目（マイルストーンなら今までの見出し）→2段目→親→子。子は親のまとめに入れる
+  const g = o.group ?? []
+  if (g.length && !(g.length === 1 && g[0].key === 'ms')) {
+    const rows: Row[] = []
+    const level = (tops: Issue[], depth: 0 | 1, prefix: string) => {
+      const gr = g[depth]
+      if (!gr) { rows.push(...blockOf(tops)); return }
+      for (const { value, items } of partition(tops, i => i, gr)) {
+        const fam = familyOf(items)
+        if (!fam.length) continue
+        if (depth === 0 && gr.key === 'ms') {
+          const m = value === null ? null : milestones.find(x => String(x.id) === value) ?? null
+          const id = msRowId(m)
+          const collapsed = o.collapsed.has(id)
+          rows.push({ kind: 'ms', id, milestone: m, collapsed })
+          if (!collapsed) level(items, 1, id)
+          continue
+        }
+        const id = `${prefix}g:${gr.key}=${value ?? ''}`
+        const collapsed = o.collapsed.has(id)
+        rows.push({ kind: 'grp', id, label: groupTitle(gr, value), none: value === null, depth, count: fam.length, collapsed, issues: fam })
+        if (!collapsed) level(items, (depth + 1) as 1, `${id}/`)
+      }
+    }
+    level(issues.filter(isTop), 0, '')
+    return rows
+  }
+
   // ツリー表示：マイルストーン（期日順、未設定は最後）ごとに親→子
   const groups: (Milestone | null)[] = [...milestones].sort((a, b) => {
     // 期日のないマイルストーンは、期日のあるものの後ろ
@@ -161,14 +212,7 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
     // 「マイルストーンなし」には、未設定と、対象外のマイルストーンに付いた課題を入れる
     const inGroup = (i: Issue) => (m ? i.milestoneId === m.id : i.milestoneId === null || !milestones.some(x => x.id === i.milestoneId))
     const tops = issues.filter(i => isTop(i) && inGroup(i))
-    const block: Row[] = []
-    for (const p of [...tops].sort(cmp)) {
-      const kids = (children.get(p.key) ?? []).filter(ok).sort(cmp)
-      if (!ok(p) && kids.length === 0) continue
-      const collapsed = o.collapsed.has(p.key)
-      block.push({ kind: 'issue', issue: p, depth: 0, childCount: kids.length, collapsed, dim: !ok(p), ...hours(p) })
-      if (!collapsed) for (const k of kids) block.push({ kind: 'issue', issue: k, depth: 1, childCount: 0, collapsed: false, dim: false, ...hours(k) })
-    }
+    const block = blockOf(tops)
     if (block.length === 0) continue
     const id = msRowId(m)
     const collapsed = o.collapsed.has(id)

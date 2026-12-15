@@ -22,6 +22,8 @@ import { CHECK_W, COL_DEFS, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../l
 import type { Issue, StatusName } from '../lib/types.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useIssueEdit, useShownIssues } from './useIssueEdit.tsx'
+import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
+import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { ExcelDialog, ExportMenu, baseName } from '../components/Export.tsx'
 import { sheetRange, sheetRows } from '../lib/report.ts'
 import { buildXlsx } from '../lib/excel.ts'
@@ -98,11 +100,18 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   )
   // 条件のうち、このプロジェクトで効くもの（ほかのプロジェクトで足した状態は外す。条件自体は消さない）
   const filters = useMemo(() => effectiveFilters(ui.filters, statusOrder), [ui.filters, statusOrder])
+  // まとめ方（そのプロジェクトのリスト型の属性から選ぶ。使えなくなった属性は外す）
+  const fieldDefs = useData(s => s.load[projectKey]?.fields)
+  const lists = useMemo(() => listFields(fieldDefs ?? []), [fieldDefs])
+  const groupOpts = useMemo(() => groupOptions(lists), [lists])
+  const groupers = useMemo(() => groupersOf(prefs.group, lists, milestones, disp), [prefs.group, lists, milestones, disp])
+  const groupKeys = useMemo(() => groupers.map(g => g.key), [groupers])
+  const [groupMenu, setGroupMenu] = useState<HTMLElement | null>(null)
   // 行（ツリー・フィルタ・ソート）
   const collapsed = useMemo(() => new Set(prefs.collapsed ?? []), [prefs.collapsed])
   const rows = useMemo(
-    () => buildRows(disp, milestones, filters, { flat: ui.flat, collapsed, today, me, statusOrder }),
-    [disp, milestones, filters, ui.flat, collapsed, me, statusOrder]
+    () => buildRows(disp, milestones, filters, { flat: ui.flat, collapsed, today, me, statusOrder, group: groupers }),
+    [disp, milestones, filters, ui.flat, collapsed, me, statusOrder, groupers]
   )
   // 開いたときの位置：表示条件に合う課題のうち、一番古い予定の開始日（なければ今週の月曜）
   const origin = useMemo(() => {
@@ -344,7 +353,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const ed = useIssueEdit({
     projectKeys: keys, shown: disp, selected, setSelected, toggleSelect, scroller, wrapRef, tableRef, dragRef, ppd, names, msNames,
     // 編集の選択肢・メニュー・ダイアログが開いている間も←→で日付を動かさない
-    menuOpen: !!(menu || cond || saveV || addingMs || addMenu || xlList || outMenu),
+    menuOpen: !!(menu || cond || saveV || addingMs || addMenu || xlList || outMenu || groupMenu),
     onPerson: setPerson,
     addedNote: i => (matches(i, effectiveFilters(useUi.getState().filters, statusOrder), today, me) ? '' : '（今の条件では表示されません）'),
     // 撮影用（?sim=export-done）：出力できたところ
@@ -461,6 +470,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <i className="ti ti-chevron-down" />
           </button>
         </span>
+        {groupMenu && <GroupMenu anchor={groupMenu} value={groupKeys} options={groupOpts} flat={ui.flat} onFlat={f => ui.setFlat(f)} onChange={g => ui.setGroup(projectKey, g)} onClose={() => setGroupMenu(null)} />}
         {addMenu && (() => {
           const r = addMenu.getBoundingClientRect()
           return (
@@ -494,7 +504,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         </span>
         <div className="sp" />
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
-        <Seg items={[['t', 'ツリー'], ['f', 'フラット']]} value={ui.flat ? 'f' : 't'} onChange={v => ui.setFlat(v === 'f')} />
+        <button className={`btn ${groupMenu ? 'on' : ''}`} title="行を何でまとめるか（フラット＝まとめない）" onClick={e => setGroupMenu(groupMenu ? null : e.currentTarget)}>
+          <i className={`ti ti-${ui.flat ? 'list' : 'stack-2'}`} />{ui.flat ? 'フラット' : groupLabel(groupKeys, groupOpts)}<i className="ti ti-chevron-down" style={{ color: 'var(--tx3)' }} />
+        </button>
         <button className={`btn ${saveV ? 'on' : ''}`} onClick={e => {
           const r = e.currentTarget.getBoundingClientRect()
           // 右端をボタンの右端に揃える（幅280px）

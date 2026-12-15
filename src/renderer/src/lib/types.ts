@@ -51,6 +51,8 @@ export interface Issue {
   issueType: string | null
   categories: string[]
   priority: Priority | null
+  /** 1つだけ選ぶリスト型のカスタム属性の値（属性のID→選んだ項目の名前）。まとめ方に使う */
+  attrs?: Record<number, string>
 }
 
 export type Priority = '高' | '中' | '低'

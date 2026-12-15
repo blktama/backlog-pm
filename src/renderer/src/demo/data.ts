@@ -94,7 +94,18 @@ const EXTRA: Record<string, [string, string, Priority]> = {
   'KAN-23': ['要望', 'API', '中'], 'KAN-24': ['タスク', 'テスト', '中'], 'KAN-30': ['タスク', '画面', '中'], 'KAN-31': ['タスク', 'バッチ', '中']
 }
 
+/** 基幹刷新の大区分・小区分（載っていない課題は未設定） */
+const AREA: Record<string, [string, string]> = {
+  'KAN-1': ['共通基盤', '業務要件'], 'KAN-2': ['共通基盤', '業務要件'], 'KAN-14': ['共通基盤', 'データベース'],
+  'KAN-10': ['受注管理', '受注登録'], 'KAN-11': ['受注管理', '受注登録'], 'KAN-12': ['受注管理', '受注登録'], 'KAN-13': ['受注管理', '受注登録'],
+  'KAN-20': ['受注管理', '受注検索'], 'KAN-21': ['共通基盤', '認証'], 'KAN-22': ['受注管理', '受注検索'], 'KAN-23': ['在庫管理', '在庫照会'],
+  'KAN-30': ['在庫管理', '在庫照会'], 'KAN-32': ['在庫管理', '在庫照会'], 'KAN-33': ['在庫管理', '在庫照会'], 'KAN-34': ['在庫管理', '在庫照会'], 'KAN-35': ['在庫管理', '在庫照会'],
+  'KAN-31': ['在庫管理', '在庫引当'], 'KAN-40': ['受注管理', '受注登録'],
+  'KAN-50': ['共通基盤', '移行'], 'KAN-51': ['共通基盤', '移行'], 'KAN-52': ['共通基盤', '移行']
+}
+
 export const DEMO_ISSUES: Issue[] = ROWS.map(([key, summary, assignee, status, ms, start, due, o = {}]) => ({
+  ...(AREA[key] ? { attrs: { 7: AREA[key][0], 8: AREA[key][1] } } : {}),
   key, projectKey: key.split('-')[0], summary, assignee, status, milestoneId: ms, start, due,
   parentKey: o.parentKey ?? null, actualStart: o.actualStart ?? null, actualEnd: o.actualEnd ?? null,
   estimatedHours: o.estimatedHours ?? null, actualHours: o.actualHours ?? null, predecessors: o.predecessors ?? [],
@@ -122,7 +133,11 @@ const sal: BCustomField[] = [...full,
   { id: 4, typeId: 5, name: '発生環境', required: true, applicableIssueTypes: [22], items: [{ id: 41, name: '本番' }, { id: 42, name: '検証' }, { id: 43, name: '開発' }] },
   { id: 5, typeId: 6, name: '影響範囲', items: [{ id: 51, name: '受注' }, { id: 52, name: '請求' }, { id: 53, name: '在庫' }] },
   { id: 6, typeId: 2, name: '再現手順', applicableIssueTypes: [22] }]
-export const DEMO_FIELDS: Record<string, BCustomField[]> = { KAN: full, SAL: sal, MOB: full, HRE: full.slice(0, 2) }
+/** 基幹刷新だけ、機能の区分（大区分・小区分）がある（まとめ方を確かめるため） */
+const kan: BCustomField[] = [...full,
+  { id: 7, typeId: 5, name: '大区分', items: ['受注管理', '在庫管理', '共通基盤'].map((name, i) => ({ id: 71 + i, name })) },
+  { id: 8, typeId: 5, name: '小区分', items: ['受注登録', '受注検索', '在庫照会', '在庫引当', '業務要件', 'データベース', '認証', '移行'].map((name, i) => ({ id: 81 + i, name })) }]
+export const DEMO_FIELDS: Record<string, BCustomField[]> = { KAN: kan, SAL: sal, MOB: full, HRE: full.slice(0, 2) }
 /** カテゴリー（どのプロジェクトも同じ） */
 export const DEMO_CATEGORIES = ['画面', '帳票', 'DB', 'API', 'テスト', 'バッチ'].map((name, i) => ({ id: i + 1, name }))
 

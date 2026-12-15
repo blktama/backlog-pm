@@ -102,7 +102,7 @@ export async function snapshotHtml(head: SnapshotHead, body: string, scrollLeft 
   const tpl = document.createElement('template')
   tpl.innerHTML = body
   // 操作のための部品は出さない（行のチェック・マイルストーンの開閉）
-  tpl.content.querySelectorAll('.ck, .rw.grp .cols > .c:first-child > *').forEach(e => e.remove())
+  tpl.content.querySelectorAll('.ck, .rw.grp .cols > .c:first-child > *, .rw.grp .tog').forEach(e => e.remove())
   inlineIcons(tpl.content)
   const hd = `<div class="snaphd">
     <div><h1>${head.color ? `<span class="dot" style="background:${esc(head.color)}"></span>` : ''}${esc(head.title)} <span>${esc(head.sub)}</span></h1>

@@ -9,11 +9,13 @@ import { useUi, DEFAULT_PLAN, type PlanPrefs } from '../store/ui.ts'
 import { refresh, today, useData, useIssues } from '../store/data.ts'
 import { rollupParents } from '../lib/rollup.ts'
 import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
-import { buildPhases, projectLine, zigDay, type Phase, type PhaseItem, type ProjectLine } from '../lib/masterplan.ts'
+import { buildGroupPhases, buildPhases, projectLine, zigDay, type Phase, type PhaseItem, type ProjectLine } from '../lib/masterplan.ts'
 import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
 import { buildPlanXlsx, type PlanSheetRow } from '../lib/planExcel.ts'
 import type { Project } from '../lib/types.ts'
+import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
+import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 
 /** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行（一覧しやすいよう詰める） */
 const RH = 32, KH = 24, PH = 64
@@ -52,11 +54,27 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   // 読み込めなかったプロジェクト（課題を持っていないので、工程も出せない）
   const broken = projects.filter(p => load[p.key]?.state === 'error')
 
+  // まとめ方（プロジェクトの大線表だけ。ガントと同じ設定）
+  const setGroup = useUi(s => s.setGroup)
+  const savedGroup = useUi(s => (projectKey ? s.gantt[projectKey]?.group : undefined))
+  const fieldDefs = useData(s => (projectKey ? s.load[projectKey]?.fields : undefined))
+  const lists = useMemo(() => listFields(fieldDefs ?? []), [fieldDefs])
+  const groupOpts = useMemo(() => groupOptions(lists), [lists])
+  const groupers = useMemo(
+    () => (projectKey ? groupersOf(savedGroup, lists, milestones.filter(m => m.projectKey === projectKey), issues.filter(i => i.projectKey === projectKey)) : []),
+    [projectKey, savedGroup, lists, milestones, issues]
+  )
+  const groupKeys = groupers.map(g => g.key)
+  /** 1段目がマイルストーン（今までどおり） */
+  const byMs = !groupers.length || groupers[0].key === 'ms'
+  const [groupMenu, setGroupMenu] = useState<HTMLElement | null>(null)
+
   // プロジェクトごとの工程と全体
   const data = useMemo(() => projects.map(pj => {
-    const phases = buildPhases(issues.filter(i => i.projectKey === pj.key), milestones.filter(m => m.projectKey === pj.key), today)
+    const list = issues.filter(i => i.projectKey === pj.key), ms = milestones.filter(m => m.projectKey === pj.key)
+    const phases = one ? buildGroupPhases(list, ms, groupers, today) : buildPhases(list, ms, today)
     return { pj, phases, line: projectLine(phases, today) }
-  }), [projects, issues, milestones])
+  }), [projects, issues, milestones, one, groupers])
 
   const open = new Set(prefs.open)
   const toggle = (id: string) => setPlan({ open: open.has(id) ? prefs.open.filter(x => x !== id) : [...prefs.open, id] })
@@ -202,7 +220,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     const { it } = l
     return (
       <div key={l.id} className="mpr kid" style={{ height: KH }}>
-        <div className="mpc mnm"><span className="nmk" title={`${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}</div>
+        <div className="mpc mnm"><span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}</div>
         <div className="mpc mper">{period(it.start, it.end)}</div>
         <div className="mpc mcnt" />
         <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k')}</div>
@@ -259,6 +277,12 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     <>
       {one && <Seg items={[['gantt', 'ガント'], ['plan', '大線表']] as ['gantt' | 'plan', string][]} value="plan" onChange={v => v === 'gantt' && setScreen({ kind: 'gantt', projectKey: one.key })} />}
       <Seg items={[['month', '月'], ['quarter', '四半期']] as ['month' | 'quarter', string][]} value={prefs.unit} onChange={unit => setPlan({ unit })} />
+      {one && (
+        <button type="button" className={`btn ${groupMenu ? 'on' : ''}`} title="行を何でまとめるか（ガントと同じ設定）" onClick={e => setGroupMenu(groupMenu ? null : e.currentTarget)}>
+          <i className="ti ti-stack-2" />行：{groupLabel(groupKeys, groupOpts)}<i className="ti ti-chevron-down" style={{ color: 'var(--tx3)' }} />
+        </button>
+      )}
+      {one && groupMenu && <GroupMenu anchor={groupMenu} value={groupKeys} options={groupOpts} onChange={g => setGroup(one.key, g)} onClose={() => setGroupMenu(null)} />}
       <label className="field" title="表示する期間（空にすると自動）">
         <i className="ti ti-calendar" />
         期間
@@ -314,13 +338,13 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         ) : (
           <div className={`mp ${one ? '' : 'all'}`} style={{ ['--mpl' as string]: `${LEFT}px` }}>
             <div className="mph">
-              <div className="mpc mnm">{one ? '工程（マイルストーン）' : 'プロジェクト'}</div>
+              <div className="mpc mnm">{one ? (byMs ? '工程（マイルストーン）' : groupers.map(g => g.label).join(' › ')) : 'プロジェクト'}</div>
               <div className="mpc mper">予定</div>
               <div className="mpc mcnt">完了</div>
               <div className="mpt" style={{ width: tw }}>
                 {marks.filter(m => m.text).map(m => <div key={m.left} className="thd" style={{ left: m.left + 5 }}>{m.text}</div>)}
               </div>
-              <div className="mpc mmemo">{one ? '備考（マイルストーンの説明）' : '備考（今の工程の説明）'}</div>
+              <div className="mpc mmemo">{one ? (byMs ? '備考（マイルストーンの説明）' : '備考') : '備考（今の工程の説明）'}</div>
             </div>
             <div className="mpbody">
               <div className="mpbg" style={{ width: tw }}>

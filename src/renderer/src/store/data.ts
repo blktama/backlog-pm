@@ -809,6 +809,12 @@ function demoRaw(i: Issue): BIssue {
   put(map?.actualStart, i.actualStart)
   put(map?.actualEnd, i.actualEnd)
   put(map?.predecessors, i.predecessors.join(','))
+  // リスト型の値（デモの大区分・小区分など）は選択肢のIDを引いて入れる
+  const defs = (get().load[i.projectKey]?.fields ?? []) as BCustomField[]
+  for (const [id, name] of Object.entries(i.attrs ?? {})) {
+    const it = defs.find(d => d.id === Number(id))?.items?.find(x => x.name === name)
+    if (it) put(Number(id), { id: it.id, name })
+  }
   return {
     id: Number(i.key.split('-')[1]), issueKey: i.key, summary: i.summary, description: x?.description ?? '',
     status: { id: m.statuses.find(s => s.name === i.status)?.id ?? 1, name: i.status },
@@ -848,7 +854,13 @@ function demoApply(i: Issue, v: IssueFields, defs: BCustomField[]): Issue {
     milestoneId: v.milestoneId, parentKey: keyOf(v.parentIssueId),
     start: v.startDate || null, due: v.dueDate || null, estimatedHours: h(v.estimatedHours), actualHours: h(v.actualHours),
     actualStart: typeof as === 'string' ? as || null : i.actualStart, actualEnd: typeof ae === 'string' ? ae || null : i.actualEnd,
-    predecessors: typeof pr === 'string' ? pr.split(',').map(s => s.trim()).filter(Boolean) : i.predecessors
+    predecessors: typeof pr === 'string' ? pr.split(',').map(s => s.trim()).filter(Boolean) : i.predecessors,
+    // 1つだけ選ぶリストの値（まとめ方に使う）を作り直す
+    attrs: (() => {
+      const a: Record<number, string> = {}
+      for (const d of defs) { const c = custom[d.id] as { name?: string } | null; if ((d.typeId === 5 || d.typeId === 8) && c?.name) a[d.id] = c.name }
+      return Object.keys(a).length ? a : undefined
+    })()
   }
 }
 

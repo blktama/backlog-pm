@@ -118,8 +118,19 @@ export function toIssue(raw: BIssue, projectKey: string, idToKey: Map<number, st
     predecessors: parseKeys(field(raw, map.predecessors), raw.issueKey),
     issueType: raw.issueType?.name ?? null,
     categories: (raw.category ?? []).map(c => c.name),
-    priority: raw.priority ? PRIORITY[raw.priority.id] ?? null : null
+    priority: raw.priority ? PRIORITY[raw.priority.id] ?? null : null,
+    attrs: listAttrs(raw)
   }
+}
+
+/** 1つだけ選ぶリスト（単一リスト・ラジオ）の値：項目の名前。複数選ぶもの（配列）は入れない */
+function listAttrs(raw: BIssue): Record<number, string> | undefined {
+  const out: Record<number, string> = {}
+  for (const f of raw.customFields ?? []) {
+    const v = f.value as { name?: unknown } | null
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.name === 'string') out[f.id] = v.name
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 /** マイルストーン（アーカイブ済みは出さない）。期日がなければnull */

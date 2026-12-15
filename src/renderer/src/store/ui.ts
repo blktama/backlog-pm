@@ -41,6 +41,8 @@ export interface GanttPrefs {
   /** このプロジェクトで最後に使った検索条件と、そのときの保存した表示（なし＝まだ開いていない） */
   filters?: Filters
   view?: string | null
+  /** まとめ方（'ms'・'cat'・'type'・'f:<属性ID>'、2段まで）。なし＝マイルストーン */
+  group?: string[]
 }
 
 export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword' | 'missing'
@@ -56,6 +58,8 @@ export interface SavedView {
   overlay: boolean
   columns: ColId[]
   zoom: Zoom
+  /** まとめ方（プロジェクトのガント・大線表。保存したプロジェクトの属性） */
+  group?: string[]
   /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件、全プロジェクトの大線表なら plan の表示で開く */
   screen?: 'members' | 'planAll'
   members?: Pick<MembersPrefs, 'projects' | 'statuses' | 'metric' | 'external'>
@@ -138,6 +142,8 @@ interface UiState {
   setNameWidth: (w: number) => void
   setFolded: (v: boolean) => void
   setGantt: (projectKey: string, p: Partial<GanttPrefs>) => void
+  /** まとめ方を変える（保存した表示からは外れる） */
+  setGroup: (projectKey: string, group: string[]) => void
   toggleCollapsed: (projectKey: string, id: string) => void
 }
 
@@ -231,7 +237,7 @@ export const useUi = create<UiState>()(
       setFilters: p => set(s => ({ view: null, filters: { ...s.filters, ...p } })),
       saveView: (name, zoom, projectKey) =>
         set(s => {
-          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom, projectKey }
+          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom, projectKey, group: s.gantt[projectKey]?.group }
           const i = s.views.findIndex(x => x.name === name)
           return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
         }),
@@ -255,7 +261,8 @@ export const useUi = create<UiState>()(
           if (!v) return {}
           if (v.screen === 'members') return { view: name, members: { ...MEMBERS_PREFS, ...s.members, ...v.members } }
           if (v.screen === 'planAll') return { view: name, plan: { ...DEFAULT_PLAN, ...s.plan, ...v.plan } }
-          const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom } } : s.gantt
+          // まとめ方は保存したプロジェクトでだけ当てる（属性がプロジェクトごとのため）
+          const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom, ...(!v.projectKey || v.projectKey === projectKey ? { group: v.group } : {}) } } : s.gantt
           // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す
           const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null } : {}) }
           return { view: name, filters, flat: v.flat, forecast: v.forecast, overlay: v.overlay, columns: v.columns, gantt: projectKey ? { ...gantt, [projectKey]: { ...gantt[projectKey], filters, view: name } } : gantt }
@@ -266,6 +273,7 @@ export const useUi = create<UiState>()(
       setNameWidth: w => set({ nameWidth: Math.round(Math.min(NAME_MAX, Math.max(NAME_MIN, w))) }),
       setFolded: folded => set({ folded }),
       setGantt: (key, p) => set(s => ({ gantt: { ...s.gantt, [key]: { ...DEFAULT_GANTT, ...s.gantt[key], ...p } } })),
+      setGroup: (key, group) => set(s => ({ view: null, gantt: { ...s.gantt, [key]: { ...DEFAULT_GANTT, ...s.gantt[key], group } } })),
       toggleCollapsed: (key, id) =>
         set(s => {
           const cur = { ...DEFAULT_GANTT, ...s.gantt[key] }

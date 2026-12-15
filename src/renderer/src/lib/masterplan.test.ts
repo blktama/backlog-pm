@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildPhases, progressOf, projectLine, zigDay } from './masterplan.ts'
+import { buildGroupPhases, buildPhases, progressOf, projectLine, zigDay } from './masterplan.ts'
+import { groupersOf } from './grouping.ts'
 import { toDay } from './date.ts'
 import type { Issue, Milestone } from './types.ts'
 
@@ -67,4 +68,20 @@ test('イナズマ線と全体の行', () => {
   assert.deepEqual(odd.map(p => [p.name, p.start === p.end]), [['空', true], ['S', true]])
   assert.ok(odd.every(p => Number.isFinite(p.start) && Number.isFinite(p.end)))
   assert.equal(projectLine(odd, T)!.current, null)
+})
+
+test('まとめ方：1段目の値ごとの工程（選択肢の順、未設定は最後、子は親のまとめ）。2段目は開いたときの行', () => {
+  const fields = [{ id: 7, name: '大区分', items: ['受注', '在庫'] }, { id: 8, name: '小区分', items: ['登録', '検索', '照会'] }]
+  const list = [
+    is('P', { start: '2026-12-01', due: '2026-12-20', attrs: { 7: '受注', 8: '登録' } }),
+    is('C', { parentKey: 'P', start: '2026-12-01', due: '2026-12-10', attrs: { 7: '在庫', 8: '照会' } }),
+    is('A', { start: '2027-01-04', due: '2027-01-08', attrs: { 7: '在庫', 8: '照会' } }),
+    is('B', { start: '2026-12-14', due: '2026-12-18', attrs: { 7: '受注', 8: '検索' } }),
+    is('N', { start: '2026-12-07', due: '2026-12-09' })
+  ]
+  const ps = buildGroupPhases(list, [], groupersOf(['f:7', 'f:8'], fields, [], list), T)
+  assert.deepEqual(ps.map(p => `${p.name}:${p.all}`), ['受注:3', '在庫:1', '（大区分 未設定）:1'])
+  assert.deepEqual(ps[0].items.map(i => i.summary), ['登録', '検索'])
+  assert.equal(ps[0].id, 'g:受注')
+  assert.equal(ps[2].id, null)
 })

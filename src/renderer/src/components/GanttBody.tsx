@@ -224,6 +224,29 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       )
       return
     }
+    if (r.kind === 'grp') {
+      // まとめ方の見出し：名前・件数、時間軸は中の課題全体の期間の括弧
+      const sps = r.issues.map(planSpan).filter(x => x != null)
+      const sp = sps.length ? { start: Math.min(...sps.map(x => x.start)), end: Math.max(...sps.map(x => x.end)) } : null
+      rowEls.push(
+        <div key={r.id} className={`rw grp ${r.depth ? 'grp2' : ''}`} style={{ top, width: tableW + tw }}>
+          <div className="cols">
+            <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
+              {!r.depth && <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />}
+            </div>
+            <div className="c name" style={{ width: cols.slice(1).reduce((a, c) => a + c.width, 0) }}>
+              {r.depth > 0 && <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', margin: '0 4px 0 2px' }} onClick={() => p.onToggleCollapse(r.id)} />}
+              <span style={r.none ? { color: 'var(--tx2)', fontWeight: 400 } : undefined}>{r.label}</span>
+              <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; · {r.count}件</span>
+            </div>
+          </div>
+          <div className="tl" style={{ width: tw }}>
+            {sp && <div className="b p par gb" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${r.label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}`} />}
+          </div>
+        </div>
+      )
+      return
+    }
     const is = r.issue
     const sel = p.selected.has(is.key)
     const ps = planSpan(is), ac = actualSpan(is, today)

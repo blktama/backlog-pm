@@ -2,6 +2,7 @@
 import { toDay, type Day } from './date.ts'
 import { forecast, isDone, planSpan } from './bars.ts'
 import type { Issue, Milestone } from './types.ts'
+import { groupTitle, partition, type Grouper } from './grouping.ts'
 
 export { isDone }
 
@@ -17,8 +18,8 @@ export interface PhaseItem {
 }
 
 export interface Phase {
-  /** マイルストーンのID（マイルストーンなしの課題をまとめた行は null） */
-  id: number | null
+  /** マイルストーンのID、まとめ方の値（'g:<値>'）。マイルストーンなし・未設定をまとめた行は null */
+  id: number | string | null
   name: string
   start: Day
   end: Day
@@ -58,8 +59,44 @@ function issueForecast(i: Issue, today: Day): Day | null {
   return forecast(j, today)?.end ?? null
 }
 
-/** 工程の一覧（期日の早い順、マイルストーンなしは最後）。課題がひとつもない工程は期日だけで出す */
-export function buildPhases(issues: Issue[], milestones: Milestone[], today: Day): Phase[] {
+/** 工程1つ（期間・進み・見込み・大きな課題）。m：マイルストーン（期日・開始日・備考）。期間が出せなければ null */
+function makePhase(id: number | string | null, name: string, list: Issue[], today: Day, m?: Milestone): Phase | null {
+  const spans = list.map(planSpan).filter(s => s != null)
+  const due = m?.due ? toDay(m.due) : null
+  const mStart = m?.start ? toDay(m.start) : null
+  const starts = [...spans.map(s => s.start), ...(mStart != null ? [mStart] : [])]
+  const ends = [...spans.map(s => s.end), ...(due != null ? [due] : [])]
+  if (!starts.length && !ends.length) return null
+  // 開始：マイルストーンの開始日があればそれ、なければ課題の最初の開始。期日しかなければ期日の1日
+  const start = mStart ?? (spans.length ? Math.min(...spans.map(s => s.start)) : Math.min(...ends))
+  // 終わり：期日と課題の最後の期限の遅いほう（課題の予定が期日を越えていれば、帯も◆を越えて見せる）
+  // 期日も課題の期限もなく開始日だけなら、開始日の1日として出す
+  const end = ends.length ? Math.max(...ends) : start
+  const fcs = list.map(i => issueForecast(i, today)).filter((d): d is Day => d != null)
+  const fc = fcs.length ? Math.max(...fcs) : null
+  // 大きな課題：親課題か、親がこの工程にない課題
+  const keys = new Set(list.map(i => i.key))
+  const items: PhaseItem[] = []
+  for (const i of list) {
+    if (i.parentKey && keys.has(i.parentKey)) continue
+    const fam = [i, ...list.filter(c => c.parentKey === i.key)]
+    const ss = fam.map(planSpan).filter(s => s != null)
+    if (!ss.length) continue
+    items.push({ key: i.key, summary: i.summary, assignee: i.assignee, start: Math.min(...ss.map(s => s.start)), end: Math.max(...ss.map(s => s.end)), progress: progressOf(fam.length > 1 ? fam.slice(1) : fam) })
+  }
+  items.sort((a, b) => a.start - b.start || a.end - b.end)
+  return {
+    id, name, start: Math.min(start, end), end, due,
+    done: list.filter(isDone).length, all: list.length,
+    progress: progressOf(list),
+    forecast: fc != null && fc > end ? fc : null,
+    memo: m?.description ?? '',
+    items
+  }
+}
+
+/** マイルストーンごとの課題（対象外のマイルストーンに付いた課題は「なし」＝null） */
+function byMilestone(issues: Issue[], milestones: Milestone[]): Map<number | null, Issue[]> {
   const byMs = new Map<number | null, Issue[]>()
   for (const i of issues) {
     const k = i.milestoneId != null && milestones.some(m => m.id === i.milestoneId) ? i.milestoneId : null
@@ -67,52 +104,58 @@ export function buildPhases(issues: Issue[], milestones: Milestone[], today: Day
     if (arr) arr.push(i)
     else byMs.set(k, [i])
   }
+  return byMs
+}
+
+/** 工程の一覧（期日の早い順、マイルストーンなしは最後）。課題がひとつもない工程は期日だけで出す */
+export function buildPhases(issues: Issue[], milestones: Milestone[], today: Day): Phase[] {
+  const byMs = byMilestone(issues, milestones)
   const out: Phase[] = []
-  const make = (id: number | null, name: string, list: Issue[], m?: Milestone): Phase | null => {
-    const spans = list.map(planSpan).filter(s => s != null)
-    const due = m?.due ? toDay(m.due) : null
-    const mStart = m?.start ? toDay(m.start) : null
-    const starts = [...spans.map(s => s.start), ...(mStart != null ? [mStart] : [])]
-    const ends = [...spans.map(s => s.end), ...(due != null ? [due] : [])]
-    if (!starts.length && !ends.length) return null
-    // 開始：マイルストーンの開始日があればそれ、なければ課題の最初の開始。期日しかなければ期日の1日
-    const start = mStart ?? (spans.length ? Math.min(...spans.map(s => s.start)) : Math.min(...ends))
-    // 終わり：期日と課題の最後の期限の遅いほう（課題の予定が期日を越えていれば、帯も◆を越えて見せる）
-    // 期日も課題の期限もなく開始日だけなら、開始日の1日として出す
-    const end = ends.length ? Math.max(...ends) : start
-    const fcs = list.map(i => issueForecast(i, today)).filter((d): d is Day => d != null)
-    const fc = fcs.length ? Math.max(...fcs) : null
-    // 大きな課題：親課題か、親がこの工程にない課題
-    const keys = new Set(list.map(i => i.key))
-    const items: PhaseItem[] = []
-    for (const i of list) {
-      if (i.parentKey && keys.has(i.parentKey)) continue
-      const fam = [i, ...list.filter(c => c.parentKey === i.key)]
-      const ss = fam.map(planSpan).filter(s => s != null)
-      if (!ss.length) continue
-      items.push({ key: i.key, summary: i.summary, assignee: i.assignee, start: Math.min(...ss.map(s => s.start)), end: Math.max(...ss.map(s => s.end)), progress: progressOf(fam.length > 1 ? fam.slice(1) : fam) })
-    }
-    items.sort((a, b) => a.start - b.start || a.end - b.end)
-    return {
-      id, name, start: Math.min(start, end), end, due,
-      done: list.filter(isDone).length, all: list.length,
-      progress: progressOf(list),
-      forecast: fc != null && fc > end ? fc : null,
-      memo: m?.description ?? '',
-      items
-    }
-  }
   for (const m of milestones) {
-    const p = make(m.id, m.name, byMs.get(m.id) ?? [], m)
+    const p = makePhase(m.id, m.name, byMs.get(m.id) ?? [], today, m)
     if (p) out.push(p)
   }
   out.sort((a, b) => a.end - b.end || a.start - b.start)
   const loose = byMs.get(null)
   if (loose?.length) {
-    const p = make(null, 'マイルストーンなし', loose)
+    const p = makePhase(null, 'マイルストーンなし', loose, today)
     if (p) out.push({ ...p, due: null })
   }
   return out
+}
+
+/** 課題の親（親が同じ一覧にあれば親。親のまとめに子を入れるため） */
+const topOf = (list: Issue[]) => {
+  const byKey = new Map(list.map(i => [i.key, i]))
+  return (i: Issue) => (i.parentKey ? byKey.get(i.parentKey) : undefined) ?? i
+}
+
+/** 工程の中を2段目で分ける（開いたときの行を、大きな課題の代わりにまとめにする） */
+function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
+  return partition(list, topOf(list), g).flatMap(({ value, items }) => {
+    const p = makePhase(null, groupTitle(g, value), items, today)
+    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress }] : []
+  })
+}
+
+/**
+ * まとめ方で工程を作る。1段目がマイルストーン（またはなし）なら今までどおりマイルストーンごと、
+ * それ以外は1段目の値ごと（選択肢の順、未設定は最後。子は親のまとめに入る）。
+ * 2段目があれば、開いたときの行は2段目のまとめ（なければ大きな課題）
+ */
+export function buildGroupPhases(issues: Issue[], milestones: Milestone[], g: Grouper[], today: Day): Phase[] {
+  const [g1, g2] = g
+  let groups: { phase: Phase; list: Issue[] }[]
+  if (!g1 || g1.key === 'ms') {
+    const byMs = byMilestone(issues, milestones)
+    groups = buildPhases(issues, milestones, today).map(p => ({ phase: p, list: byMs.get(p.id as number | null) ?? [] }))
+  } else {
+    groups = partition(issues, topOf(issues), g1).flatMap(({ value, items }) => {
+      const p = makePhase(value === null ? null : `g:${value}`, groupTitle(g1, value), items, today)
+      return p ? [{ phase: p, list: items }] : []
+    })
+  }
+  return groups.map(({ phase, list }) => (g2 ? { ...phase, items: subItems(list, g2, today) } : phase))
 }
 
 /** イナズマ線の折れる先：始まっていて終わっていない工程は「開始＋期間×進み」、それ以外は今日（その日の終わりまでを1日と数える） */
