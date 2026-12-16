@@ -6,7 +6,7 @@ import { FIELD_SPEC, errorText, type FieldMap } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
 import { useConnect } from './SetupView.tsx'
 import { SyncSection } from '../components/SettingsSync.tsx'
-import { ACCENTS, useUi } from '../store/ui.ts'
+import { ACCENTS, useUi, type Accent } from '../store/ui.ts'
 import { Seg } from '../components/parts.tsx'
 import type { Space } from '../../../shared/bridge.ts'
 
@@ -72,6 +72,7 @@ export function SettingsView() {
   const { spaces, spaceProjects, projects, users, load } = useData()
   const settings = useSettings()
   const ui = useUi()
+  const [peek, setPeek] = useState<Accent | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   // 表示するプロジェクトの検索（% は何文字でも）
@@ -273,11 +274,17 @@ export function SettingsView() {
             <span className="lk">アクセントカラー</span>
             <div className="accs" role="radiogroup" aria-label="アクセントカラー">
               {ACCENTS.map(a => (
-                <button key={a.id} type="button" role="radio" aria-checked={ui.accent === a.id} className={`acc ${ui.accent === a.id ? 'on' : ''}`} onClick={() => ui.setAccent(a.id)}>
+                <button key={a.id} type="button" role="radio" aria-checked={ui.accent === a.id} className={`acc ${ui.accent === a.id ? 'on' : ''}`} onClick={() => ui.setAccent(a.id)}
+                  onMouseEnter={() => setPeek(a.id)} onMouseLeave={() => setPeek(null)} onFocus={() => setPeek(a.id)} onBlur={() => setPeek(null)}>
                   <i data-accent={a.id} />{a.label}
                 </button>
               ))}
             </div>
+          </div>
+          {/* プレビュー：色見本にマウスを乗せるとその色、離すと選んでいる色。明るさは今の表示 */}
+          <div className="look">
+            <span className="lk" />
+            <AccentPreview accent={peek ?? ui.accent} />
           </div>
           <div className="look">
             <span className="lk">初期値に戻す</span>
@@ -290,5 +297,37 @@ export function SettingsView() {
         <p className="ver">Backlog PM {__APP_VERSION__}　·　設定は変えるとすぐ保存されます</p>
       </div>
     </main>
+  )
+}
+
+/**
+ * アクセントカラーのプレビュー（ガントの一部を小さく）。アクセントで変わるもの（選択中の行・今日の線・リンク・入力中の枠・編集中のセル）と、
+ * 変わらないもの（状態とバーの色・主ボタン・チェック・切り替え）を本物と同じ色で見せる
+ */
+function AccentPreview({ accent }: { accent: Accent }) {
+  const rows: [string, string, string, number, number, boolean][] = [
+    ['DB設計', '処理済み', 'var(--st-fixed)', 4, 30, false],
+    ['画面設計', '処理中', 'var(--st-run)', 20, 42, true],
+    ['帳票設計', '未対応', 'var(--st-open)', 44, 30, false]
+  ]
+  return (
+    <div className="accprev" data-accent={accent} aria-hidden="true">
+      <div className="pv-bar">
+        <span className="pv-seg"><b className="on">ガント</b><b>大線表</b></span>
+        <span className="pv-in">検索</span>
+        <span className="pv-link">Backlogで開く</span>
+        <span className="pv-btn">課題を追加</span>
+      </div>
+      <div className="pv-ms"><span style={{ color: 'var(--ms)', marginRight: 6 }}>◆</span>基本設計完了</div>
+      {rows.map(([name, st, color, left, width, sel]) => (
+        <div key={name} className={`pv-row ${sel ? 'sel' : ''}`}>
+          <span className={`pv-ck ${sel ? 'on' : ''}`} />
+          <span className="pv-nm"><span className={sel ? 'pv-ed' : ''}>{name}</span></span>
+          <span className="pv-st" style={{ background: color }}>{st}</span>
+          <span className="pv-tl"><i style={{ left: `${left}%`, width: `${width}%`, background: color }} /></span>
+        </div>
+      ))}
+      <i className="pv-today" />
+    </div>
   )
 }

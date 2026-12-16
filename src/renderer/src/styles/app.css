@@ -771,6 +771,25 @@ html.side-drag .app{transition:none}
 .set .acc{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--tx);cursor:pointer;font:inherit}
 .set .acc i{width:12px;height:12px;border-radius:50%;background:var(--accent)}
 .set .acc.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+/* アクセントカラーのプレビュー */
+.set .accprev{position:relative;width:420px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden;font-size:11.5px}
+.accprev .pv-bar{display:flex;align-items:center;gap:10px;height:32px;box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--line)}
+.accprev .pv-seg{display:inline-flex;background:var(--hover);border-radius:6px;padding:2px}
+.accprev .pv-seg b{font-weight:500;padding:1px 8px;border-radius:5px;color:var(--tx2)}
+.accprev .pv-seg b.on{background:var(--panel);color:var(--tx);box-shadow:0 0 0 1px var(--line)}
+.accprev .pv-link{color:var(--accent);margin-left:auto}
+.accprev .pv-btn{background:var(--ink);color:var(--on-ink);border-radius:5px;padding:2px 8px}
+.accprev .pv-ms{height:22px;display:flex;align-items:center;padding-left:28px;font-weight:600;background:color-mix(in srgb,var(--ms) 16%,var(--panel))}
+.accprev .pv-row{display:grid;grid-template-columns:28px 76px 64px 1fr;align-items:center;height:26px;border-top:1px solid var(--rowline)}
+.accprev .pv-row.sel{background:var(--sel)}
+.accprev .pv-ck{width:11px;height:11px;margin-left:9px;border:1px solid var(--line2);border-radius:3px}
+.accprev .pv-ck.on{background:var(--ink);border-color:var(--ink)}
+.accprev .pv-in{height:20px;display:inline-flex;align-items:center;padding:0 6px;border:1px solid var(--accent);border-radius:5px;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 13%,transparent);color:var(--tx3);width:90px}
+.accprev .pv-ed{box-shadow:inset 0 0 0 1.5px var(--accent);border-radius:4px;padding:0 4px;width:fit-content}
+.accprev .pv-st{color:#fff;border-radius:9px;padding:0 6px;font-size:10.5px;width:fit-content}
+.accprev .pv-tl{position:relative;height:100%}
+.accprev .pv-tl i{position:absolute;top:8px;height:9px;border-radius:3px}
+.accprev .pv-today{position:absolute;top:32px;bottom:0;left:calc(168px + (100% - 168px) * .5);border-left:1.5px solid var(--accent)}
 .set p.syncm{margin:10px 0 0;display:flex;align-items:center;gap:5px;overflow-wrap:anywhere}
 .set p.syncm i{color:var(--ok)}
 .setup .syncst{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--tx2)}
