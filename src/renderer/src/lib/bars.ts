@@ -61,9 +61,11 @@ export interface Forecast {
 export function forecast(i: Issue, today: Day): Forecast | null {
   if (i.actualEnd || isDone(i) || !i.start || !i.due) return null
   const ps = toDay(i.start), pe = toDay(i.due)
-  const started = !!i.actualStart
+  // 処理中なのに実績開始日が空（Backlogの画面で状態だけ変えたなど）は、予定どおり始めたものとして数える
+  // （今日から始めたとみなすと、処理中なのに見込みが大きく延びてしまうため）
+  const started = !!i.actualStart || i.status === '処理中'
   if (!started && today <= ps) return null
-  const from = nextBizOrSame(started ? toDay(i.actualStart!) : today)
+  const from = nextBizOrSame(i.actualStart ? toDay(i.actualStart) : started ? ps : today)
   const end = Math.max(addBiz(from, bizDays(ps, pe) - 1), today)
   const drawFrom = started ? today + 1 : nextBizOrSame(today)
   return { end, draw: drawFrom <= end ? { start: drawFrom, end } : null }

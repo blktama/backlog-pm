@@ -85,3 +85,17 @@ test('まとめ方：1段目の値ごとの工程（選択肢の順、未設定�
   assert.equal(ps[0].id, 'g:受注')
   assert.equal(ps[2].id, null)
 })
+
+test('イナズマ線：期日が先でも、課題の予定でいうと済んだ日の分で折れる（期日に引っ張られない）', () => {
+  // 期日は半年先。課題は12月中の3件で、2件済み・最後の1件（12/14〜12/18）が未着手
+  const m: Milestone = { id: 1, projectKey: 'K', name: 'P2', due: '2027-07-30', start: null }
+  const list = [
+    is('a', { milestoneId: 1, status: '完了', start: '2026-11-02', due: '2026-11-06', estimatedHours: 10 }),
+    is('b', { milestoneId: 1, status: '完了', start: '2026-11-09', due: '2026-11-13', estimatedHours: 10 }),
+    is('c', { milestoneId: 1, start: '2026-11-30', due: '2026-12-04', estimatedHours: 10 })
+  ]
+  const [p] = buildPhases(list, [m], T)
+  // 帯×進み（2/3）なら翌年3月あたりまで前に折れていたが、課題の予定では b の終わり（11/13の終わり）
+  assert.ok(Math.abs(p.at - toDay('2026-11-14')) < 0.01)
+  assert.ok(p.at < T)
+})

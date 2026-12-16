@@ -39,7 +39,7 @@ export interface BIssue {
   estimatedHours: number | null
   actualHours: number | null
   parentIssueId: number | null
-  customFields?: { id: number; value: unknown; otherValue?: string | null }[]
+  customFields?: { id: number; name?: string; value: unknown; otherValue?: string | null }[]
 }
 
 /** カスタム属性の対応付け（属性のID。なければnull） */
@@ -119,8 +119,34 @@ export function toIssue(raw: BIssue, projectKey: string, idToKey: Map<number, st
     issueType: raw.issueType?.name ?? null,
     categories: (raw.category ?? []).map(c => c.name),
     priority: raw.priority ? PRIORITY[raw.priority.id] ?? null : null,
-    attrs: listAttrs(raw)
+    attrs: listAttrs(raw),
+    cf: fieldTexts(raw)
   }
+}
+
+/** カスタム属性の値を表に出す文字にする（属性の名前→文字。空は入れない） */
+export function fieldTexts(raw: Pick<BIssue, 'customFields'>): Record<string, string> | undefined {
+  const out: Record<string, string> = {}
+  for (const f of raw.customFields ?? []) {
+    if (!f.name) continue
+    const t = fieldText(f.value, f.otherValue)
+    if (t) out[f.name] = t
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+function fieldText(v: unknown, other?: string | null): string {
+  const one = (x: unknown): string => {
+    if (x == null) return ''
+    if (typeof x === 'number') return String(x)
+    // 日付の属性は 'YYYY-MM-DD' か 'YYYY-MM-DDT00:00:00Z' で来る。複数行の文字は1行目だけ
+    if (typeof x === 'string') return /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/.test(x) ? x.slice(0, 10).replaceAll('-', '/') : x.split('\n')[0]
+    if (typeof x === 'object' && 'name' in x && typeof (x as { name: unknown }).name === 'string') return (x as { name: string }).name
+    return ''
+  }
+  const parts = (Array.isArray(v) ? v.map(one) : [one(v)]).filter(Boolean)
+  if (other) parts.push(other)
+  return parts.join('、')
 }
 
 /** 1つだけ選ぶリスト（単一リスト・ラジオ）の値：項目の名前。複数選ぶもの（配列）は入れない */

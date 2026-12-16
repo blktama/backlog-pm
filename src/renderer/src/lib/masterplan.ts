@@ -15,6 +15,8 @@ export interface PhaseItem {
   end: Day
   /** 進み（0〜1） */
   progress: number
+  /** イナズマ線の折れる先（2段目のまとめ。なければ期間×進み） */
+  at?: number
 }
 
 export interface Phase {
@@ -34,6 +36,8 @@ export interface Phase {
   /** 備考（マイルストーンの説明） */
   memo: string
   items: PhaseItem[]
+  /** イナズマ線の折れる先（課題の予定でいうと、どの日の分まで済んだか） */
+  at: number
 }
 
 /**
@@ -85,10 +89,13 @@ function makePhase(id: number | string | null, name: string, list: Issue[], toda
     items.push({ key: i.key, summary: i.summary, assignee: i.assignee, start: Math.min(...ss.map(s => s.start)), end: Math.max(...ss.map(s => s.end)), progress: progressOf(fam.length > 1 ? fam.slice(1) : fam) })
   }
   items.sort((a, b) => a.start - b.start || a.end - b.end)
+  const progress = progressOf(list)
+  const s0 = Math.min(start, end)
   return {
-    id, name, start: Math.min(start, end), end, due,
+    id, name, start: s0, end, due,
     done: list.filter(isDone).length, all: list.length,
-    progress: progressOf(list),
+    progress,
+    at: s0 > today || progress >= 1 ? today + 0.5 : earnedDay(list) ?? zigDay(s0, end, progress, today),
     forecast: fc != null && fc > end ? fc : null,
     memo: m?.description ?? '',
     items
@@ -134,7 +141,7 @@ const topOf = (list: Issue[]) => {
 function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
   return partition(list, topOf(list), g).flatMap(({ value, items }) => {
     const p = makePhase(null, groupTitle(g, value), items, today)
-    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress }] : []
+    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at }] : []
   })
 }
 
@@ -156,6 +163,34 @@ export function buildGroupPhases(issues: Issue[], milestones: Milestone[], g: Gr
     })
   }
   return groups.map(({ phase, list }) => (g2 ? { ...phase, items: subItems(list, g2, today) } : phase))
+}
+
+/**
+ * 課題の予定でいうと、どの日の分まで済んだか（アーンドスケジュール）。
+ * 済んだ量（予定時間の重み）が、予定を日割りで積み上げた量に追いつく日。
+ * 工程の帯（マイルストーンの期日まで伸びる）ではなく課題の予定で測るので、まだ課題になっていない期間に引っ張られない。
+ * 親（子を持つ課題）は子と二重に数えないよう除く。予定日のない課題は数えない。数える課題がなければ null
+ */
+export function earnedDay(list: Issue[]): number | null {
+  const parents = new Set(list.flatMap(i => (i.parentKey ? [i.parentKey] : [])))
+  const leaves = list.flatMap(i => { const s = planSpan(i); return s && !parents.has(i.key) ? [{ i, s }] : [] })
+  if (!leaves.length) return null
+  const known = leaves.map(x => x.i.estimatedHours).filter((h): h is number => h != null && h > 0)
+  const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1
+  const w = (i: Issue) => (i.estimatedHours != null && i.estimatedHours > 0 ? i.estimatedHours : avg)
+  const total = leaves.reduce((a, x) => a + w(x.i), 0)
+  const earned = leaves.filter(x => isDone(x.i)).reduce((a, x) => a + w(x.i), 0)
+  // 位置 x（その日の始まり＝日、終わり＝日＋1）までに予定していた量
+  const planned = (x: number) => leaves.reduce((a, { i, s }) => a + w(i) * Math.min(1, Math.max(0, (x - s.start) / (s.end - s.start + 1))), 0)
+  let lo = Math.min(...leaves.map(x => x.s.start)), hi = Math.max(...leaves.map(x => x.s.end)) + 1
+  if (earned <= 0) return lo
+  if (earned >= total) return hi
+  for (let k = 0; k < 40; k++) {
+    const mid = (lo + hi) / 2
+    if (planned(mid) < earned) lo = mid
+    else hi = mid
+  }
+  return hi
 }
 
 /** イナズマ線の折れる先：始まっていて終わっていない工程は「開始＋期間×進み」、それ以外は今日（その日の終わりまでを1日と数える） */
@@ -191,7 +226,7 @@ export function projectLine(phases: Phase[], today: Day): ProjectLine | null {
     all: phases.reduce((a, p) => a + p.all, 0),
     forecast: fc != null && fc > end ? fc : null,
     current,
-    at: current ? zigDay(current.start, current.end, current.progress, today) : today + 0.5,
+    at: current ? current.at : today + 0.5,
     phases
   }
 }

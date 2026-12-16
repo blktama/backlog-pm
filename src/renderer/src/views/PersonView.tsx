@@ -8,14 +8,14 @@ import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { useIssueEdit } from './useIssueEdit.tsx'
 import { useCrossIssues, useExternalFor, useIssueUrl, useProjectInfo } from '../components/PersonPanel.tsx'
 import { Blank, SkeletonRows } from '../components/states.tsx'
-import { refresh, today, useData } from '../store/data.ts'
+import { ensureExtMeta, refresh, today, useData } from '../store/data.ts'
 import { MAC } from '../store/mode.ts'
 import { useUi } from '../store/ui.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
 import { buildRows, NO_FILTERS, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
-import { CHECK_W, COL_DEFS, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
+import { CHECK_W, COL_DEFS, colDef, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
 import { bucket, heat, SQ_COLORS, weekStarts } from '../lib/load.ts'
 
 /** 負荷を出す週数（半年） */
@@ -27,7 +27,10 @@ export function PersonView({ name }: { name: string }) {
   const ready = useData(s => s.ready)
   const me = useData(s => s.spaces[0]?.userName)
   const allIssues = useData(s => s.issues)
-  const allMilestones = useData(s => s.milestones)
+  // 登録外のプロジェクトのマイルストーンは、書き込みに要る情報を読んだあとから出る
+  const regMilestones = useData(s => s.milestones)
+  const extMilestones = useData(s => s.ext.milestones)
+  const allMilestones = useMemo(() => [...regMilestones, ...(extMilestones ?? [])], [regMilestones, extMilestones])
   const cross = useCrossIssues()
   useExternalFor([name])
   const info = useProjectInfo()
@@ -37,11 +40,11 @@ export function PersonView({ name }: { name: string }) {
   // 列：プロジェクトのガントで選んでいる列と同じ（担当はみな同じ人なので出さない）
   const nameW = Number.isFinite(ui.nameWidth) ? Math.min(NAME_MAX, Math.max(NAME_MIN, ui.nameWidth)) : NAME_W
   const cols = useMemo<Col[]>(() => {
-    const vis: string[] = visibleCols(ui.columns, false).filter(c => c !== 'assignee')
+    const vis = visibleCols(ui.columns, false).filter(c => c !== 'assignee')
     const out: Col[] = [{ id: 'check', label: '', width: CHECK_W }]
     if (vis.includes('key')) out.push({ id: 'key', label: 'キー', width: COL_DEFS[0].width })
     out.push({ id: 'name', label: '件名', width: nameW })
-    for (const d of COL_DEFS) if (d.id !== 'key' && vis.includes(d.id)) out.push({ id: d.id, label: d.label, width: d.width })
+    for (const id of vis) if (id !== 'key') out.push({ id, ...colDef(id) })
     return out
   }, [ui.columns, nameW])
   const TABLE_W = cols.reduce((a, c) => a + c.width, 0) + 1
@@ -183,10 +186,16 @@ export function PersonView({ name }: { name: string }) {
   const weeks = useMemo(() => weekStarts(mondayOf(today), WEEKS), [])
   const cells = useMemo(() => heat(mine, [name], weeks).get(name) ?? [], [mine, name, weeks])
 
-  // 編集：プロジェクトのガントと同じ操作（課題ごとにそのプロジェクトの選択肢で変える）。登録外のプロジェクトの課題は表示だけ
+  // 編集：プロジェクトのガントと同じ操作（課題ごとにそのプロジェクトの選択肢で変える）
   const urlOf = useIssueUrl()
+  // 登録外のプロジェクトの課題も、書き込みに要る情報（状態・メンバーなど）をそのプロジェクトの分だけ読んでから変えられる
   const projects = useData(s => s.projects)
-  const editKeys = useMemo(() => new Set(groups.map(g => g[0]).filter(k => projects.some(p => p.key === k))), [groups, projects])
+  const extProjects = useData(s => s.ext.projects)
+  const editKeys = useMemo(() => new Set(groups.map(g => g[0]).filter(k => projects.some(p => p.key === k) || extProjects.some(p => p.key === k))), [groups, projects, extProjects])
+  const loads = useData(s => s.load)
+  useEffect(() => {
+    for (const k of editKeys) if (!projects.some(p => p.key === k) && !loads[k]) void ensureExtMeta(k)
+  }, [editKeys, projects, loads])
   const wrapRef = useRef<HTMLDivElement>(null)
   const ed = useIssueEdit({
     projectKeys: editKeys, shown: mine, selected, setSelected, toggleSelect, scroller, wrapRef, tableRef, dragRef, ppd, names, msNames,

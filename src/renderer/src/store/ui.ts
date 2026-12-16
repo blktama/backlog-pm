@@ -155,6 +155,9 @@ const keyOf = (s: Screen): string | null => (s.kind === 'gantt' || s.kind === 'p
 /** 今の検索条件を、そのプロジェクトの設定にしまう */
 const stash = (s: UiState, key: string): Record<string, GanttPrefs> => ({ ...s.gantt, [key]: { ...DEFAULT_GANTT, ...s.gantt[key], filters: s.filters, view: s.view } })
 
+/** 初めて開くプロジェクトの条件：完了以外（未対応・処理中・処理済み） */
+const FIRST_FILTERS: Filters = { ...NO_FILTERS, statuses: ['未対応', '処理中', '処理済み'] }
+
 const DEMO_FILTERS: Filters = {
   ...NO_FILTERS,
   assignees: ['佐藤 健', '田中 翔', '鈴木 美咲', '高橋 由衣'],
@@ -183,11 +186,12 @@ export const useUi = create<UiState>()(
       rail: false,
       theme: 'light',
       overlay: false,
-      forecast: true,
+      // 既定は「予定と実績のみ」（見込みは必要なときに出す）
+      forecast: false,
       flat: false,
       view: DEMO ? '設計フェーズ' : null,
       views: DEMO ? DEMO_VIEWS : [],
-      filters: DEMO ? DEMO_FILTERS : NO_FILTERS,
+      filters: DEMO ? DEMO_FILTERS : FIRST_FILTERS,
       columns: DEFAULT_COLUMNS,
       nameWidth: NAME_W,
       sideWidth: SIDE_W,
@@ -208,14 +212,14 @@ export const useUi = create<UiState>()(
       // 大線表の表示を変えたら、選んでいた大線表の保存した表示からは外れる
       setPlan: p => set(s => ({ plan: { ...DEFAULT_PLAN, ...s.plan, ...p }, ...(s.views.find(v => v.name === s.view)?.screen === 'planAll' && !('open' in p && Object.keys(p).length === 1) ? { view: null } : {}) })),
       // 検索条件はプロジェクトごとに覚える：離れるプロジェクトに今の条件をしまい、開くプロジェクトの条件を出す
-      // （初めて開くプロジェクトは条件なし。保存した表示を選ぶと、そのプロジェクトの条件はそれで上書き）
+      // （初めて開くプロジェクトは完了以外。保存した表示を選ぶと、そのプロジェクトの条件はそれで上書き）
       setScreen: screen =>
         set(s => {
           const from = keyOf(s.screen), to = keyOf(screen)
           if (from === to || !to) return { screen, ...(from && from !== to ? { gantt: stash(s, from) } : {}) }
           const gantt = from ? stash(s, from) : s.gantt
           const m = gantt[to]
-          return { screen, gantt, filters: m?.filters ? { ...NO_FILTERS, ...m.filters } : NO_FILTERS, view: m?.filters ? (m.view ?? null) : null }
+          return { screen, gantt, filters: m?.filters ? { ...NO_FILTERS, ...m.filters } : FIRST_FILTERS, view: m?.filters ? (m.view ?? null) : null }
         }),
       toggleRail: () => set(s => ({ rail: !s.rail })),
       toggleTheme: () => set(s => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),

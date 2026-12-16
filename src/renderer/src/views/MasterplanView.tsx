@@ -145,7 +145,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     let y = 0
     for (const l of lines) {
       const h = hOf(l)
-      const at = l.kind === 'project' ? l.line.at : l.kind === 'phase' ? zigDay(l.p.start, l.p.end, l.p.id == null ? 1 : l.p.progress, today) : zigDay(l.it.start, l.it.end, l.it.progress, today)
+      const at = l.kind === 'project' ? l.line.at : l.kind === 'phase' ? (l.p.id == null ? today + 0.5 : l.p.at) : l.it.at ?? zigDay(l.it.start, l.it.end, l.it.progress, today)
       const mid = l.kind === 'project' ? 27 : h / 2
       pts.push(`${tx},${y}`, `${x(at)},${y + mid}`, `${tx},${y + h}`)
       y += h

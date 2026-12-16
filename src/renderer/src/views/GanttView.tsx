@@ -17,8 +17,8 @@ import { type Day, dow, fmtMD, mondayOf, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
 import { buildRows, effectiveFilters, matches, MISSING_LABEL, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
-import { planSpan } from '../lib/bars.ts'
-import { CHECK_W, COL_DEFS, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
+import { isDone, planSpan } from '../lib/bars.ts'
+import { CHECK_W, COL_DEFS, colDef, customCol, isCustomCol, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useIssueEdit, useShownIssues } from './useIssueEdit.tsx'
@@ -69,6 +69,13 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const zoom: Zoom = ZOOMS.includes(prefs.zoom) ? prefs.zoom : 'week'
   const ppd = PPD[zoom]
 
+  // 列にできるカスタム属性の名前（実績日・先行課題は開始・終了の列や矢印で出すので除く）
+  const colLoad = useData(s => s.load[projectKey])
+  const fieldNames = useMemo(() => {
+    const m = colLoad?.map
+    const used = new Set([m?.actualStart, m?.actualEnd, m?.predecessors].filter(x => x != null))
+    return (colLoad?.fields ?? []).filter(f => !used.has(f.id)).map(f => f.name)
+  }, [colLoad])
   // 表の列（チェック・キー・件名・選んだ列）。たたむとキーと件名だけ
   const nameW = Number.isFinite(ui.nameWidth) ? Math.min(NAME_MAX, Math.max(NAME_MIN, ui.nameWidth)) : NAME_W
   const cols = useMemo<Col[]>(() => {
@@ -76,9 +83,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     const out: Col[] = [{ id: 'check', label: '', width: CHECK_W }]
     if (vis.includes('key')) out.push({ id: 'key', label: 'キー', width: COL_DEFS[0].width })
     out.push({ id: 'name', label: '件名', width: nameW })
-    for (const d of COL_DEFS) if (d.id !== 'key' && vis.includes(d.id)) out.push({ id: d.id, label: d.label, width: d.width })
+    // カスタム属性の列は、このプロジェクトに同じ名前の属性があるときだけ
+    for (const id of vis) if (id !== 'key' && (!isCustomCol(id) || fieldNames.includes(id.slice(2)))) out.push({ id, ...colDef(id) })
     return out
-  }, [ui.columns, ui.folded, nameW])
+  }, [ui.columns, ui.folded, nameW, fieldNames])
   /** 表の幅（列の合計＋右側の区切り線1px） */
   const TABLE_W = cols.reduce((a, c) => a + c.width, 0) + 1
   // スクロールやホイールの処理（一度だけ登録）から今の幅を読むため
@@ -113,12 +121,25 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     () => buildRows(disp, milestones, filters, { flat: ui.flat, collapsed, today, me, statusOrder, group: groupers }),
     [disp, milestones, filters, ui.flat, collapsed, me, statusOrder, groupers]
   )
-  // 開いたときの位置：表示条件に合う課題のうち、一番古い予定の開始日（なければ今週の月曜）
+  // 開いたときの位置：表示条件に合う課題のうち、完了していないものの一番古い予定の開始日。
+  // 親は期間が長いので使わず、完了していない子で決める（たたんでいても）。全部完了なら完了も含めて一番古い開始日、なければ今週の月曜
   const origin = useMemo(() => {
-    let min = Infinity
-    for (const r of rows) if (r.kind === 'issue') { const ps = planSpan(r.issue); if (ps && ps.start < min) min = ps.start }
-    return Number.isFinite(min) ? min : mondayOf(today)
-  }, [rows])
+    let open = Infinity, all = Infinity
+    const at = (i: Issue, done: boolean) => {
+      const ps = planSpan(i)
+      if (!ps) return
+      all = Math.min(all, ps.start)
+      if (!done) open = Math.min(open, ps.start)
+    }
+    const kids = new Map<string, Issue[]>()
+    for (const c of disp) if (c.parentKey) kids.set(c.parentKey, [...(kids.get(c.parentKey) ?? []), c])
+    for (const r of rows) {
+      if (r.kind !== 'issue') continue
+      if (!r.sum) { at(r.issue, isDone(r.issue)); continue }
+      for (const c of kids.get(r.issue.key) ?? []) at(c, isDone(c))
+    }
+    return Number.isFinite(open) ? open : Number.isFinite(all) ? all : mondayOf(today)
+  }, [rows, disp])
   const hasRows = rows.some(r => r.kind === 'issue')
   const scroller = useRef<HTMLDivElement>(null)
   // left/top：スクロール位置、width：時間軸部分の幅、height：見えている高さ
@@ -621,6 +642,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <div className="t">表示する列</div>
           {COL_DEFS.map(d => (
             <MenuItem key={d.id} check={ui.columns.includes(d.id)} onClick={() => ui.toggleColumn(d.id)}>{d.menu}</MenuItem>
+          ))}
+          {fieldNames.length > 0 && <div className="t">このプロジェクトの属性</div>}
+          {fieldNames.map(n => (
+            <MenuItem key={n} check={ui.columns.includes(customCol(n))} onClick={() => ui.toggleColumn(customCol(n))}>{n}</MenuItem>
           ))}
           <div className="sep" />
           <MenuItem icon={ui.folded ? 'layout-sidebar-left-expand' : 'layout-sidebar-left-collapse'} note={keyLabel('\\')} onClick={run(() => ui.setFolded(!ui.folded))}>

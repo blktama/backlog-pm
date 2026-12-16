@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { toDay, toIso, localToday } from '../lib/date.ts'
 import type { Issue, Milestone, Project, StatusName } from '../lib/types.ts'
 import {
-  mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
+  fieldTexts, mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
   type BCustomField, type BIssue, type BProject, type BUser, type BVersion, type FieldMap
 } from '../lib/backlog.ts'
 import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, parseHours, PRIORITY_ID, withActuals, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
@@ -48,7 +48,7 @@ export interface Meta { projectId: number; users: { id: number; name: string }[]
 export interface SaveState { total: number; done: number; running: boolean; failed: Failed[] }
 
 /** 左メニューに登録していないプロジェクト（メンバー画面で、メンバーが担当している課題を数えるため） */
-export interface ExtProject { key: string; name: string; host?: string }
+export interface ExtProject { key: string; name: string; host?: string; id?: number }
 export interface ExtState {
   state: 'idle' | 'loading' | 'ok' | 'error'
   issues: Issue[]
@@ -56,6 +56,8 @@ export interface ExtState {
   error?: ApiError
   /** 読んだ人（この人たちの、完了以外の課題を読んである） */
   people?: string[]
+  /** 書き込みに要る情報を読んだ登録外のプロジェクトのマイルストーン */
+  milestones?: Milestone[]
 }
 
 /** スペースの、参加しているプロジェクト（設定画面の一覧） */
@@ -292,6 +294,8 @@ async function loadSpaces(): Promise<void> {
     issues: st.issues.filter(i => keys.has(i.projectKey)),
     milestones: st.milestones.filter(m => keys.has(m.projectKey)),
     load: Object.fromEntries(Object.entries(st.load).filter(([k]) => keys.has(k))),
+    // 登録したプロジェクトの課題は登録外に残さない（同じ課題が二重になって編集の対象が食い違わないように）
+    ext: { ...st.ext, issues: st.ext.issues.filter(i => !keys.has(i.projectKey)), projects: st.ext.projects.filter(p => !keys.has(p.key)) },
     members: unionMembers(projects, st.users)
   }))
 }
@@ -396,6 +400,8 @@ export function moveProject(from: string, to: string, after: boolean): void {
  */
 async function fetchExternal(people: string[]): Promise<{ issues: Issue[]; projects: ExtProject[] }> {
   const st = get()
+  // 書き込み中・保存済みの値を、取得の古い値で戻さないため（登録したプロジェクトと同じ）
+  const started = Date.now()
   const issues: Issue[] = []
   const projects: ExtProject[] = []
   if (DEMO) {
@@ -421,16 +427,94 @@ async function fetchExternal(people: string[]): Promise<{ issues: Issue[]; proje
     const known = new Set(st.projects.map(p => p.key))
     const outside = raws.filter(r => r.projectId == null || !registered.has(r.projectId))
     const idToKey = new Map(outside.map(r => [r.id, r.issueKey]))
+    for (const r of outside) {
+      const key = r.issueKey.slice(0, r.issueKey.lastIndexOf('-'))
+      if (known.has(key)) continue
+      if (!idMaps.has(key)) idMaps.set(key, new Map())
+      idMaps.get(key)!.set(r.id, r.issueKey)
+      extRaw.set(r.issueKey, { raw: r, at: started })
+    }
     const list = st.spaceProjects[sp.origin]?.list ?? []
     for (const r of outside) {
       const key = r.issueKey.slice(0, r.issueKey.lastIndexOf('-'))
       // 別のスペースの同じキーの登録済みプロジェクトとは混ぜない
       if (known.has(key)) continue
-      issues.push(toIssue(r, key, idToKey, emptyMap))
-      if (!projects.some(p => p.key === key)) projects.push({ key, name: list.find(p => p.id === r.projectId)?.name ?? key, host: sp.host })
+      // 属性の読み方は取得し終えた時点のもの（取得中に読み方が分かっても空で作らない）
+      issues.push(overlay(toIssue(r, key, idToKey, get().load[key]?.map ?? emptyMap), started))
+      if (!projects.some(p => p.key === key)) projects.push({ key, name: list.find(p => p.id === r.projectId)?.name ?? key, host: sp.host, id: r.projectId ?? undefined })
     }
   }
   return { issues, projects }
+}
+
+/** 登録外の課題の生の値（書き込みに要る属性の読み方が分かったら作り直す） */
+const extRaw = new Map<string, { raw: BIssue; at: number }>()
+const extMetaPending = new Map<string, Promise<boolean>>()
+
+/**
+ * 登録外のプロジェクトの、書き込みに要る情報（状態・メンバー・種別・マイルストーン・属性）を読む。
+ * 人の画面で登録外の課題を出したときに、プロジェクトごとに1回だけ（すべて再取得したら読み直す）
+ */
+export function ensureExtMeta(pk: string): Promise<boolean> {
+  const s = get()
+  if (s.meta[pk] && s.load[pk]?.state === 'ok') return Promise.resolve(true)
+  const p = s.ext.projects.find(x => x.key === pk)
+  if (!p || s.projects.some(x => x.key === pk)) return Promise.resolve(false)
+  const running = extMetaPending.get(pk)
+  if (running) return running
+  if (DEMO) {
+    set(st => ({
+      meta: { ...st.meta, [pk]: demoMeta(pk, 90 + st.ext.projects.indexOf(p)) },
+      load: { ...st.load, [pk]: { state: 'ok', fetchedAt: Date.now(), fields: [], map: resolveMap(undefined, []) } }
+    }))
+    return Promise.resolve(true)
+  }
+  const origin = s.spaces.find(x => x.host === p.host)?.origin
+  const id = p.id
+  if (!origin || id == null) return Promise.resolve(false)
+  const job = (async () => {
+    set(st => ({ load: { ...st.load, [pk]: { state: 'loading' } } }))
+    try {
+      try {
+        const [versions, fields, users, statuses, types] = await Promise.all([
+          call<BVersion[]>(origin, `/api/v2/projects/${id}/versions`),
+          call<BCustomField[]>(origin, `/api/v2/projects/${id}/customFields`),
+          call<BUser[]>(origin, `/api/v2/projects/${id}/users`),
+          call<{ id: number; name: string; color?: string }[]>(origin, `/api/v2/projects/${id}/statuses`),
+          call<{ id: number; name: string }[]>(origin, `/api/v2/projects/${id}/issueTypes`)
+        ])
+        const meta: Meta = {
+          projectId: id,
+          users: users.map(u => ({ id: u.id, name: u.name })),
+          statuses: statuses.map(x => ({ id: x.id, name: STD_STATUS[x.id] ?? x.name, color: STD_STATUS[x.id] ? undefined : x.color })),
+          types: types.map(t => ({ id: t.id, name: t.name }))
+        }
+        const map = resolveMap(useSettings.getState().maps[mapKey(origin, id)], fields)
+        const ids = idMaps.get(pk) ?? new Map<number, string>()
+        set(st => ({
+          meta: { ...st.meta, [pk]: meta },
+          load: { ...st.load, [pk]: { state: 'ok', fetchedAt: Date.now(), fields, map } },
+          ext: {
+            ...st.ext,
+            milestones: [...(st.ext.milestones ?? []).filter(m => m.projectKey !== pk), ...toMilestones(versions, pk)],
+            // 実績日などの属性の読み方が分かったので、課題を作り直す（空のまま書き込むと実績日を今日で上書きしてしまうため）
+            issues: st.ext.issues.map(i => {
+              const r = i.projectKey === pk ? extRaw.get(i.key) : undefined
+              return r ? overlay(toIssue(r.raw, pk, ids, map), r.at) : i
+            })
+          }
+        }))
+        return true
+      } catch (e) {
+        set(st => ({ load: { ...st.load, [pk]: { state: 'error', error: asError(e) } } }))
+        return false
+      }
+    } finally {
+      extMetaPending.delete(pk)
+    }
+  })()
+  extMetaPending.set(pk, job)
+  return job
 }
 
 /** 読み直したら（replace）前の読み込みの結果は捨てる */
@@ -526,16 +610,28 @@ const base = new Map<string, Edit>()
 function setIssues(edits: Edit[]): void {
   const m = new Map<string, Edit>()
   for (const e of edits) m.set(e.key, mergeEdit(m.get(e.key) ?? { key: e.key }, e))
-  set(s => ({
-    issues: s.issues.map(i => {
+  set(s => {
+    const one = (i: Issue) => {
       const e = m.get(i.key)
       if (!e) return i
       const n = applyEdit(i, e)
       // 状態を変えたら色も合わせる（追加した状態はBacklogの色）
       if ('status' in e) n.statusColor = s.meta[i.projectKey]?.statuses.find(x => x.name === e.status)?.color
       return n
-    })
-  }))
+    }
+    return { issues: s.issues.map(one), ext: { ...s.ext, issues: s.ext.issues.map(one) } }
+  })
+}
+
+/** 変えられる課題（登録したプロジェクトと、登録外の課題） */
+const editableIssues = (): Issue[] => { const s = get(); return [...s.issues, ...s.ext.issues] }
+/** 課題のプロジェクト（登録外は人の画面で読んだもの） */
+function projectFor(pk: string | undefined): Project | undefined {
+  const s = get()
+  const p = s.projects.find(x => x.key === pk)
+  if (p) return p
+  const x = s.ext.projects.find(e => e.key === pk)
+  return x && { key: x.key, name: x.name, host: x.host, id: x.id, color: 'var(--tx3)' }
 }
 
 /** 書き込みに使う情報（担当者・状態のID、課題キー→ID、先行課題の属性） */
@@ -557,7 +653,7 @@ export function projectMeta(projectKey: string): ProjectMeta | null {
  */
 export function fillActuals(edits: Edit[]): Edit[] {
   if (!edits.some(e => 'status' in e)) return edits
-  const byKey = new Map(get().issues.map(i => [i.key, i]))
+  const byKey = new Map(editableIssues().map(i => [i.key, i]))
   const metas = new Map<string, ProjectMeta | null>()
   // 書き込む日なので、開いたまま日をまたいでも今の日付にする（デモは固定）
   const day = toIso(DEMO ? today : localToday())
@@ -571,7 +667,7 @@ export function fillActuals(edits: Edit[]): Edit[] {
 }
 
 function writeEdits(edits: Edit[]): void {
-  const byKey = new Map(get().issues.map(i => [i.key, i]))
+  const byKey = new Map(editableIssues().map(i => [i.key, i]))
   const wants = edits.filter(e => byKey.has(e.key) && fieldsOf(e).length)
   if (!wants.length) return
   setIssues(wants)
@@ -635,9 +731,9 @@ async function run(): Promise<void> {
     // 同じ課題をこの後にまた変えているか（そのときは画面の値をそのままにする）
     const later = () => queue.some(q => q.key === want.key)
     let failed: Failed | null = null
-    const is = get().issues.find(i => i.key === want.key)
+    const is = editableIssues().find(i => i.key === want.key)
     try {
-      const p = get().projects.find(x => x.key === is?.projectKey)
+      const p = projectFor(is?.projectKey)
       if (!is || !p) throw new ApiFail({ kind: 'notfound', message: '課題が見つかりません' })
       const raw = await patch(p, want)
       const now = fresh(raw, p)
@@ -658,7 +754,8 @@ async function run(): Promise<void> {
         base.delete(want.key)
         pending.delete(want.key)
         // 保存した結果（Backlogが返した課題）で置き換える
-        set(s => ({ issues: s.issues.map(i => (i.key === now.key ? now : i)) }))
+        const put = (i: Issue) => (i.key === now.key ? now : i)
+        set(s => ({ issues: s.issues.map(put), ext: { ...s.ext, issues: s.ext.issues.map(put) } }))
       }
     } catch (e) {
       const error = asError(e)
@@ -667,7 +764,7 @@ async function run(): Promise<void> {
       failed = { key: want.key, summary: is?.summary ?? '', error, want }
       if (!later()) {
         // 通信が切れて聞き直せたときはBacklogの今の値、それ以外は書き込む前の値へ戻す
-        const p = get().projects.find(x => x.key === is?.projectKey)
+        const p = projectFor(is?.projectKey)
         const back = cur && p ? before(fresh(cur, p), base.get(want.key) ?? want) : base.get(want.key)
         base.delete(want.key)
         pending.delete(want.key)
@@ -691,7 +788,7 @@ export interface IssueComment { id: number; author: string; created: string; con
 export async function fetchComments(key: string, n = 5): Promise<{ ok: true; list: IssueComment[] } | { ok: false; error: ApiError }> {
   if (DEMO) {
     await new Promise(r => setTimeout(r, 300))
-    const is = get().issues.find(i => i.key === key)
+    const is = editableIssues().find(i => i.key === key)
     const list: IssueComment[] = is?.assignee
       ? [
           { id: 2, author: is.assignee, created: '2026-12-04T15:40:00Z', content: `${is.summary}の進み具合を更新しました。\n残りは確認だけです。` },
@@ -700,8 +797,8 @@ export async function fetchComments(key: string, n = 5): Promise<{ ok: true; lis
       : []
     return { ok: true, list }
   }
-  const is = get().issues.find(i => i.key === key)
-  const p = get().projects.find(x => x.key === is?.projectKey)
+  const is = editableIssues().find(i => i.key === key)
+  const p = projectFor(is?.projectKey)
   if (!p) return { ok: false, error: { kind: 'notfound', message: '課題が見つかりません' } }
   try {
     const raw = await call<{ id: number; content: string | null; created: string; createdUser?: { name?: string } | null }[]>(
@@ -804,7 +901,7 @@ function demoRaw(i: Issue): BIssue {
   const map = get().load[i.projectKey]?.map
   const x = demoExtra.get(i.key)
   const prio = i.priority ? PRIORITY_ID[i.priority] : 3
-  const custom: { id: number; value: unknown }[] = Object.entries(x?.custom ?? {}).map(([id, value]) => ({ id: Number(id), value }))
+  const custom: { id: number; name?: string; value: unknown }[] = Object.entries(x?.custom ?? {}).map(([id, value]) => ({ id: Number(id), value }))
   const put = (id: number | null | undefined, value: unknown) => { if (id != null && !custom.some(c => c.id === id)) custom.push({ id, value }) }
   put(map?.actualStart, i.actualStart)
   put(map?.actualEnd, i.actualEnd)
@@ -855,6 +952,8 @@ function demoApply(i: Issue, v: IssueFields, defs: BCustomField[]): Issue {
     start: v.startDate || null, due: v.dueDate || null, estimatedHours: h(v.estimatedHours), actualHours: h(v.actualHours),
     actualStart: typeof as === 'string' ? as || null : i.actualStart, actualEnd: typeof ae === 'string' ? ae || null : i.actualEnd,
     predecessors: typeof pr === 'string' ? pr.split(',').map(s => s.trim()).filter(Boolean) : i.predecessors,
+    // 列に出す値も作り直す
+    cf: fieldTexts({ customFields: defs.map(d => ({ id: d.id, name: d.name, value: custom[d.id] })) }),
     // 1つだけ選ぶリストの値（まとめ方に使う）を作り直す
     attrs: (() => {
       const a: Record<number, string> = {}
@@ -872,8 +971,8 @@ async function settled(key: string): Promise<void> {
 /** 編集画面を開く：課題をBacklogから読み直し、選択肢をそろえる */
 export async function openIssue(key: string): Promise<{ ok: true; raw: BIssue; choices: EditChoices } | Fail> {
   const s = get()
-  const i = s.issues.find(x => x.key === key)
-  const p = i && s.projects.find(x => x.key === i.projectKey)
+  const i = editableIssues().find(x => x.key === key)
+  const p = i && projectFor(i.projectKey)
   if (!i || !p || !projectMeta(p.key)) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
   const defs = (s.load[p.key]?.fields ?? []) as BCustomField[]
   if (DEMO) return { ok: true, raw: demoRaw(i), choices: { categories: DEMO_CATEGORIES, resolutions: DEMO_RESOLUTIONS, defs } }
@@ -895,9 +994,8 @@ export async function openIssue(key: string): Promise<{ ok: true; raw: BIssue; c
 
 /** 編集画面の変更を保存する（変えた項目だけ）。保存できたら画面の課題も置き換える */
 export async function saveIssue(key: string, form: Form, after: IssueFields, defs: BCustomField[]): Promise<{ ok: true } | Fail> {
-  const s = get()
-  const i = s.issues.find(x => x.key === key)
-  const p = i && s.projects.find(x => x.key === i.projectKey)
+  const i = editableIssues().find(x => x.key === key)
+  const p = i && projectFor(i.projectKey)
   if (!i || !p) return { ok: false, error: { kind: 'other', message: '課題が見つかりません' } }
   if (!Object.keys(form).length) return { ok: true }
   let next: Issue
@@ -916,7 +1014,8 @@ export async function saveIssue(key: string, form: Form, after: IssueFields, def
   // 保存より前に始めた取得の古い値で戻らないように
   replaced.set(key, { issue: next, at: Date.now() })
   saved.delete(key)
-  set(st => ({ issues: st.issues.map(x => (x.key === key ? next : x)) }))
+  const put = (x: Issue) => (x.key === key ? next : x)
+  set(st => ({ issues: st.issues.map(put), ext: { ...st.ext, issues: st.ext.issues.map(put) } }))
   return { ok: true }
 }
 

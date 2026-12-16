@@ -96,3 +96,9 @@ test('処理済み・完了は済んだものとして描く（見込みなし�
   // 処理中は今まで通り今日まで延ばす
   assert.equal(iso(actualSpan({ ...base, status: '処理中', actualStart: '2026-12-07' }, T2)!.end), '2026-12-15')
 })
+
+test('見込み：処理中で実績開始日が空なら、予定どおり始めたものとして数える（今日から始めたとはみなさない）', () => {
+  const f = forecast({ ...base, status: '処理中' }, T)!
+  assert.equal(iso(f.end), '2026-12-11')
+  assert.equal(iso(f.draw?.start), '2026-12-10')
+})

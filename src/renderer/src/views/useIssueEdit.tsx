@@ -60,12 +60,16 @@ const who = (keys: string[]) => (keys.length === 1 ? `${keys[0]} ` : `${keys.len
 export function useIssueEdit(o: EditOpts) {
   const { projectKeys, shown, selected, scroller, wrapRef, tableRef, dragRef, ppd, names, msNames } = o
   const allIssues = useIssues(s => s.issues)
+  // 登録外の課題（人の画面）。書き込みに要る情報を読んだプロジェクトの分は、登録したプロジェクトと同じように変えられる
+  const extIssues = useData(s => s.ext.issues)
   // 生の値（Backlogの値）。書き込み・取り消し・ずらしの計算はこちらで行う
-  const raw = useMemo(() => allIssues.filter(i => projectKeys.has(i.projectKey)), [allIssues, projectKeys])
+  const raw = useMemo(() => [...allIssues, ...extIssues].filter(i => projectKeys.has(i.projectKey)), [allIssues, extIssues, projectKeys])
   const rawByKey = useMemo(() => new Map(raw.map(i => [i.key, i])), [raw])
   const metas = useData(s => s.meta)
   const loads = useData(s => s.load)
-  const milestones = useData(s => s.milestones)
+  const regMilestones = useData(s => s.milestones)
+  const extMilestones = useData(s => s.ext.milestones)
+  const milestones = useMemo(() => [...regMilestones, ...(extMilestones ?? [])], [regMilestones, extMilestones])
   const projects = useData(s => s.projects)
   const save = useData(s => s.save)
 
@@ -84,7 +88,7 @@ export function useIssueEdit(o: EditOpts) {
   /** 変えられない理由（変えられるなら null）。読み込みの途中・失敗のあと・登録外の課題は表示だけ */
   const lockOf = (key: string): string | null => {
     const pk = projectOf(key), ld = loads[pk]
-    if (!projectKeys.has(pk)) return '左のメニューに登録していないプロジェクトの課題は変えられません'
+    if (!projectKeys.has(pk)) return 'この画面では、ほかのプロジェクトの課題は変えられません'
     if (ld?.error) return 'Backlogから読み込めなかったので、今は変更できません。右上の再取得を押してください'
     if (ld?.state !== 'ok' || !metas[pk]) return '読み込みが終わるまで変更できません'
     return null
@@ -119,7 +123,8 @@ export function useIssueEdit(o: EditOpts) {
   const apply = (keys0: string[], edge: Edge, n: number, unit: Unit, alone: boolean, nudge?: string) => {
     const keys = keys0.filter(k => !lockRef.current(k))
     // 押した時点ではなく、反映する時点の課題で計算する（再取得で変わっていても古い値で上書きしない）
-    const cur = useIssues.getState().issues.filter(i => projectKeys.has(i.projectKey))
+    const st = useIssues.getState()
+    const cur = [...st.issues, ...st.ext.issues].filter(i => projectKeys.has(i.projectKey))
     const curByKey = new Map(cur.map(i => [i.key, i]))
     const items = shiftByProject(cur, keys, edge, n, unit, alone).filter(c => !lockRef.current(c.key))
     if (!items.length) return
@@ -342,7 +347,8 @@ export function useIssueEdit(o: EditOpts) {
   // ───── 課題の編集（セル・操作バー・右クリック・行のドラッグ・追加） ─────
   /** 変える（すぐ画面に出してBacklogへ書き込む）。トーストの「取り消し」で前の値に戻す */
   const editIssues = (edits: Edit[], text: string) => {
-    const cur = new Map(useIssues.getState().issues.map(i => [i.key, i]))
+    const st = useIssues.getState()
+    const cur = new Map([...st.issues, ...st.ext.issues].map(i => [i.key, i]))
     // 自動で入れる実績日も、取り消しで元に戻るよう先に足しておく
     const list = fillActuals(edits.filter(e => cur.has(e.key) && !lockRef.current(e.key)))
     if (!list.length) return
@@ -426,7 +432,7 @@ export function useIssueEdit(o: EditOpts) {
     const u = urlOf(is.key)
     if (u) window.open(u)
   }
-  // 課題の編集画面（登録外のプロジェクトの課題は、編集に要る情報を読んでいないのでBacklogのページを開く）
+  // 課題の編集画面（編集に要る情報を読んでいないプロジェクトの課題はBacklogのページを開く）
   const [editFor, setEditFor] = useState<string | null>(null)
   const closeEdit = useCallback(() => setEditFor(null), [])
   const editIssue = (is: Issue) => {
@@ -455,7 +461,8 @@ export function useIssueEdit(o: EditOpts) {
   const dropAt = (keys: string[], pk: string, cx: number, cy: number): RowDrop | null => {
     const el = document.elementFromPoint(cx, cy)?.closest<HTMLElement>('.gbody [data-key], .gbody [data-ms]')
     if (!el) return null
-    const all = useIssues.getState().issues.filter(i => i.projectKey === pk)
+    const st = useIssues.getState()
+    const all = [...st.issues, ...st.ext.issues].filter(i => i.projectKey === pk)
     const cur = new Map(all.map(i => [i.key, i]))
     const list = keys.flatMap(k => cur.get(k) ?? [])
     const w = who(keys)
@@ -684,7 +691,8 @@ export function useIssueEdit(o: EditOpts) {
           onEdit={() => { setEditFor(rowMenu.keys[0]); closeRowMenu() }}
           onPerson={o.onPerson ? name => { o.onPerson!(name); closeRowMenu() } : undefined}
           onComments={is => { setComments({ x: rowMenu.x, y: rowMenu.y, key: is.key }); closeRowMenu() }}
-          onAddChild={is => { setAdding({ projectKey: is.projectKey, initial: { parentKey: is.key, milestoneId: is.milestoneId ?? null } }); closeRowMenu() }}
+          // 登録外のプロジェクトには課題を足さない（足した課題を出す先がないため）
+          onAddChild={projects.some(p => p.key === projectOf(rowMenu.keys[0])) ? is => { setAdding({ projectKey: is.projectKey, initial: { parentKey: is.key, milestoneId: is.milestoneId ?? null } }); closeRowMenu() } : undefined}
           onFit={(is, sp) => { editIssues([{ key: is.key, start: sp.start, due: sp.due }], `${is.key} の予定を子の予定に合わせました`); closeRowMenu() }}
           onClose={closeRowMenu} />
       )}

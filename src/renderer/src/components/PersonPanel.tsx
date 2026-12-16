@@ -52,7 +52,8 @@ export function useProjectInfo() {
   return useMemo(() => {
     const m = new Map<string, { name: string; color: string; order: number }>()
     projects.forEach((p, n) => m.set(p.key, { name: p.name, color: p.color, order: n }))
-    ext.forEach((p, n) => m.set(p.key, { name: `${p.name}（登録外）`, color: 'var(--tx3)', order: 1000 + n }))
+    // 登録外は名前の横の色を灰色にして見分ける（名前には何も付けない）
+    ext.forEach((p, n) => m.set(p.key, { name: p.name, color: 'var(--tx3)', order: 1000 + n }))
     return m
   }, [projects, ext])
 }

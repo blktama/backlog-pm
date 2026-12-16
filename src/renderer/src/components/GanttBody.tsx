@@ -6,7 +6,7 @@ import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
 import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
 import type { Row } from '../lib/tree.ts'
 import type { Issue, Priority } from '../lib/types.ts'
-import { diffCell, type ColId } from '../lib/columns.ts'
+import { diffCell, isCustomCol, type ColId } from '../lib/columns.ts'
 import { kidsOf } from '../lib/rollup.ts'
 import type { Edge, Kind } from '../lib/shift.ts'
 
@@ -375,6 +375,11 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         case 'type': return <span style={{ color: 'var(--tx2)' }}>{is.issueType}</span>
         case 'category': return <span style={{ color: 'var(--tx2)' }}>{is.categories.join(', ')}</span>
         case 'priority': return is.priority && <span style={PRIO[is.priority]}>{is.priority}</span>
+        default: {
+          // カスタム属性の列（'f:<属性の名前>'）
+          const v = isCustomCol(id) ? is.cf?.[id.slice(2)] : undefined
+          return v ? <span style={{ color: 'var(--tx2)' }} title={v}>{v}</span> : null
+        }
       }
     }
     rowEls.push(

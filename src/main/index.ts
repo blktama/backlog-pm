@@ -38,6 +38,8 @@ function createWindow(): void {
   // アプリのウィンドウ自体は別のページへ移動させない（リンクは既定のブラウザへ）
   win.webContents.on('will-navigate', (e, url) => {
     if (DEV_URL && url.startsWith(DEV_URL)) return
+    // 同じページの読み直し（設定の読み込み後・日付が変わったとき）は通す。止めると再起動するまで反映されない
+    if (url === win.webContents.getURL()) return
     e.preventDefault()
     openExternal(url)
   })

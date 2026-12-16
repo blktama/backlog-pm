@@ -105,7 +105,7 @@ const AREA: Record<string, [string, string]> = {
 }
 
 export const DEMO_ISSUES: Issue[] = ROWS.map(([key, summary, assignee, status, ms, start, due, o = {}]) => ({
-  ...(AREA[key] ? { attrs: { 7: AREA[key][0], 8: AREA[key][1] } } : {}),
+  ...(AREA[key] ? { attrs: { 7: AREA[key][0], 8: AREA[key][1] }, cf: { 大区分: AREA[key][0], 小区分: AREA[key][1] } } : {}),
   key, projectKey: key.split('-')[0], summary, assignee, status, milestoneId: ms, start, due,
   parentKey: o.parentKey ?? null, actualStart: o.actualStart ?? null, actualEnd: o.actualEnd ?? null,
   estimatedHours: o.estimatedHours ?? null, actualHours: o.actualHours ?? null, predecessors: o.predecessors ?? [],
