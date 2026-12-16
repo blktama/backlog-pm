@@ -71,3 +71,21 @@
   --sk1:#1B2940; --sk2:#24344F;
   --scrim:#00000088;
 }
+
+/*
+  アクセントカラー（設定で選ぶ。青は上の既定の値）。選択中の行・ボタン・リンク・今日の線に使う。
+  状態の色・バー・マイルストーンなどは変えない。暗い表示は同じ色相で明るめにする。
+  要素に data-accent を付けるとその色になる（設定画面の色見本）
+*/
+[data-accent="blue"]{--accent:#2F6FEB; --sel:#EEF3FF; --drop:#EAF1FE}
+[data-accent="indigo"]{--accent:#3E4FA8; --sel:#ECEEF8; --drop:#E3E6F6}
+[data-accent="green"]{--accent:#1F8A5B; --sel:#E8F4EE; --drop:#DDEFE5}
+[data-accent="purple"]{--accent:#7A4FD1; --sel:#F1ECFB; --drop:#E9E1F9}
+[data-accent="orange"]{--accent:#C9661A; --sel:#FCF0E4; --drop:#F9E5D2}
+[data-accent="ink"]{--accent:#4A4A48; --sel:#EFEFED; --drop:#E6E5E2}
+[data-theme="dark"][data-accent="blue"],[data-theme="dark"] [data-accent="blue"]{--accent:#5B8DF4; --sel:#1F3558; --drop:#21395F}
+[data-theme="dark"][data-accent="indigo"],[data-theme="dark"] [data-accent="indigo"]{--accent:#8C9AE8; --sel:#262E5A; --drop:#2C366A}
+[data-theme="dark"][data-accent="green"],[data-theme="dark"] [data-accent="green"]{--accent:#4CC08A; --sel:#1C3A36; --drop:#1F4740}
+[data-theme="dark"][data-accent="purple"],[data-theme="dark"] [data-accent="purple"]{--accent:#A88BF0; --sel:#33285A; --drop:#3B2E6A}
+[data-theme="dark"][data-accent="orange"],[data-theme="dark"] [data-accent="orange"]{--accent:#F0A15A; --sel:#3D2E22; --drop:#4A3626}
+[data-theme="dark"][data-accent="ink"],[data-theme="dark"] [data-accent="ink"]{--accent:#C9CFD8; --sel:#2A3446; --drop:#323D52}

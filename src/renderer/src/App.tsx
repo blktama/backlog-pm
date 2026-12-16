@@ -20,6 +20,11 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
+  // アクセントカラー：html の data-accent（出力のページには付けないので、出力はいつも青）
+  const accent = useUi(s => s.accent)
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent
+  }, [accent])
   const noSpace = useData(s => s.spaces.length === 0)
   const projects = useData(s => s.projects)
 

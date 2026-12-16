@@ -764,6 +764,13 @@ html.side-drag .app{transition:none}
 /* 別のパソコンと設定をそろえる */
 .syncb{display:flex;gap:8px}
 .syncb .btn i{margin-right:4px}
+/* 設定の「画面」：明るさ・アクセントカラー */
+.set .look{display:flex;align-items:center;gap:14px;margin:10px 0}
+.set .look .lk{width:120px;flex:none;color:var(--tx2)}
+.set .accs{display:flex;gap:6px;flex-wrap:wrap}
+.set .acc{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--tx);cursor:pointer;font:inherit}
+.set .acc i{width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.set .acc.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .set p.syncm{margin:10px 0 0;display:flex;align-items:center;gap:5px;overflow-wrap:anywhere}
 .set p.syncm i{color:var(--ok)}
 .setup .syncst{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--tx2)}

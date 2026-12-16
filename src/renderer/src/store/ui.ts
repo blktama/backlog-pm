@@ -85,6 +85,11 @@ interface UiState {
   rail: boolean
   /** 画面の明るさ（各PCに保存） */
   theme: 'light' | 'dark'
+  /** アクセントカラー（選択・ボタン・リンク・今日の線。状態やバーの色は変えない。各PCに保存） */
+  accent: Accent
+  setAccent: (a: Accent) => void
+  /** 表示の設定を初期値に戻す（保存した表示・人・左メニューのプロジェクトはそのまま） */
+  resetDisplay: () => void
   /** 予実の表示モード（上下2段／重ね表示） */
   overlay: boolean
   /** 見込みバーを表示する */
@@ -155,6 +160,17 @@ const keyOf = (s: Screen): string | null => (s.kind === 'gantt' || s.kind === 'p
 /** 今の検索条件を、そのプロジェクトの設定にしまう */
 const stash = (s: UiState, key: string): Record<string, GanttPrefs> => ({ ...s.gantt, [key]: { ...DEFAULT_GANTT, ...s.gantt[key], filters: s.filters, view: s.view } })
 
+/** アクセントカラーの候補（theme.css の data-accent） */
+export const ACCENTS = [
+  { id: 'blue', label: '青' }, { id: 'indigo', label: '藍' }, { id: 'green', label: '緑' },
+  { id: 'purple', label: '紫' }, { id: 'orange', label: '橙' }, { id: 'ink', label: '墨' }
+] as const
+export type Accent = (typeof ACCENTS)[number]['id']
+
+/** 「表示の設定を初期値に戻す」で戻すもの。保存した表示・人（左メニュー）は残す */
+const RESET_KEYS = ['rail', 'theme', 'accent', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan'] as const
+const pick = <T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.map(k => [k, o[k]])) as Pick<T, K>
+
 /** 初めて開くプロジェクトの条件：完了以外（未対応・処理中・処理済み） */
 const FIRST_FILTERS: Filters = { ...NO_FILTERS, statuses: ['未対応', '処理中', '処理済み'] }
 
@@ -180,11 +196,14 @@ const MEMBERS_PREFS: MembersPrefs = DEMO
 
 export const useUi = create<UiState>()(
   persist(
-    set => ({
+    (set, _get, api) => ({
       // Backlogにつないだときの最初のプロジェクトは、画面側で先頭のプロジェクトにする
       screen: { kind: 'gantt', projectKey: DEMO ? 'KAN' : '' },
       rail: false,
       theme: 'light',
+      accent: 'blue',
+      setAccent: accent => set({ accent }),
+      resetDisplay: () => set(s => ({ ...pick(api.getInitialState(), RESET_KEYS), screen: s.screen, filters: DEMO ? DEMO_FILTERS : FIRST_FILTERS, view: null })),
       overlay: false,
       // 既定は「予定と実績のみ」（見込みは必要なときに出す）
       forecast: false,
