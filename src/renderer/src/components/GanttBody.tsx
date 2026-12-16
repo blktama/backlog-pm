@@ -328,7 +328,8 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     }
     const name = (
       <>
-        {r.depth === 1 && <span style={{ display: 'inline-block', width: 16 }} />}
+        {/* 子は親の件名（開閉の印の後ろ）よりさらに一段下げる。同じ位置だと親と見分けにくい */}
+        {r.depth === 1 && <span style={{ display: 'inline-block', width: 34, flex: 'none' }} />}
         {r.childCount > 0 && (
           <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', marginRight: 3 }} onClick={() => p.onToggleCollapse(is.key)} />
         )}
