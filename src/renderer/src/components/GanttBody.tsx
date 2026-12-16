@@ -119,7 +119,8 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     for (const r of rows) {
       tops.push(y)
       if (r.kind === 'issue') at.set(r.issue.key, y)
-      const h = r.kind !== 'issue' ? GH : r.sum || kidsOf(r.issue) !== undefined ? SH : RH
+      // マイルストーンの行もまとめ行と同じ低さ
+      const h = r.kind === 'ms' ? SH : r.kind !== 'issue' ? GH : r.sum || kidsOf(r.issue) !== undefined ? SH : RH
       hs.push(h)
       y += h
     }
@@ -205,7 +206,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     if (r.kind === 'ms') {
       const due = r.milestone?.due ? toDay(r.milestone.due) : null
       rowEls.push(
-        <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw }}>
+        <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw, height: h }}>
           <div className="cols">
             <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
               <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
@@ -224,7 +225,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
-            {due !== null && <div className="dia" style={{ left: x(due) + ppd / 2 - 5 }} />}
+            {due !== null && <div className="dia" style={{ left: x(due) + ppd / 2 - 5, top: h / 2 - 5 }} />}
           </div>
         </div>
       )
