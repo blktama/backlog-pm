@@ -17,6 +17,8 @@ export interface PhaseItem {
   progress: number
   /** イナズマ線の折れる先（2段目のまとめ。なければ期間×進み） */
   at?: number
+  /** 課題の予定の最後の日（2段目のまとめ） */
+  work?: Day | null
 }
 
 export interface Phase {
@@ -31,6 +33,8 @@ export interface Phase {
   all: number
   /** 進み（0〜1）：済んだ課題の予定時間の割合。予定時間がひとつもなければ件数の割合 */
   progress: number
+  /** 課題の予定の最後の日（課題に予定がなければ null）。ここから期日までは「課題がまだない期間」 */
+  work: Day | null
   /** 見込みの終わり（予定の終わりより後になりそうなときだけ） */
   forecast: Day | null
   /** 備考（マイルストーンの説明） */
@@ -95,6 +99,7 @@ function makePhase(id: number | string | null, name: string, list: Issue[], toda
     id, name, start: s0, end, due,
     done: list.filter(isDone).length, all: list.length,
     progress,
+    work: spans.length ? Math.max(...spans.map(s => s.end)) : null,
     at: s0 > today || progress >= 1 ? today + 0.5 : earnedDay(list) ?? zigDay(s0, end, progress, today),
     forecast: fc != null && fc > end ? fc : null,
     memo: m?.description ?? '',
@@ -141,7 +146,7 @@ const topOf = (list: Issue[]) => {
 function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
   return partition(list, topOf(list), g).flatMap(({ value, items }) => {
     const p = makePhase(null, groupTitle(g, value), items, today)
-    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at }] : []
+    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work }] : []
   })
 }
 

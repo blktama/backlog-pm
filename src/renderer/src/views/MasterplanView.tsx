@@ -145,7 +145,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     let y = 0
     for (const l of lines) {
       const h = hOf(l)
-      const at = l.kind === 'project' ? l.line.at : l.kind === 'phase' ? (l.p.id == null ? today + 0.5 : l.p.at) : l.it.at ?? zigDay(l.it.start, l.it.end, l.it.progress, today)
+      const at = l.kind === 'project' ? l.line.at : l.kind === 'phase' ? l.p.at : l.it.at ?? zigDay(l.it.start, l.it.end, l.it.progress, today)
       const mid = l.kind === 'project' ? 27 : h / 2
       pts.push(`${tx},${y}`, `${x(at)},${y + mid}`, `${tx},${y + h}`)
       y += h
@@ -154,13 +154,22 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   }, [lines.map(l => l.id).join('|'), data, ppd, start])
 
   // 予定・進んだ分・見込みの帯
-  const band = (s: Day, e: Day, p: number, fc: Day | null, cls = '') => (
-    <>
-      <div className={`mpb ${cls}`} style={{ left: x(s), width: x(e + 1) - x(s) }} />
-      {p > 0 && s <= today && <div className={`mpp ${cls}`} style={{ left: x(s), width: (x(e + 1) - x(s)) * Math.min(1, p), borderRadius: p >= 1 ? 4 : undefined }} />}
-      {fc != null && <div className="mpf" style={{ left: x(e + 1), width: x(fc + 1) - x(e + 1) }} />}
-    </>
-  )
+  /**
+   * 工程の帯。課題の予定がある範囲（s〜w）を帯にし、その先の期日（e）までは「課題がまだない期間」として細い点線にする。
+   * 済んだ分は、at（課題の予定でいうと済んだ日）があればそこまで、なければ帯の長さ×進み
+   */
+  const band = (s: Day, e: Day, p: number, fc: Day | null, cls = '', at?: number, w?: Day | null) => {
+    const we = w != null && w >= s && w < e ? w : e
+    const fill = p >= 1 ? x(we + 1) - x(s) : at != null ? Math.max(0, Math.min(x(at), x(we + 1)) - x(s)) : (x(we + 1) - x(s)) * Math.min(1, p)
+    return (
+      <>
+        <div className={`mpb ${cls}`} style={{ left: x(s), width: x(we + 1) - x(s) }} />
+        {we < e && <div className={`mpgap ${cls}`} style={{ left: x(we + 1), width: x(e + 1) - x(we + 1) }} title={`課題がまだない期間 ${fmtMD(we + 1)}〜${fmtMD(e)}`} />}
+        {p > 0 && s <= today && fill > 0 && <div className={`mpp ${cls}`} style={{ left: x(s), width: fill, borderRadius: p >= 1 ? 4 : undefined }} />}
+        {fc != null && <div className="mpf" style={{ left: x(e + 1), width: x(fc + 1) - x(e + 1) }} />}
+      </>
+    )
+  }
   const dia = (d: Day, top: number) => <div className="dia" style={{ left: x(d + 0.5) - 5, top }} />
   const period = (s: Day, e: Day) => `${fmtMD(s)} 〜 ${fmtMD(e)}`
 
@@ -210,7 +219,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <div className="mpc mper">{period(p.start, p.end)}</div>
           <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
           <div className="mpt" style={{ width: tw }} title={`${p.name}　${period(p.start, p.end)}${p.forecast ? `　見込み ${fmtMD(p.forecast)}` : ''}`}>
-            {band(p.start, p.end, p.progress, p.forecast)}
+            {band(p.start, p.end, p.progress, p.forecast, '', p.at, p.work)}
             {p.due != null && dia(p.due, RH / 2 - 5)}
           </div>
           <div className="mpc mmemo" title={p.memo || undefined}><span>{p.memo}</span></div>
@@ -223,7 +232,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         <div className="mpc mnm"><span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}</div>
         <div className="mpc mper">{period(it.start, it.end)}</div>
         <div className="mpc mcnt" />
-        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k')}</div>
+        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}</div>
         <div className="mpc mmemo" />
       </div>
     )
@@ -374,7 +383,8 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       </div>
       <div className="legend">
         <span><i className="lg" style={{ background: 'var(--mp-plan)' }} />予定{one ? '' : '（最初の工程の開始〜最後の期日）'}</span>
-        <span><i className="lg" style={{ background: 'var(--mp-prog)' }} />進んだ分（済んだ課題の予定時間の割合）</span>
+        <span><i className="lg" style={{ background: 'var(--mp-prog)' }} />{one ? '済んだ分（課題の予定で、済んだ日まで）' : '進んだ分（済んだ課題の予定時間の割合）'}</span>
+        {one && <span><i className="lg gapl" />課題がまだない期間</span>}
         <span><i className="lg fcl" />見込み（今のままだと終わりそうな日）</span>
         <span><span style={{ color: 'var(--ms)' }}>◆</span>{one ? '期日' : '工程の期日（太字＝今の工程）'}</span>
         {prefs.zig && <span><i className="lg" style={{ background: 'var(--zig)', height: 2 }} />イナズマ線（今日の時点の進み。左に折れると遅れ、右は先行）</span>}
