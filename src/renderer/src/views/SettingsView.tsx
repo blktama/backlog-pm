@@ -71,8 +71,6 @@ export function SpaceForm({ submitLabel, wide, fixedUrl, onDone, onCancel }: { s
 export function SettingsView() {
   const { spaces, spaceProjects, projects, users, load } = useData()
   const settings = useSettings()
-  const ui = useUi()
-  const [peek, setPeek] = useState<Accent | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   // 表示するプロジェクトの検索（% は何文字でも）
@@ -109,12 +107,6 @@ export function SettingsView() {
     const effect = [miss.some(f => f.id !== 'predecessors') && '実績のバー', miss.some(f => f.id === 'predecessors') && '先行・後続の矢印'].filter(Boolean).join('と')
     return [{ p, text: `${p.name}に${what}の属性がありません。${effect}は表示も編集もできません。` }]
   })
-
-  // 表示の設定を初期値に戻す（確かめてから）
-  const resetDisplay = () => {
-    if (!confirm('表示の設定を初期値に戻しますか？\n\n明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などが初期値に戻ります。\n左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。')) return
-    ui.resetDisplay()
-  }
 
   return (
     <main className="main">
@@ -263,35 +255,7 @@ export function SettingsView() {
           ))}
         </section>
 
-        <section>
-          <h4>画面</h4>
-          <p className="s">このパソコンだけの設定です。状態の色とバーの色はBacklogに合わせたまま変わりません。出力（PDF・画像など）はいつも同じ色で作ります。</p>
-          <div className="look">
-            <span className="lk">明るさ</span>
-            <Seg items={[['light', '明るい'], ['dark', '暗い']]} value={ui.theme} onChange={t => t !== ui.theme && ui.toggleTheme()} />
-          </div>
-          <div className="look">
-            <span className="lk">アクセントカラー</span>
-            <div className="accs" role="radiogroup" aria-label="アクセントカラー">
-              {ACCENTS.map(a => (
-                <button key={a.id} type="button" role="radio" aria-checked={ui.accent === a.id} className={`acc ${ui.accent === a.id ? 'on' : ''}`} onClick={() => ui.setAccent(a.id)}
-                  onMouseEnter={() => setPeek(a.id)} onMouseLeave={() => setPeek(null)} onFocus={() => setPeek(a.id)} onBlur={() => setPeek(null)}>
-                  <i data-accent={a.id} />{a.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {/* プレビュー：色見本にマウスを乗せるとその色、離すと選んでいる色。明るさは今の表示 */}
-          <div className="look">
-            <span className="lk" />
-            <AccentPreview accent={peek ?? ui.accent} />
-          </div>
-          <div className="look">
-            <span className="lk">初期値に戻す</span>
-            <button type="button" className="btn" onClick={resetDisplay}><i className="ti ti-restore" />表示の設定を初期値に戻す</button>
-          </div>
-          <p className="s" style={{ margin: '6px 0 0' }}>明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などを初期値に戻します。左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。</p>
-        </section>
+        <LookSection />
 
         <SyncSection />
         <p className="ver">Backlog PM {__APP_VERSION__}　·　設定は変えるとすぐ保存されます</p>
@@ -329,5 +293,52 @@ function AccentPreview({ accent }: { accent: Accent }) {
       ))}
       <i className="pv-today" />
     </div>
+  )
+}
+
+/**
+ * 設定の「画面」（明るさ・アクセントカラー・初期値に戻す）。
+ * 色見本にマウスを乗せるたびに描き直すので、設定画面の全体（プロジェクトの一覧など）を描き直さないよう分けている
+ */
+function LookSection() {
+  const ui = useUi()
+  const [peek, setPeek] = useState<Accent | null>(null)
+  // 表示の設定を初期値に戻す（確かめてから）
+  const resetDisplay = () => {
+    if (!confirm('表示の設定を初期値に戻しますか？\n\n明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などが初期値に戻ります。\n左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。')) return
+    ui.resetDisplay()
+  }
+  return (
+    <section>
+      <h4>画面</h4>
+      <p className="s">このパソコンだけの設定です。状態の色とバーの色はBacklogに合わせたまま変わりません。出力（PDF・画像など）はいつも同じ色で作ります。</p>
+      <div className="look">
+        <span className="lk">明るさ</span>
+        <Seg items={[['light', '明るい'], ['dark', '暗い']]} value={ui.theme} onChange={t => t !== ui.theme && ui.toggleTheme()} />
+      </div>
+      <div className="look">
+        <span className="lk">アクセントカラー</span>
+        {/* 見本の間のすき間でプレビューが選んだ色へ戻ってちらつかないよう、戻すのは見本の並び全体から出たときだけ */}
+        <div className="accs" role="radiogroup" aria-label="アクセントカラー" onMouseLeave={() => setPeek(null)}
+          onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(null) }}>
+          {ACCENTS.map(a => (
+            <button key={a.id} type="button" role="radio" aria-checked={ui.accent === a.id} className={`acc ${ui.accent === a.id ? 'on' : ''}`} onClick={() => ui.setAccent(a.id)}
+              onMouseEnter={() => setPeek(a.id)} onFocus={() => setPeek(a.id)}>
+              <i data-accent={a.id} />{a.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* プレビュー：色見本にマウスを乗せるとその色、離すと選んでいる色。明るさは今の表示 */}
+      <div className="look">
+        <span className="lk" />
+        <AccentPreview accent={peek ?? ui.accent} />
+      </div>
+      <div className="look">
+        <span className="lk">初期値に戻す</span>
+        <button type="button" className="btn" onClick={resetDisplay}><i className="ti ti-restore" />表示の設定を初期値に戻す</button>
+      </div>
+      <p className="s" style={{ margin: '6px 0 0' }}>明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などを初期値に戻します。左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。</p>
+    </section>
   )
 }
