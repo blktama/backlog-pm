@@ -827,6 +827,8 @@ html.side-drag .app{transition:none}
 .rw.sumrow .c.name{font-weight:600}
 .rw .kids{color:var(--tx3);font-weight:400}
 /* まとめ方の見出し：2段目は1段目より薄い地。括弧は灰色（状態の色ではないので） */
+/* マイルストーンの行：◆の色を薄く敷いて、まとめ方の見出しや親より目立たせる */
+.rw.grp.ms:not(.drop),.rw.grp.ms:not(.drop) .cols{background:color-mix(in srgb,var(--ms) 16%,var(--panel))}
 .rw.grp.grp2:not(.sel),.rw.grp.grp2 .cols{background:color-mix(in srgb,var(--grp) 50%,var(--panel))}
 .rw.grp.grp2 .c.name{padding-left:14px}
 .b.p.par.gb{--bc:var(--tx3);pointer-events:auto}

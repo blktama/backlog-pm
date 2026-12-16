@@ -13,6 +13,8 @@ import type { Edge, Kind } from '../lib/shift.ts'
 /** 行の高さ（モックと同じ） */
 export const RH = 32
 export const GH = 30
+/** 子を持つ親（まとめ行）の高さ。子より低くして見分けやすくする（括弧だけなので低くても読める） */
+export const SH = 26
 /** 行の外側に余分に描く量(px) */
 const OVERSCAN = 240
 
@@ -113,12 +115,15 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     let y = 0
     const tops: number[] = []
     const at = new Map<string, number>()
+    const hs: number[] = []
     for (const r of rows) {
       tops.push(y)
       if (r.kind === 'issue') at.set(r.issue.key, y)
-      y += r.kind === 'issue' ? RH : GH
+      const h = r.kind !== 'issue' ? GH : r.sum || kidsOf(r.issue) !== undefined ? SH : RH
+      hs.push(h)
+      y += h
     }
-    return { tops, height: y, at }
+    return { tops, hs, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }
   }, [rows])
 
   // 見えている範囲（縦は行、横は日）
@@ -143,9 +148,10 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         const pp = pred && planSpan(pred)
         if (!pp) continue
         // 重ね表示では予定の枠の上辺を避けて、行の中ほどから出入りする
-        const dy = p.overlay ? 16 : 11
-        const ax = tableW + x(pp.end) + ppd, ay = layout.at.get(k)! + dy
-        const bx = tableW + x(sp.start), by = layout.at.get(succ.key)! + dy
+        // 低いまとめ行は行の中ほど
+        const dyOf = (key: string) => (layout.hOf.get(key) === SH ? SH / 2 : p.overlay ? 16 : 11)
+        const ax = tableW + x(pp.end) + ppd, ay = layout.at.get(k)! + dyOf(k)
+        const bx = tableW + x(sp.start), by = layout.at.get(succ.key)! + dyOf(succ.key)
         // 後続が先行より右なら、先行の終わりのすぐ右で縦に降りて後続の行へ。そうでなければ後続の行の上を回る
         const pts: [number, number][] = bx - 8 >= ax + 6
           ? [[ax, ay], [ax + 6, ay], [ax + 6, by], [bx - 2, by]]
@@ -176,7 +182,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
 
   const rowEls: ReactNode[] = []
   rows.forEach((r, i) => {
-    const top = layout.tops[i], h = r.kind === 'issue' ? RH : GH
+    const top = layout.tops[i], h = layout.hs[i]
     if (top + h < y0 || top > y1) return
     if (r.kind === 'proj') {
       rowEls.push(
@@ -199,7 +205,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     if (r.kind === 'ms') {
       const due = r.milestone?.due ? toDay(r.milestone.due) : null
       rowEls.push(
-        <div key={r.id} className={`rw grp ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw }}>
+        <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw }}>
           <div className="cols">
             <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
               <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
@@ -388,7 +394,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         key={is.key}
         data-key={is.key}
         className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''}`}
-        style={{ top, width: tableW + tw }}
+        style={{ top, width: tableW + tw, height: h }}
         onMouseEnter={() => setHoverRow(is.key)}
         onMouseLeave={() => setHoverRow(null)}
         onContextMenu={p.onRowMenu && (e => p.onRowMenu!(e, is))}
