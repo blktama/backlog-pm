@@ -184,21 +184,53 @@ const replaced = new Map<string, { issue: Issue; at: number }>()
 
 const originOf = (p: Project) => get().spaces.find(s => s.host === p.host)?.origin ?? ''
 
+/** プロジェクトのマイルストーン・属性・メンバー・状態・種別を読んだ時刻と中身（差分の再取得で使い回す） */
+type MetaData = readonly [BVersion[], BCustomField[], BUser[], { id: number; name: string; color?: string }[] | null, { id: number; name: string }[] | null]
+const metaCache = new Map<string, { at: number; data: MetaData }>()
+const META_TTL = 10 * 60 * 1000
+/** 差分の再取得の間隔の下限 */
+const DIFF_GAP = 30 * 1000
+
+const fetchMeta = (origin: string, id: number): Promise<MetaData> => Promise.all([
+  call<BVersion[]>(origin, `/api/v2/projects/${id}/versions`),
+  call<BCustomField[]>(origin, `/api/v2/projects/${id}/customFields`),
+  call<BUser[]>(origin, `/api/v2/projects/${id}/users`),
+  call<{ id: number; name: string; color?: string }[]>(origin, `/api/v2/projects/${id}/statuses`).catch(() => null),
+  call<{ id: number; name: string }[]>(origin, `/api/v2/projects/${id}/issueTypes`).catch(() => null)
+] as const)
+
 /** プロジェクトを読み込む。diff：前回以降に更新された課題だけ（初回や対応付けが変わったときは全件） */
 async function loadProject(p: Project, mode: 'full' | 'diff'): Promise<void> {
   const key = p.key, origin = originOf(p)
   const cur = get().load[key]
   const has = cur?.state === 'ok' && cur.fetchedAt != null
+  // 画面の切り替えやウィンドウを前面に戻すのが続いても、30秒以内に読めたプロジェクトは読み直さない（更新ボタン＝全件はいつも読む）
+  if (mode === 'diff' && has && !cur.error && Date.now() - cur.fetchedAt! < DIFF_GAP) return
   set(s => ({ load: { ...s.load, [key]: has ? { ...cur, busy: true } : { state: 'loading' } } }))
   try {
     const started = Date.now()
-    const [versions, fields, users, statuses, types] = await Promise.all([
-      call<BVersion[]>(origin, `/api/v2/projects/${p.id}/versions`),
-      call<BCustomField[]>(origin, `/api/v2/projects/${p.id}/customFields`),
-      call<BUser[]>(origin, `/api/v2/projects/${p.id}/users`),
-      call<{ id: number; name: string; color?: string }[]>(origin, `/api/v2/projects/${p.id}/statuses`).catch(() => null),
-      call<{ id: number; name: string }[]>(origin, `/api/v2/projects/${p.id}/issueTypes`).catch(() => null)
-    ])
+    // マイルストーン・属性・メンバー・状態・種別はめったに変わらないので、差分の再取得では10分以内に読んだものを使う
+    // （画面の切り替えやウィンドウが前面に戻るたびに5回ずつ呼ばないように。更新ボタン＝全件はいつも読む）
+    const kept = metaCache.get(key)
+    const reuse = mode === 'diff' && has && kept && started - kept.at < META_TTL
+    let data = reuse ? kept.data : await fetchMeta(origin, p.id!)
+    if (!reuse) metaCache.set(key, { at: started, data })
+    let map = resolveMap(useSettings.getState().maps[mapKey(origin, p.id!)], data[1])
+    const sameMap = has && JSON.stringify(cur.map) === JSON.stringify(map)
+    let since = mode === 'diff' && sameMap ? sinceDate(cur.fetchedAt!) : undefined
+    let raws = await fetchIssues(origin, p.id!, since)
+    // 使い回した一覧にないマイルストーン・担当者が付いた課題があれば（Backlogの画面で足された）、一覧を読み直す
+    if (reuse) {
+      const vs = new Set(data[0].map(v => v.id)), us = new Set(data[2].map(u => u.id))
+      if (raws.some(r => r.milestone?.some(m => !vs.has(m.id)) || (r.assignee && !us.has(r.assignee.id)))) {
+        data = await fetchMeta(origin, p.id!)
+        metaCache.set(key, { at: started, data })
+        const map2 = resolveMap(useSettings.getState().maps[mapKey(origin, p.id!)], data[1])
+        // 属性の対応付けまで変わったら課題を全件読み直す
+        if (JSON.stringify(map2) !== JSON.stringify(map)) { map = map2; since = undefined; raws = await fetchIssues(origin, p.id!, since) }
+      }
+    }
+    const [versions, fields, users, statuses, types] = data
     // 状態の名前は、課題の表示と同じく標準の4つを画面の名前にそろえる
     const meta: Meta | null = statuses && types && {
       projectId: p.id!,
@@ -206,10 +238,6 @@ async function loadProject(p: Project, mode: 'full' | 'diff'): Promise<void> {
       statuses: statuses.map(x => ({ id: x.id, name: STD_STATUS[x.id] ?? x.name, color: STD_STATUS[x.id] ? undefined : x.color })),
       types: types.map(t => ({ id: t.id, name: t.name }))
     }
-    const map = resolveMap(useSettings.getState().maps[mapKey(origin, p.id!)], fields)
-    const sameMap = has && JSON.stringify(cur.map) === JSON.stringify(map)
-    const since = mode === 'diff' && sameMap ? sinceDate(cur.fetchedAt!) : undefined
-    const raws = await fetchIssues(origin, p.id!, since)
     const ids = since ? idMaps.get(key) ?? new Map<number, string>() : new Map<number, string>()
     for (const r of raws) ids.set(r.id, r.issueKey)
     idMaps.set(key, ids)
@@ -450,6 +478,8 @@ async function fetchExternal(people: string[]): Promise<{ issues: Issue[]; proje
 /** 登録外の課題の生の値（書き込みに要る属性の読み方が分かったら作り直す） */
 const extRaw = new Map<string, { raw: BIssue; at: number }>()
 const extMetaPending = new Map<string, Promise<boolean>>()
+/** 登録外の情報を順に読むための列 */
+let extChain: Promise<boolean> = Promise.resolve(true)
 
 /**
  * 登録外のプロジェクトの、書き込みに要る情報（状態・メンバー・種別・マイルストーン・属性）を読む。
@@ -472,8 +502,9 @@ export function ensureExtMeta(pk: string): Promise<boolean> {
   const origin = s.spaces.find(x => x.host === p.host)?.origin
   const id = p.id
   if (!origin || id == null) return Promise.resolve(false)
-  const job = (async () => {
-    set(st => ({ load: { ...st.load, [pk]: { state: 'loading' } } }))
+  set(st => ({ load: { ...st.load, [pk]: { state: 'loading' } } }))
+  // 1プロジェクトずつ順に読む（人の画面に登録外のプロジェクトが多くても、一度に何十回も呼ばないように）
+  const job = (extChain = extChain.catch(() => false).then(async () => {
     try {
       try {
         const [versions, fields, users, statuses, types] = await Promise.all([
@@ -512,7 +543,7 @@ export function ensureExtMeta(pk: string): Promise<boolean> {
     } finally {
       extMetaPending.delete(pk)
     }
-  })()
+  }))
   extMetaPending.set(pk, job)
   return job
 }
@@ -873,6 +904,8 @@ export async function createMilestone(projectKey: string, d: { name: string; sta
       return { ok: false, error }
     }
   }
+  // 足したマイルストーンが次の差分の再取得で消えないよう、使い回しを捨てる
+  metaCache.delete(projectKey)
   set(s => ({ milestones: [...s.milestones, ms] }))
   return { ok: true }
 }
