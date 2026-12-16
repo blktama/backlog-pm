@@ -40,9 +40,9 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const [drag, setDrag] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ key: string; after: boolean } | null>(null)
   const endDrag = () => { setDrag(null); setDrop(null) }
-  // プロジェクト名の前に、最終マイルストーン（期日がいちばん遅いもの）の日。たいてい稼働日なので
+  // プロジェクト名の前に、次のマイルストーン（今日以降でいちばん近いもの。すべて過ぎていれば最後のもの）の日
   const milestones = useData(s => s.milestones)
-  const lastMs = (key: string) => lastMilestone(milestones, key)
+  const nextMs = (key: string) => nextMilestone(milestones, key, todayIso())
   // ドラッグで並べ替える：プロジェクトは同じスペースの中だけ、区切りはどこへでも
   const dnd = (id: string, host: string | undefined) => ({
     draggable: !rail,
@@ -150,11 +150,11 @@ export function Sidebar({ setup }: { setup?: boolean }) {
     return p ? [item(p)] : []
   })
   const item = (p: Project) => {
-    const last = lastMs(p.key)
+    const last = nextMs(p.key)
     const st = stalled[p.key]
     return (
     <a key={p.key} className={`${cur(p.key) ? 'on' : ''} ${st ? 'stall' : ''} ${dndCls(p.key)}`}
-      title={[p.name, last && `最終マイルストーン：${last.name} ${last.due!.replaceAll('-', '/')}`, st && stallText(st)].filter(Boolean).join('\n')}
+      title={[p.name, last && `${last.due! < todayIso() ? '最後のマイルストーン（過ぎた）' : '次のマイルストーン'}：${last.name} ${last.due!.replaceAll('-', '/')}`, st && stallText(st)].filter(Boolean).join('\n')}
       {...dnd(p.key, p.host)}
       onClick={() => setScreen({ kind: screen.kind === 'plan' ? 'plan' : 'gantt', projectKey: p.key })}>
       <span className="dot" style={{ background: p.color }} />
@@ -341,11 +341,18 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   )
 }
 
-/** 最終マイルストーン（期日がいちばん遅いもの。期日のないものは数えない） */
-export function lastMilestone(ms: Milestone[], projectKey: string): Milestone | null {
-  let out: Milestone | null = null
-  for (const m of ms) if (m.projectKey === projectKey && m.due && (!out || m.due > out.due!)) out = m
-  return out
+/**
+ * 次のマイルストーン：期日が今日以降でいちばん近いもの。すべて過ぎていれば期日がいちばん遅いもの（過ぎた色で出す）。
+ * 期日のないものは数えない
+ */
+export function nextMilestone(ms: Milestone[], projectKey: string, todayIso: string): Milestone | null {
+  let next: Milestone | null = null, last: Milestone | null = null
+  for (const m of ms) {
+    if (m.projectKey !== projectKey || !m.due) continue
+    if (m.due >= todayIso && (!next || m.due < next.due!)) next = m
+    if (!last || m.due > last.due!) last = m
+  }
+  return next ?? last
 }
 /** 'YYYY-MM-DD' → 'M/D' */
 const mdOf = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
