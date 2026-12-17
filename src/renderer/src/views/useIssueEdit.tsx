@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import type { DragPreview, EditCol, EditingCell } from '../components/GanttBody.tsx'
 import { EditIssueDialog } from '../components/IssueDialog.tsx'
-import { ActionBar, AddIssueDialog, RowMenu, ValuePicker, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
+import { ActionBar, AddIssueDialog, cfIdOf, RowMenu, ValuePicker, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
 import { CommentsPop } from '../components/Comments.tsx'
 import { SaveToast } from '../components/states.tsx'
+import { Menu, MenuItem } from '../components/Menu.tsx'
+import { successorsOf } from '../lib/preds.ts'
 import { createIssue, fillActuals, useData, useIssues } from '../store/data.ts'
 import { DEMO } from '../store/mode.ts'
 import { type Day, dow, fmtMD, toDay, toIso } from '../lib/date.ts'
 import { bizDays, planSpan } from '../lib/bars.ts'
 import { amount, doneMessage, fmtAmount, fmtCount, planShift, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
-import { before, canParent, parseHours, type Draft, type Edit } from '../lib/edit.ts'
+import { before, canParent, cfValue, isListField, parseHours, type Draft, type Edit } from '../lib/edit.ts'
 import { childrenOf, rollupParents } from '../lib/rollup.ts'
 import { errorText } from '../lib/backlog.ts'
 import type { Issue } from '../lib/types.ts'
@@ -363,10 +365,25 @@ export function useIssueEdit(o: EditOpts) {
     if (kind === 'assignee') return `${w}の担当者を${v === null ? '未割当' : names.get(String(v)) ?? String(v)}にしました`
     if (kind === 'status') return `${w}を「${v}」にしました`
     if (kind === 'milestone') return v === null ? `${w}をマイルストーンなしにしました` : `${w}を「${msNames.get(v as number) ?? ''}」に移しました`
+    if (cfIdOf(kind) != null) return `${w}の${cfName(kind, keys[0])}を${v === null ? '空に' : `「${v}」に`}しました`
     return v === null ? `${w}を親から外しました` : `${w}を ${v} の子にしました`
   }
+  /** リストの属性の名前（属性IDから） */
+  const cfName = (kind: PickKind, key: string) => dataFor(key)?.fields.find(f => f.id === cfIdOf(kind))?.name ?? ''
   const applyPick = (kind: PickKind, keys: string[], v: PickValue) => {
-    const field = ({ assignee: 'assignee', status: 'status', milestone: 'milestoneId', parent: 'parentKey' } as const)[kind]
+    if (cfIdOf(kind) != null) {
+      // リストの属性：値が変わらない課題は送らない
+      const name = cfName(kind, keys[0])
+      const edits = keys.flatMap((k): Edit[] => {
+        const i = rawByKey.get(k)
+        const id = cfIdOf(kind)!
+        return !i || !name || cfValue(i, id, name) === v ? [] : [{ key: k, cf: { [id]: { name, value: v as string | null } } }]
+      })
+      if (edits.length) editIssues(edits, pickText(kind, edits.map(e => e.key), v))
+      else if (keys.length) setToast({ id: Date.now(), text: '変わる課題はありませんでした' })
+      return
+    }
+    const field = ({ assignee: 'assignee', status: 'status', milestone: 'milestoneId', parent: 'parentKey' } as const)[kind as 'assignee' | 'status' | 'milestone' | 'parent']
     // 値が変わらない課題は送らない。親は1階層まで・同じプロジェクトの中だけなので、付けられない課題は外す
     const parent = kind === 'parent' && v !== null ? rawByKey.get(v as string) : undefined
     const edits = keys.flatMap((k): Edit[] => {
@@ -556,8 +573,111 @@ export function useIssueEdit(o: EditOpts) {
   }
   const lifted = useMemo(() => new Set(rowDrag?.keys ?? []), [rowDrag?.keys])
 
+  // ───── 先行課題をドラッグでつなぐ：バーの右端の丸から、後続にする課題のバー・行へ ─────
+  type LinkTo = { to: string | null; ok: boolean; label: string }
+  const [linkDrag, setLinkDrag] = useState<(LinkTo & { from: string; sx: number; sy: number; x: number; y: number }) | null>(null)
+  const endLinkDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => endLinkDrag.current?.(), [])
+  /** 先行課題の属性を対応付けているか（デモは書き込まないので見ない） */
+  const hasPredField = (pk: string) => DEMO || useData.getState().load[pk]?.map?.predecessors != null
+  const linkTarget = (from: Issue, cx: number, cy: number): LinkTo => {
+    const el = document.elementFromPoint(cx, cy)?.closest<HTMLElement>('.gbody [data-key]')
+    const k = el?.dataset.key
+    if (!k || k === from.key) return { to: null, ok: false, label: '後続にする課題のバー・行で離す' }
+    const all = raw.filter(i => i.projectKey === from.projectKey)
+    const t = all.find(i => i.key === k)
+    if (!t) return { to: null, ok: false, label: '同じプロジェクトの課題だけつなげます' }
+    if (lockRef.current(t.key)) return { to: t.key, ok: false, label: 'この課題は変えられません' }
+    if (t.predecessors.includes(from.key)) return { to: t.key, ok: false, label: `${from.key} → ${t.key} はつながっています` }
+    // 後続（たどった先も）を先行にすると循環になる
+    if (successorsOf(t.key, all).has(from.key)) return { to: t.key, ok: false, label: '循環になるのでつなげません' }
+    return { to: t.key, ok: true, label: `${from.key} → ${t.key}（${t.key} の先行課題に足す）` }
+  }
+  const onLinkDown = (e: React.PointerEvent, is: Issue) => {
+    if (e.button !== 0 || dragRef.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!hasPredField(is.projectKey)) {
+      setToast({ id: Date.now(), text: '「先行課題」の属性が対応付けられていません（設定画面）', err: true })
+      return
+    }
+    endLinkDrag.current?.()
+    const handle = e.currentTarget as HTMLElement, el = scroller.current!, wrap = wrapRef.current!
+    let cx = e.clientX, cy = e.clientY, raf = 0, last: LinkTo | null = null
+    dragRef.current = true
+    setToast(null)
+    setPick(null)
+    setRowMenu(null)
+    document.documentElement.classList.add('link-drag')
+    const update = () => {
+      const r = wrap.getBoundingClientRect(), h = handle.isConnected ? handle.getBoundingClientRect() : null
+      const t = linkTarget(is, cx, cy)
+      last = t
+      setLinkDrag(d => ({ ...t, from: is.key, sx: h ? h.left + h.width / 2 - r.left : d?.sx ?? cx - r.left, sy: h ? h.top + h.height / 2 - r.top : d?.sy ?? cy - r.top, x: cx - r.left, y: cy - r.top }))
+    }
+    // 上下の端に近づいたら自動でスクロール
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      const r = el.getBoundingClientRect(), top = r.top + 44
+      const v = cy < top + 30 ? -Math.ceil((top + 30 - cy) / 3) : cy > r.bottom - 30 ? Math.ceil((cy - r.bottom + 30) / 3) : 0
+      if (!v) return
+      const b = el.scrollTop
+      el.scrollTop += v
+      if (el.scrollTop !== b) update()
+    }
+    raf = requestAnimationFrame(tick)
+    update()
+    const move = (ev: PointerEvent) => { cx = ev.clientX; cy = ev.clientY; update() }
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      end(false)
+    }
+    const end = (commit: boolean) => {
+      cancelAnimationFrame(raf)
+      endLinkDrag.current = null
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', cancel)
+      removeEventListener('blur', cancel)
+      removeEventListener('keydown', key, true)
+      setTimeout(() => { dragRef.current = false })
+      document.documentElement.classList.remove('link-drag')
+      setLinkDrag(null)
+      const t = last?.to ? rawByKey.get(last.to) : undefined
+      if (!commit || !t) return
+      if (last!.ok) editIssues([{ key: t.key, predecessors: [...t.predecessors, is.key] }], `${is.key} を ${t.key} の先行課題にしました`)
+      else setToast({ id: Date.now(), text: last!.label, err: true })
+    }
+    const up = (ev: PointerEvent) => end(ev.button === 0)
+    const cancel = () => end(false)
+    endLinkDrag.current = cancel
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', cancel)
+    addEventListener('blur', cancel)
+    addEventListener('keydown', key, true)
+  }
+  // 矢印の右クリック：先行課題から外す
+  const [depMenu, setDepMenu] = useState<{ x: number; y: number; pred: string; succ: string } | null>(null)
+  const onDepMenu = (e: React.MouseEvent, pred: string, succ: string) => {
+    e.preventDefault()
+    if (dragRef.current) return
+    setPick(null)
+    setRowMenu(null)
+    setDepMenu({ x: e.clientX + 2, y: e.clientY + 2, pred, succ })
+  }
+  const unlink = (pred: string, succ: string) => {
+    const t = rawByKey.get(succ)
+    if (!t) return
+    if (lockRef.current(succ)) return setToast({ id: Date.now(), text: 'この課題は変えられません', err: true })
+    if (!hasPredField(t.projectKey)) return setToast({ id: Date.now(), text: '「先行課題」の属性が対応付けられていません（設定画面）', err: true })
+    editIssues([{ key: succ, predecessors: t.predecessors.filter(k => k !== pred) }], `${pred} → ${succ} の矢印を外しました`)
+  }
+
   // ←→キーで選択中を1営業日ずつ（Shift＋←→で1週間＝5営業日）。Alt なら選択した課題だけ
-  const anyOpen = o.menuOpen || !!(pick || rowMenu || adding || comments || editFor)
+  const anyOpen = o.menuOpen || !!(pick || rowMenu || adding || comments || editFor || depMenu)
   const nudgeKey = useRef({ selected, shown, apply, anyOpen })
   nudgeKey.current = { selected, shown, apply, anyOpen }
   useEffect(() => {
@@ -577,8 +697,8 @@ export function useIssueEdit(o: EditOpts) {
   }, [])
 
   // ───── ガント本体に渡すもの（関数は毎回同じものにし、カーソル横の表示だけが動くときは本体を描き直さない） ─────
-  const latest = useRef({ onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue })
-  latest.current = { onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue }
+  const latest = useRef({ onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue, onLinkDown, onDepMenu })
+  latest.current = { onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue, onLinkDown, onDepMenu }
   const stable = useMemo(() => ({
     barDown: (e: React.PointerEvent, is: Issue, edge: Edge) => latest.current.onBarDown(e, is, edge),
     drawDown: (e: React.PointerEvent, is: Issue, d: Day) => latest.current.onDrawDown(e, is, d),
@@ -588,6 +708,8 @@ export function useIssueEdit(o: EditOpts) {
     rowGrab: (e: React.PointerEvent, is: Issue) => latest.current.onRowGrab(e, is),
     openIssue: (is: Issue) => latest.current.openIssue(is),
     editIssue: (is: Issue) => latest.current.editIssue(is),
+    linkDown: (e: React.PointerEvent, is: Issue) => latest.current.onLinkDown(e, is),
+    depMenu: (e: React.MouseEvent, pred: string, succ: string) => latest.current.onDepMenu(e, pred, succ),
     editable: (is: Issue) => !lockRef.current(is.key)
   }), [])
   const failed = useMemo(() => new Set(save?.failed.map(f => f.key)), [save])
@@ -605,7 +727,9 @@ export function useIssueEdit(o: EditOpts) {
     onRowGrab: stable.rowGrab,
     editable: stable.editable,
     lifted,
-    dropOn: rowDrag?.drop?.id ?? null,
+    dropOn: rowDrag?.drop?.id ?? (linkDrag?.ok ? linkDrag.to : null),
+    onLinkDown: stable.linkDown,
+    onDepMenu: stable.depMenu,
     onOpenIssue: DEMO || (!o.urlOf && ![...projectKeys].some(pk => projects.find(p => p.key === pk)?.host)) ? undefined : stable.openIssue,
     onEdit: stable.editIssue
   }
@@ -613,6 +737,15 @@ export function useIssueEdit(o: EditOpts) {
   // ガントの枠の中に重ねるもの（行のドラッグ・バーのドラッグ・予定を引くときのカーソル横の表示）
   const overlays: ReactNode = (
     <>
+      {linkDrag && (
+        <>
+          <svg className="linkline" aria-hidden="true"><line x1={linkDrag.sx} y1={linkDrag.sy} x2={linkDrag.x} y2={linkDrag.y} className={linkDrag.ok ? 'ok' : ''} /></svg>
+          <div className={`dragpill ${linkDrag.to && !linkDrag.ok ? 'ng' : ''}`} style={{ left: linkDrag.x + 16, top: Math.max(48, linkDrag.y - 44) }}>
+            <b>{linkDrag.label}</b>
+            <span className="dim">Esc やめる</span>
+          </div>
+        </>
+      )}
       {rowDrag && (
         <>
           <div className="rowghost" style={{ left: rowDrag.x + 14, top: rowDrag.y + 10 }}>
@@ -648,6 +781,8 @@ export function useIssueEdit(o: EditOpts) {
   const editData = editFor ? dataFor(editFor) : null
   const addData = adding ? dataByProject.get(adding.projectKey) ?? null : null
   const commentIssue = comments ? rawByKey.get(comments.key) : undefined
+  // 選択中の操作バー（出ているときはトーストをその上へ）
+  const showBar = selKeys.length > 0 && selProjects.size === 1 && !drag && !rowDrag && !adding && !linkDrag
   const layers: ReactNode = (
     <>
       {drag && (
@@ -660,7 +795,7 @@ export function useIssueEdit(o: EditOpts) {
       )}
       {save && !drag && <SaveToast save={save} onRetry={() => useData.getState().retryFailed()} onClose={() => useData.getState().dismissFailed()} />}
       {toast && !drag && (!save?.running || toast.err) && (
-        <div key={toast.id} className={`toast ${save ? 'up' : ''}`} role="status" onMouseEnter={() => setToastHold(true)} onMouseLeave={() => setToastHold(false)}>
+        <div key={toast.id} className={`toast ${save || showBar ? 'up' : ''}`} role="status" onMouseEnter={() => setToastHold(true)} onMouseLeave={() => setToastHold(false)}>
           {toast.err ? <span className="ngc"><i className="ti ti-exclamation-mark" /></span> : <span className="okc"><i className="ti ti-check" /></span>}
           {toast.text}
           {toast.undo && <button type="button" onClick={undo}>取り消し</button>}
@@ -672,12 +807,17 @@ export function useIssueEdit(o: EditOpts) {
           )}
         </div>
       )}
-      {selKeys.length > 0 && selProjects.size === 1 && !drag && !rowDrag && !adding && (
-        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} onClear={() => o.setSelected(new Set())} onOpen={(k, el) => {
+      {showBar && (
+        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} fields={(dataFor(selKeys[0])?.fields ?? []).filter(f => isListField(f) && f.items?.length)} onClear={() => o.setSelected(new Set())} onOpen={(k, el) => {
           if (pick?.above && pick.kind === k) return setPick(null)
           const bar = el.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect()
           setPick({ kind: k, keys: selKeys, x: r.left, y: bar.top - 8, anchor: el, above: true })
         }} />
+      )}
+      {depMenu && (
+        <Menu x={depMenu.x} y={depMenu.y} onClose={() => setDepMenu(null)}>
+          <MenuItem icon="unlink" onClick={() => { unlink(depMenu.pred, depMenu.succ); setDepMenu(null) }}>{depMenu.pred} → {depMenu.succ} の矢印を外す</MenuItem>
+        </Menu>
       )}
       {pick && pickData && (
         <ValuePicker kind={pick.kind} x={pick.x} y={pick.y} anchor={pick.anchor} above={pick.above} targets={pickOf(pick.keys)} data={pickData}

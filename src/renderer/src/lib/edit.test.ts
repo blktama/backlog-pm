@@ -126,3 +126,22 @@ test('状態を変えたら、空の実績日に今日を入れる（対応付�
   // 書き込む項目
   assert.deepEqual(editForm({ key: 'A-1', status: '処理中', actualStart: T }, meta), { statusId: '2', customField_97: T })
 })
+
+test('リストの属性：重ねる・戻す値・反映済み・送る項目', () => {
+  const m: ProjectMeta = { ...meta, fields: [{ id: 7, typeId: 5, name: '大区分', items: [{ id: 71, name: '受注管理' }, { id: 72, name: '在庫管理' }] }] }
+  const i = { ...DEMO_ISSUES[0], attrs: { 7: '受注管理' }, cf: { 大区分: '受注管理' } }
+  const e = { key: i.key, cf: { 7: { name: '大区分', value: '在庫管理' } } }
+  const n = applyEdit(i, e)
+  assert.equal(n.attrs?.[7], '在庫管理')
+  assert.equal(n.cf?.大区分, '在庫管理')
+  assert.deepEqual(before(i, e).cf, { 7: { name: '大区分', value: '受注管理' } })
+  assert.ok(applied(n, e))
+  assert.ok(!applied(i, e))
+  assert.equal(editForm(e, m).customField_7, '72')
+  // 空にする
+  const c = applyEdit(i, { key: i.key, cf: { 7: { name: '大区分', value: null } } })
+  assert.equal(c.attrs, undefined)
+  assert.equal(editForm({ key: i.key, cf: { 7: { name: '大区分', value: null } } }, m).customField_7, '')
+  // 選択肢にない値は送らない
+  assert.throws(() => editForm({ key: i.key, cf: { 7: { name: '大区分', value: 'なにか' } } }, m))
+})

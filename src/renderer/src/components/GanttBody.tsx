@@ -93,6 +93,10 @@ interface Props {
   onRowMenu?: (e: React.MouseEvent, issue: Issue) => void
   /** キー・件名のセルを押した（行のドラッグの始まり） */
   onRowGrab?: (e: React.PointerEvent, issue: Issue) => void
+  /** バーの右端の丸を押した（先行課題をドラッグでつなぐ） */
+  onLinkDown?: (e: React.PointerEvent, issue: Issue) => void
+  /** 矢印の右クリック（選んでいる課題につながる矢印だけ。外すメニュー） */
+  onDepMenu?: (e: React.MouseEvent, pred: string, succ: string) => void
   /** 行のドラッグ中：持ち上げた行と、置き先（課題キーかマイルストーン行のID） */
   lifted?: ReadonlySet<string>
   dropOn?: string | null
@@ -193,7 +197,10 @@ export const GanttBody = memo(function GanttBody(p: Props) {
   const seen = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1)
   const deps = seen.flatMap(a => {
     const on = a.hot || focus(a.pred) || focus(a.succ)
-    return [<path key={a.key} d={a.d} fill="none" className={on ? 'on' : ''} style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={on ? 1.8 : 1.2} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />]
+    const line = <path key={a.key} d={a.d} fill="none" className={on ? 'on' : ''} style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={on ? 1.8 : 1.2} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />
+    // 選んでいる課題につながる矢印だけ、右クリックで外せる（ほかの矢印はバーの操作のじゃまをしないよう素通し）
+    if (!p.onDepMenu || !(p.selected.has(a.pred) || p.selected.has(a.succ))) return [line]
+    return [line, <path key={`${a.key}h`} d={a.d} className="dephit" onMouseEnter={() => setHoverRow(a.succ)} onContextMenu={e => p.onDepMenu!(e, a.pred, a.succ)}><title>{`${a.pred} → ${a.succ}（右クリックで外す）`}</title></path>]
   })
   // 逆向きの印は後続ごとに1つ（先行が複数あればまとめて出す）
   const lateMarks = new Map<string, { x: number; y: number; preds: string[] }>()
@@ -342,6 +349,11 @@ export const GanttBody = memo(function GanttBody(p: Props) {
           )}
         </div>
       )
+      // 右端の丸：ドラッグして後続にする課題へ離すと、つなぐ（先行課題）。行にマウスを乗せたときだけ出す
+      if (p.onLinkDown) {
+        bars.push(<i key="ln" className="lnkh" style={{ left: x(ps.end) + ppd + 3, top: (h === SH ? SH / 2 : p.overlay ? 16 : 11) - 5 }} title="ドラッグして、後続にする課題へつなぐ（先行課題）"
+          onPointerDown={e => { setTip(null); p.onLinkDown!(e, is) }} />)
+      }
       // ドラッグ中：元の位置を点線、移動先を半透明のゴースト。端のドラッグでは予定バーそのものを伸び縮みさせて見せる
       const pv = p.drag?.items.get(is.key)
       if (pv) {

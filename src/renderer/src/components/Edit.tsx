@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Menu, MenuItem } from './Menu.tsx'
 import { statusStyle } from './GanttBody.tsx'
-import { canParent, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
+import { canParent, cfValue, isListField, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
 import { MISSING_LABEL, SORT_LABEL, type Filters, type Missing, type SortKey } from '../lib/tree.ts'
 import { fmtMD, toDay } from '../lib/date.ts'
 import type { Issue, Milestone, Priority } from '../lib/types.ts'
@@ -15,8 +15,10 @@ import { CustomFields } from './IssueDialog.tsx'
 import { usePickLoad } from './PersonPanel.tsx'
 import { SQ_COLORS } from '../lib/load.ts'
 
-/** 選んで変える項目 */
-export type PickKind = 'assignee' | 'status' | 'milestone' | 'parent'
+/** 選んで変える項目。'cf:<属性ID>' はリストの属性（大区分など） */
+export type PickKind = 'assignee' | 'status' | 'milestone' | 'parent' | `cf:${number}`
+/** リストの属性の選択肢なら、その属性ID */
+export const cfIdOf = (k: PickKind): number | null => (k.startsWith('cf:') ? Number(k.slice(3)) : null)
 /** 選んだ値：担当者名（null＝未割当）・状態名・マイルストーンID（null＝なし）・親課題キー（null＝親なし） */
 export type PickValue = string | number | null
 
@@ -46,7 +48,7 @@ export interface PickData {
  * targets：変える課題（選択中なら複数）
  */
 /** 選択肢の幅（右クリックメニューで横に開くとき、右端で左へ回すのに使う） */
-export const pickWidth = (kind: PickKind) => (kind === 'status' ? 150 : kind === 'parent' ? 260 : kind === 'milestone' ? 206 : 280)
+export const pickWidth = (kind: PickKind) => (kind === 'status' ? 150 : kind === 'parent' ? 260 : kind === 'milestone' ? 206 : cfIdOf(kind) != null ? 220 : 280)
 
 export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, data, onPick, onClose }: {
   kind: PickKind; x: number; y: number; anchor?: HTMLElement; above?: boolean
@@ -97,6 +99,23 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
       body: <><span className="ms">◆</span>{m.name}<em>{m.due ? md(m.due) : '期日なし'}</em>{cur === m.id && <i className="ti ti-check" />}</>
     }))
     items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><span style={{ color: 'var(--line2)' }}>◇</span>マイルストーンなし{cur === null && check}</> })
+  } else if (cfIdOf(kind) != null) {
+    // リストの属性：選択肢をBacklogの並びで。対象の課題がほかのリストの属性でそろっていれば（大区分が同じなど）、
+    // その値の課題で使われている選択肢を先に出す（小区分のように、ほかの属性ごとに使う値が決まっているとき選びやすいように）
+    const def = data.fields.find(f => f.id === cfIdOf(kind))
+    const name = def?.name ?? ''
+    search = `${name}を検索${n}`
+    const cur = common(targets.map(t => cfValue(t, def?.id ?? -1, name)))
+    const others = data.fields.filter(f => isListField(f) && f.name !== name)
+      .flatMap(f => { const v = common(targets.map(t => cfValue(t, f.id, f.name))); return v != null ? [[f, v] as const] : [] })
+    const used = new Set(others.length
+      ? data.issues.filter(i => others.every(([f, v]) => cfValue(i, f.id, f.name) === v)).flatMap(i => { const v = cfValue(i, def?.id ?? -1, name); return v ? [v] : [] })
+      : [])
+    const all = (def?.items ?? []).filter(it => hit(it.name))
+    const first = all.filter(it => used.has(it.name)), rest = all.filter(it => !used.has(it.name))
+    const row = (it: { id: number; name: string }, dim = false): Item => ({ id: String(it.id), value: it.name, on: cur === it.name, dim, body: <>{it.name}{cur === it.name && check}</> })
+    items = [...first.map(it => row(it)), ...rest.map(it => row(it, first.length > 0))]
+    if (hit('空にする なし')) items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><span style={{ color: 'var(--line2)' }}>—</span>空にする{cur === null && check}</> })
   } else {
     search = '親にする課題を検索'
     const cur = common(targets.map(t => t.parentKey))
@@ -248,7 +267,8 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
 }
 
 /** 選択中の操作バー（モック gantt の .actionbar） */
-export function ActionBar({ count, open, onOpen, onClear }: { count: number; open: PickKind | null; onOpen: (k: PickKind, el: HTMLElement) => void; onClear: () => void }) {
+/** fields：まとめて変えられるリストの属性（大区分など。ボタンを足す） */
+export function ActionBar({ count, open, fields = [], onOpen, onClear }: { count: number; open: PickKind | null; fields?: { id: number; name: string }[]; onOpen: (k: PickKind, el: HTMLElement) => void; onClear: () => void }) {
   const a = (k: PickKind, icon: string, label: string) => (
     <a className={open === k ? 'hi' : ''} role="button" tabIndex={0} onClick={e => onOpen(k, e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
       <i className={`ti ti-${icon}`} />
@@ -262,6 +282,7 @@ export function ActionBar({ count, open, onOpen, onClear }: { count: number; ope
       {a('status', 'circle-dashed', '状態')}
       {a('milestone', 'flag', 'マイルストーン')}
       {a('parent', 'hierarchy-2', '親を設定')}
+      {fields.map(f => a(`cf:${f.id}`, 'list', f.name))}
       <a role="button" tabIndex={0} aria-label="選択を解除" title="選択を解除" onClick={onClear} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}><i className="ti ti-x" /></a>
     </div>
   )

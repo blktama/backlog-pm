@@ -3,11 +3,16 @@ import type { Issue, StatusName } from './types.ts'
 import type { Form } from '../../../shared/writes.ts'
 
 /** 書き換えられる項目 */
-export const EDIT_FIELDS = ['start', 'due', 'assignee', 'status', 'estimatedHours', 'actualHours', 'milestoneId', 'parentKey', 'predecessors', 'actualStart', 'actualEnd'] as const
+export const EDIT_FIELDS = ['start', 'due', 'assignee', 'status', 'estimatedHours', 'actualHours', 'milestoneId', 'parentKey', 'predecessors', 'actualStart', 'actualEnd', 'cf'] as const
 export type EditField = (typeof EDIT_FIELDS)[number]
 
-/** 課題の変更。key と、変える項目だけを持つ */
-export type Edit = { key: string } & Partial<Pick<Issue, EditField>>
+/**
+ * 課題の変更。key と、変える項目だけを持つ。
+ * cf：リストの属性（属性ID→名前と選択肢の名前。null＝空にする）。変える属性だけを持ち、ほかの属性はそのまま
+ */
+export type Edit = { key: string } & Partial<Pick<Issue, Exclude<EditField, 'cf'>>> & { cf?: Record<number, CfChange> }
+/** リストの属性の変更（name：属性名。value：選択肢の名前、null＝空） */
+export interface CfChange { name: string; value: string | null }
 
 /** Backlogの状態（プロジェクトごと）・種別 */
 export interface StatusDef { id: number; name: StatusName; color?: string }
@@ -25,7 +30,12 @@ export interface ProjectMeta {
   actualEndField: number | null
   /** 課題キー→課題ID（親課題の指定に使う） */
   idOf: (key: string) => number | undefined
+  /** カスタム属性の定義（リストの属性の書き込みに使う） */
+  fields?: { id: number; name: string; typeId: number; items?: { id: number; name: string }[] }[]
 }
+
+/** まとめて変えられるリストの属性か（単一リスト・ラジオ） */
+export const isListField = (f: { typeId: number }) => f.typeId === 5 || f.typeId === 8
 
 /** 優先度（Backlogで決まっているID） */
 export const PRIORITY_ID = { 高: 2, 中: 3, 低: 4 } as const
@@ -36,14 +46,31 @@ export const fieldsOf = (e: Edit): EditField[] => EDIT_FIELDS.filter(f => f in e
 /** 課題に変更を重ねる */
 export function applyEdit(i: Issue, e: Edit): Issue {
   const out: Issue = { ...i }
-  for (const f of fieldsOf(e)) (out as unknown as Record<string, unknown>)[f] = e[f]
+  for (const f of fieldsOf(e)) {
+    if (f === 'cf') {
+      // 表示用の文字（属性名で引く）と、まとめ方に使う値（属性IDで引く）の両方を変える
+      const attrs: Record<number, string> = { ...i.attrs }, cf: Record<string, string> = { ...i.cf }
+      for (const [id, c] of Object.entries(e.cf!)) {
+        if (c.value == null) { delete attrs[Number(id)]; delete cf[c.name] }
+        else { attrs[Number(id)] = c.value; cf[c.name] = c.value }
+      }
+      out.attrs = Object.keys(attrs).length ? attrs : undefined
+      out.cf = Object.keys(cf).length ? cf : undefined
+    } else (out as unknown as Record<string, unknown>)[f] = e[f]
+  }
   return out
 }
+
+/** 課題のリストの属性の今の値 */
+export const cfValue = (i: Pick<Issue, 'attrs' | 'cf'>, id: number, name: string): string | null => i.attrs?.[id] ?? i.cf?.[name] ?? null
 
 /** 変更した項目の、今の値（取り消し・失敗したときに戻すため） */
 export function before(i: Issue, e: Edit): Edit {
   const out: Edit = { key: i.key }
-  for (const f of fieldsOf(e)) (out as Record<string, unknown>)[f] = i[f]
+  for (const f of fieldsOf(e)) {
+    if (f === 'cf') out.cf = Object.fromEntries(Object.entries(e.cf!).map(([id, c]) => [id, { name: c.name, value: cfValue(i, Number(id), c.name) }]))
+    else (out as Record<string, unknown>)[f] = i[f]
+  }
   return out
 }
 
@@ -64,12 +91,13 @@ export function withActuals(e: Edit, cur: Pick<Issue, 'actualStart' | 'actualEnd
 }
 
 /** 2つの変更をまとめる（後のほうが勝つ） */
-export const mergeEdit = (a: Edit, b: Edit): Edit => ({ ...a, ...b })
+export const mergeEdit = (a: Edit, b: Edit): Edit => (a.cf && b.cf ? { ...a, ...b, cf: { ...a.cf, ...b.cf } } : { ...a, ...b })
 
 const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b)
 
 /** 課題が変更どおりの値になっているか（通信が切れたとき、保存されたかを確かめる） */
-export const applied = (i: Issue, e: Edit): boolean => fieldsOf(e).every(f => same(i[f], e[f]))
+export const applied = (i: Issue, e: Edit): boolean =>
+  fieldsOf(e).every(f => (f === 'cf' ? Object.entries(e.cf!).every(([id, c]) => cfValue(i, Number(id), c.name) === c.value) : same(i[f], e[f])))
 
 class EditError extends Error {}
 
@@ -114,6 +142,18 @@ export function editForm(e: Edit, m: ProjectMeta): Form {
   if ('predecessors' in e) {
     if (m.predField == null) throw new EditError('「先行課題」の属性が対応付けられていません（設定画面）')
     f[`customField_${m.predField}`] = (e.predecessors ?? []).join(',')
+  }
+  if (e.cf) {
+    for (const [id, { name, value: v }] of Object.entries(e.cf)) {
+      const def = m.fields?.find(x => x.id === Number(id) && isListField(x))
+      if (!def) throw new EditError(`属性「${name}」が見つかりません`)
+      if (v == null) f[`customField_${def.id}`] = ''
+      else {
+        const it = def.items?.find(x => x.name === v)
+        if (!it) throw new EditError(`属性「${name}」に「${v}」の選択肢がありません`)
+        f[`customField_${def.id}`] = String(it.id)
+      }
+    }
   }
   return f
 }

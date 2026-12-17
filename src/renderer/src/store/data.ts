@@ -675,7 +675,7 @@ export function projectMeta(projectKey: string): ProjectMeta | null {
   // デモは課題番号を仮のIDにする
   const idOf = (k: string) => (DEMO ? (s.issues.some(i => i.key === k) ? Number(k.split('-')[1]) : undefined) : byKey.get(k))
   const map = s.load[projectKey]?.map
-  return { ...m, predField: map?.predecessors ?? null, actualStartField: map?.actualStart ?? null, actualEndField: map?.actualEnd ?? null, idOf }
+  return { ...m, predField: map?.predecessors ?? null, actualStartField: map?.actualStart ?? null, actualEndField: map?.actualEnd ?? null, idOf, fields: s.load[projectKey]?.fields }
 }
 
 /**
@@ -775,7 +775,13 @@ async function run(): Promise<void> {
         const f = s.save.failed.find(x => x.key === want.key)
         if (!f) return {}
         const rest: Edit = { key: want.key }
-        for (const k of fieldsOf(f.want)) if (!(k in want)) (rest as Record<string, unknown>)[k] = f.want[k]
+        for (const k of fieldsOf(f.want)) {
+          if (k === 'cf') {
+            // リストの属性は属性ごと：今回書いた属性だけ解決済み
+            const left = Object.fromEntries(Object.entries(f.want.cf!).filter(([id]) => !want.cf || !(id in want.cf)))
+            if (Object.keys(left).length) rest.cf = left
+          } else if (!(k in want)) (rest as Record<string, unknown>)[k] = f.want[k]
+        }
         return { save: { ...s.save, failed: fieldsOf(rest).length ? s.save.failed.map(x => (x === f ? { ...f, want: rest } : x)) : s.save.failed.filter(x => x !== f) } }
       })
       if (later()) {
