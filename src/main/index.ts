@@ -5,6 +5,8 @@ import { addSpace, api, listSpaces, removeSpace } from './backlog'
 import { fontData, openFile, renderFile, saveFile, showFile } from './files'
 import { patchAllowed, postAllowed, versionPostAllowed } from '../shared/writes'
 import { applyUpdate, checkUpdate, cleanupUpdate, prepareUpdate } from './update'
+import { aiCancel, aiCheck, aiRespond, aiSetModel, aiSignIn, aiSignInCancel, aiSignOut, aiStatus, aiWelcomed } from './ai'
+import { USAGE_URL } from '../shared/ai'
 
 // --demo で起動すると、Backlogにつながずデモデータで動かす（配布物の見た目の確認用）
 const DEMO = process.argv.includes('--demo') || process.env.BPM_DEMO === '1'
@@ -100,6 +102,19 @@ ipcMain.handle('bpm:api', (_e, origin: string, method, path: string, query, form
   }
   return api(String(origin), 'GET', String(path), q)
 })
+
+// AI相談（ChatGPTプラン）。トークンはメインプロセスの中だけ。デモでは使わない
+ipcMain.handle('bpm:aiStatus', () => aiStatus(DEMO))
+ipcMain.handle('bpm:aiSignIn', (_e, consent: unknown) => (DEMO ? { ok: false, message: 'デモでは使えません' } : aiSignIn(consent === true)))
+ipcMain.handle('bpm:aiSignInCancel', () => aiSignInCancel())
+ipcMain.handle('bpm:aiCheck', () => (DEMO ? aiStatus(DEMO) : aiCheck()))
+ipcMain.handle('bpm:aiSignOut', () => aiSignOut())
+ipcMain.handle('bpm:aiSetModel', (_e, slug: unknown) => aiSetModel(String(slug)))
+ipcMain.handle('bpm:aiWelcomed', () => aiWelcomed())
+ipcMain.handle('bpm:aiRespond', (e, req: unknown) =>
+  DEMO ? { ok: false, error: { code: 'demo', message: 'デモでは使えません' } } : aiRespond(req, (id, s) => { if (!e.sender.isDestroyed()) e.sender.send('bpm:aiDelta', id, s) }))
+ipcMain.handle('bpm:aiCancel', (_e, id: unknown) => aiCancel(String(id)))
+ipcMain.handle('bpm:aiUsage', () => openExternal(USAGE_URL))
 
 // Windowsは標準のタイトルバーのみ使い、ファイル／編集などのメニューバーは出さない。
 // Macはメニューが無いとCommand+C／V／Q等が効かないため、最小限のメニュー（アプリ・編集・ウインドウ）だけ置く

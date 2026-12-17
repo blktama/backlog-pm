@@ -87,13 +87,13 @@ body{margin:0;background:var(--bg);color:var(--tx);font-size:12.5px;-webkit-font
 .pop .o{display:flex;align-items:center;gap:8px;padding:6px 7px;border-radius:6px}
 .pop .o.on{background:var(--hover)}
 .pop input{width:100%;border:0;border-bottom:1px solid var(--line);padding:6px 7px 8px;font:inherit;outline:0;margin-bottom:4px}
-.actionbar{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);background:var(--ink);color:var(--on-ink);border-radius:12px;display:flex;align-items:center;gap:4px;padding:6px;box-shadow:0 12px 32px #00000038;z-index:7;white-space:nowrap;max-width:calc(100% - 24px)}
+.actionbar{position:absolute;left:calc((100% - var(--rpanel,0px)) / 2);bottom:58px;transform:translateX(-50%);background:var(--ink);color:var(--on-ink);border-radius:12px;display:flex;align-items:center;gap:4px;padding:6px;box-shadow:0 12px 32px #00000038;z-index:7;white-space:nowrap;max-width:calc(100% - var(--rpanel,0px) - 24px)}
 .actionbar span{padding:0 12px 0 8px;font-weight:600}
 .actionbar a{padding:6px 10px;border-radius:7px;display:flex;align-items:center;gap:6px;color:color-mix(in srgb,var(--on-ink) 85%,transparent)}
 .actionbar a i{font-size:15px}
 .actionbar .abnote{font-style:normal;display:flex;align-items:center;gap:6px;padding:0 8px;color:color-mix(in srgb,var(--on-ink) 80%,transparent)}
 .actionbar a.hi{background:color-mix(in srgb,var(--on-ink) 12%,transparent);color:var(--on-ink)}
-.toast{position:absolute;right:22px;bottom:58px;background:var(--pop);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #0000001f;padding:10px 12px;display:flex;align-items:center;gap:10px;z-index:7}
+.toast{position:absolute;right:calc(22px + var(--rpanel,0px));bottom:58px;background:var(--pop);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #0000001f;padding:10px 12px;display:flex;align-items:center;gap:10px;z-index:7}
 .toast .okc{width:18px;height:18px;border-radius:50%;background:var(--ok);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px}
 .toast a{color:var(--accent);font-weight:600;margin-left:6px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;padding:8px 18px;border-top:1px solid var(--line);color:var(--tx2);font-size:11.5px}
@@ -901,3 +901,81 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 /* ガントのツールバー：中の文字は折り返さず、入りきらなければ部品ごと次の行へ */
 .bar2:not(.pload){flex-wrap:wrap;row-gap:6px}
 .bar2:not(.pload) > .chip,.bar2:not(.pload) > .seg,.bar2:not(.pload) > .btn{white-space:nowrap;flex:none}
+
+/* ───── AI相談（ガントの右のチャット欄） ───── */
+.aipanel{flex:none;position:relative;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--sub);min-width:0}
+.aigrip{position:absolute;left:-3px;top:0;bottom:0;width:6px;cursor:col-resize;z-index:2}
+.aigrip:hover{background:color-mix(in srgb,var(--accent) 35%,transparent)}
+.aih{display:flex;align-items:center;gap:4px;padding:10px 10px 6px 14px}
+.aih b{display:flex;align-items:center;gap:6px;font-size:13px}
+.aih .sp{flex:1}
+.aih .ib{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--tx2)}
+.aih .ib:hover:not(:disabled){background:var(--hover);color:var(--tx)}
+.aih .ib:disabled{opacity:.35}
+.aitarget{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 14px 8px;border-bottom:1px solid var(--line);font-size:11px}
+.aitarget .lb{color:var(--tx3);margin-right:2px}
+.aitarget .chip{padding:1px 7px;border-radius:9px;background:var(--panel);border:1px solid var(--line2);font-family:inherit;font-size:11px;color:var(--tx)}
+.aitarget .chip.pj{background:var(--tag-bg);color:var(--tag-tx);border-color:transparent;font-weight:600}
+.aitarget button.chip:hover{border-color:var(--accent)}
+.aitarget .none{color:var(--tx3)}
+.aibox{margin:10px 12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:12px;line-height:1.6}
+.aibox.warn{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn-tx)}
+.aibox b{display:block;margin-bottom:4px}
+.aibox p{margin:4px 0}
+.aibox .row{display:flex;align-items:center;gap:10px;margin-top:6px}
+.aibox a,.aifoot a,.aibox .muted a{color:var(--accent);cursor:pointer}
+.aibox .err{color:var(--err)}
+.btn.chatgpt{background:#000;border-color:#000;color:#fff;margin-top:6px}
+.btn.chatgpt i{color:#fff}
+.muted{color:var(--tx3)}
+.ailist{flex:1;overflow:auto;padding:12px 12px 6px;display:flex;flex-direction:column;gap:10px}
+.aiempty{color:var(--tx2);font-size:12px;line-height:1.7;padding:6px 2px}
+.aiempty p{margin:0 0 8px}
+.ab{display:flex;flex-direction:column;max-width:92%}
+.ab .bb{padding:8px 11px;border-radius:12px;font-size:12.5px;line-height:1.65;overflow-wrap:anywhere}
+.ab.me{align-self:flex-end;align-items:flex-end}
+.ab.me .bb{background:var(--ink);color:var(--on-ink);border-bottom-right-radius:4px;white-space:pre-wrap}
+.ab.me .tg{font-size:10.5px;color:var(--tx3);margin-top:3px}
+.ab.ai{align-self:flex-start}
+.ab.ai .bb{background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.ab.ai .bb p{margin:0 0 6px}.ab.ai .bb p:last-child{margin-bottom:0}
+.ab.ai .bb ul,.ab.ai .bb ol{margin:2px 0 6px;padding-left:18px}
+.ab.ai .bb .mdh{font-weight:700}
+.ab.ai .bb code{font-size:11.5px;background:var(--hover);padding:0 4px;border-radius:4px}
+.mdt{overflow:auto;margin:4px 0 8px}
+.mdt table,.aprop table{border-collapse:collapse;font-size:11.5px;width:100%}
+.mdt th,.mdt td{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top;white-space:nowrap}
+.mdt th{background:var(--sub);font-weight:600}
+.ab.err{align-self:stretch;max-width:100%}
+.ab.err .bb{background:var(--fail-bg);color:var(--err);border:1px solid color-mix(in srgb,var(--err) 30%,transparent)}
+.ab.note{align-self:center;max-width:100%}
+.ab.note .bb{background:transparent;color:var(--tx2);font-size:11.5px;padding:2px 6px;text-align:center}
+.dots{display:inline-flex;gap:3px;padding:4px 0}
+.dots i{width:5px;height:5px;border-radius:50%;background:var(--tx3);animation:aidot 1s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes aidot{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.klink{font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:2px;padding:0;background:none;border:0;cursor:pointer;white-space:nowrap}
+.aprop{border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--panel);border-radius:10px;padding:10px 12px;font-size:12px}
+.aprop.applied{border-color:var(--line)}
+.aprop.stale,.aprop.dismissed,.aprop.failed{border-color:var(--line);opacity:.75}
+.aph{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.aph .pid{font-size:10.5px;font-weight:700;color:var(--on-ink);background:var(--accent);border-radius:5px;padding:0 5px}
+.aph b{flex:1;min-width:0}
+.aph .st{font-size:11px;color:var(--tx2);white-space:nowrap}
+.aprop.applied .st{color:var(--ok)}
+.aprop.failed .st,.aprop.stale .st{color:var(--err)}
+.aprop th{font-weight:500;color:var(--tx3);text-align:left;padding:2px 4px;border-bottom:1px solid var(--line)}
+.aprop td{padding:4px;border-bottom:1px solid var(--line);white-space:nowrap}
+.aprop td.bf{color:var(--tx3);text-decoration:line-through}
+.aprop td.ar{color:var(--tx3);padding:4px 0}
+.aprop td.af{font-weight:600}
+.apw{margin:8px 0 0;padding-left:16px;color:var(--warn-tx);font-size:11.5px;line-height:1.6}
+.apn{margin:8px 0 0;color:var(--tx2);font-size:11.5px}
+.apb{display:flex;align-items:center;gap:6px;margin-top:10px}
+.apb .muted{flex:1;font-size:10.5px;line-height:1.4}
+.aiin{display:flex;align-items:flex-end;gap:6px;padding:8px 12px 4px;border-top:1px solid var(--line)}
+.aiin textarea{flex:1;resize:none;border:1px solid var(--line2);border-radius:9px;background:var(--panel);color:var(--tx);font:inherit;font-size:12.5px;padding:7px 9px;min-height:38px;max-height:140px;field-sizing:content}
+.aiin textarea:focus{outline:none;border-color:var(--accent)}
+.aiin .btn{height:34px;width:38px;justify-content:center;padding:0}
+.aifoot{display:flex;align-items:center;gap:8px;padding:2px 14px 9px;font-size:10.5px;color:var(--tx3)}
+.aifoot span{flex:1;display:flex;align-items:center;gap:4px}

@@ -1,5 +1,5 @@
 // ガントの本体：表（課題の列）＋時間軸上のバー。画面に入る行と範囲だけ描く（仮想化）
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { type Day, toDay, fmtMD } from '../lib/date.ts'
 import { shortKey } from '../lib/names.ts'
 import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
@@ -95,6 +95,10 @@ interface Props {
   onRowGrab?: (e: React.PointerEvent, issue: Issue) => void
   /** バーの右端の丸を押した（先行課題をドラッグでつなぐ） */
   onLinkDown?: (e: React.PointerEvent, issue: Issue) => void
+  /** この課題の行が見える位置へ（AI相談の課題キーのリンク）。n は同じ課題をもう一度押したときも動かすための番号 */
+  reveal?: { key: string; n: number } | null
+  /** reveal の課題の行の上端（縦）と予定バーの左端（横。予定日が無ければ null） */
+  onReveal?: (top: number, left: number | null) => void
   /** 矢印の右クリック（選んでいる課題につながる矢印だけ。外すメニュー） */
   onDepMenu?: (e: React.MouseEvent, pred: string, succ: string) => void
   /** 行のドラッグ中：持ち上げた行と、置き先（課題キーかマイルストーン行のID） */
@@ -141,6 +145,16 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     }
     return { tops, hs, sub, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }
   }, [rows])
+
+  useEffect(() => {
+    if (!p.reveal || !p.onReveal) return
+    const top = layout.at.get(p.reveal.key)
+    if (top == null) return
+    const is = rows.find(r => r.kind === 'issue' && r.issue.key === p.reveal!.key)
+    const sp = is?.kind === 'issue' ? planSpan(is.issue) : null
+    p.onReveal(top, sp ? x(sp.start) : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.reveal])
 
   // 見えている範囲（縦は行、横は日）
   const y0 = view.top - 44 - OVERSCAN, y1 = view.top + view.height + OVERSCAN

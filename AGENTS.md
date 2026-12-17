@@ -5,7 +5,7 @@ Backlog を正本（データの置き場所）とする、プロジェクト管
 - 仕様の正本：`docs/仕様.md`（機能を足したり変えたりしたら、ここも直す）
 - 見た目の正本：`mockups/`（実装前に合意した画面）
 - 利用者向けの導入手順：`docs/導入手順.md`、英語版 `docs/getting-started.en.md`
-- 見送った検討：`docs/AI連携の検討.md`（再開を頼まれるまで手を付けない）
+- AI相談（ChatGPTプラン）：`docs/仕様.md` の「AI相談」。検討の経緯は `docs/AI連携の検討.md`
 
 ## 技術構成
 
@@ -26,6 +26,7 @@ Backlog を正本（データの置き場所）とする、プロジェクト管
 ## 守ること（設計）
 
 - **APIキーは画面側に渡さない。** main が OS の暗号化（safeStorage）で `userData/spaces.json` にしまい、通信も main が行う。キーを送る先は Backlog のドメイン（backlog.jp / backlog.com / backlogtool.com）の https だけ。
+- **AI相談のトークンも画面側に渡さない。** `src/main/ai.ts` が safeStorage で `userData/ai.json` にしまい、送り先は auth.openai.com / api.openai.com だけ。AIには Backlog の APIキーも書き込みの手段も渡さない。AIの道具（`src/renderer/src/lib/ai/tools.ts`）は計算と提案だけで、反映は利用者の承認のあと、Backlogの最新の値を読み直してから今までの書き込み経路で行う。
 - **Backlog への書き込みは許可リスト制。** `src/shared/writes.ts` の `patchAllowed` / `postAllowed` / `versionPostAllowed` を通ったものだけ、`src/main/index.ts` の IPC `bpm:api` が送る。新しい書き込みを足すときはここも足す。
 - **予定と実績。** 予定は Backlog の開始日・期限日。実績はカスタム属性「実績開始日」「実績終了日」。先行課題はカスタム属性「先行課題」（文字列）。
 - **API の使用回数を節約する。** Backlog には利用制限がある。プロジェクトを丸ごと読んで絞るのではなく、条件（担当者・状態など）を付けて問い合わせる。例：左メニューにないプロジェクト（登録外）の課題は、表示している人の担当分だけを、完了を除いて取る。

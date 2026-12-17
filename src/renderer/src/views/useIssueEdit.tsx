@@ -348,17 +348,18 @@ export function useIssueEdit(o: EditOpts) {
 
   // ───── 課題の編集（セル・操作バー・右クリック・行のドラッグ・追加） ─────
   /** 変える（すぐ画面に出してBacklogへ書き込む）。トーストの「取り消し」で前の値に戻す */
-  const editIssues = (edits: Edit[], text: string) => {
+  const editIssues = (edits: Edit[], text: string): boolean => {
     const st = useIssues.getState()
     const cur = new Map([...st.issues, ...st.ext.issues].map(i => [i.key, i]))
     // 自動で入れる実績日も、取り消しで元に戻るよう先に足しておく
     const list = fillActuals(edits.filter(e => cur.has(e.key) && !lockRef.current(e.key)))
-    if (!list.length) return
+    if (!list.length) return false
     const undoList = list.map(e => before(cur.get(e.key)!, e))
     useData.getState().writeEdits(list)
     nudgeRef.current = null
     setToastHold(false)
     setToast({ id: Date.now(), text, undo: undoList })
+    return list.length === edits.length
   }
   const pickText = (kind: PickKind, keys: string[], v: PickValue) => {
     const w = who(keys)
@@ -870,7 +871,11 @@ export function useIssueEdit(o: EditOpts) {
     dataOf: (pk: string) => dataByProject.get(pk) ?? null,
     openAdd: (projectKey: string, initial: Partial<Draft> = {}) => setAdding({ projectKey, initial }),
     openEdit: (key: string) => setEditFor(key),
-    adding: !!adding
+    adding: !!adding,
+    /** 変える（トーストの取り消し付き）。AI相談の提案の反映にも使う */
+    editIssues,
+    /** 変えられない理由（変えられるなら null） */
+    lockOf
   }
 }
 

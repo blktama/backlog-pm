@@ -1,5 +1,6 @@
 // 設定：スペース（APIキー）・表示するプロジェクト・カスタム属性の対応付け（モック settings）。変えるとすぐ保存する
-import { Fragment, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { refreshAiStatus, useAi, useAiPrefs } from '../store/ai.ts'
 import { DEMO, removeSpace, settingsChanged, useData } from '../store/data.ts'
 import { useSettings, type PickedProject } from '../store/settings.ts'
 import { FIELD_SPEC, errorText, type FieldMap } from '../lib/backlog.ts'
@@ -257,6 +258,8 @@ export function SettingsView() {
 
         <LookSection />
 
+        <AiSection />
+
         <SyncSection />
         <p className="ver">Backlog PM {__APP_VERSION__}　·　設定は変えるとすぐ保存されます</p>
       </div>
@@ -300,6 +303,84 @@ function AccentPreview({ accent }: { accent: Accent }) {
  * 設定の「画面」（明るさ・アクセントカラー・初期値に戻す）。
  * 色見本にマウスを乗せるたびに描き直すので、設定画面の全体（プロジェクトの一覧など）を描き直さないよう分けている
  */
+/** AI相談（ChatGPTプラン）：接続・モデル・判断に使う稼働時間・送る内容 */
+function AiSection() {
+  const prefs = useAiPrefs()
+  const status = useAi(s => s.status)
+  const ai = typeof window !== 'undefined' ? window.bpm?.ai : undefined
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => { refreshAiStatus() }, [])
+  const run = async (label: string, f: () => Promise<unknown>) => {
+    setBusy(label)
+    setMsg(null)
+    try {
+      await f()
+    } finally {
+      setBusy(null)
+      await refreshAiStatus()
+    }
+  }
+  const planText: Record<string, string> = { ok: '使えます', unchecked: 'まだ確かめていません', no_scope: 'プランの利用が許可されていません', not_eligible: 'このアカウントでは使えません', limit: '利用の上限に達しています', unavailable: '一時的に使えません', error: '使えませんでした' }
+  return (
+    <section>
+      <h4>AI相談（ChatGPTプラン）</h4>
+      <p className="s">ガントの右の「AI」から、ふだんの言葉で相談できます。負荷・日付の計算と、Backlogへの書き込みはアプリが行い、AIは提案だけをします。変更は差分を見て承認したものだけ反映します。</p>
+      {DEMO || !ai ? (
+        <p className="s">デモではChatGPTにつながず、決まった応答を返します。</p>
+      ) : !status?.available ? (
+        <p className="s">このPCでは、ChatGPTの接続を安全に保存できないため使えません。</p>
+      ) : !status.signedIn ? (
+        <div className="look">
+          <span className="lk">ChatGPTプランを使う</span>
+          <div>
+            <p className="s" style={{ margin: '0 0 6px' }}>このアプリでのAIへの相談に、ChatGPTプランに含まれる利用枠を使います。</p>
+            <button type="button" className="btn chatgpt" disabled={!!busy} onClick={() => run('in', async () => { const r = await ai.signIn(); if (!r.ok) setMsg(r.message) })}>
+              <i className="ti ti-brand-openai" /> {busy === 'in' ? 'ブラウザでサインインしてください…' : 'ChatGPTで続ける'}
+            </button>
+            {busy === 'in' && <button type="button" className="linklike" style={{ marginLeft: 10 }} onClick={() => ai.cancelSignIn()}>やめる</button>}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="look">
+            <span className="lk">アカウント</span>
+            <span>{status.email ?? status.name ?? '（不明）'}</span>
+            <button type="button" className="linklike" style={{ marginLeft: 12 }} disabled={!!busy} onClick={() => confirm('ChatGPTからサインアウトしますか？（このPCのトークンを失効させて消します）') && run('out', () => ai.signOut())}>サインアウト</button>
+          </div>
+          <div className="look">
+            <span className="lk">プランでの利用</span>
+            <span>{planText[status.plan]}{status.checkedAt ? `（${new Date(status.checkedAt).toLocaleString('ja-JP')} に確かめました）` : ''}</span>
+            <button type="button" className="linklike" style={{ marginLeft: 12 }} disabled={!!busy} onClick={() => run('check', () => ai.check())}>{busy === 'check' ? '確かめています…' : 'もう一度確かめる'}</button>
+            <button type="button" className="linklike" style={{ marginLeft: 12 }} onClick={() => ai.openUsage()}>利用状況を管理<i className="ti ti-external-link" /></button>
+          </div>
+          {status.planMessage && <p className="s">{status.planMessage}</p>}
+          {status.models.length > 0 && (
+            <div className="look">
+              <span className="lk">モデル</span>
+              <select className="dd" value={status.model ?? ''} onChange={e => run('model', () => ai.setModel(e.target.value))}>
+                {status.models.map(m => <option key={m.slug} value={m.slug}>{m.name}</option>)}
+              </select>
+            </div>
+          )}
+        </>
+      )}
+      {msg && <p className="s" style={{ color: 'var(--err)' }}>{msg}</p>}
+      <div className="look">
+        <span className="lk">週の稼働時間</span>
+        <input className="dd" style={{ width: 80 }} type="number" min={1} max={168} placeholder="未設定" value={prefs.capacity ?? ''}
+          onChange={e => prefs.setCapacity(e.target.value === '' ? null : Number(e.target.value))} />
+        <span className="s" style={{ marginLeft: 8 }}>1人あたり（時間）。未設定のときや工数が未入力の課題があるときは、余裕を「不明」とします</span>
+      </div>
+      <div className="look">
+        <span className="lk">AIに送る内容</span>
+        <label><input type="checkbox" checked={prefs.sendSummary} onChange={e => prefs.setSendSummary(e.target.checked)} /> 課題の件名も送る</label>
+        <span className="s" style={{ marginLeft: 8 }}>外すと課題キー・担当・日付・工数だけを送ります。APIキー・課題の詳細説明・コメントはいつも送りません</span>
+      </div>
+    </section>
+  )
+}
+
 function LookSection() {
   const ui = useUi()
   const [peek, setPeek] = useState<Accent | null>(null)

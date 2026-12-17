@@ -815,6 +815,44 @@ async function run(): Promise<void> {
   set(s => ({ save: s.save && s.save.failed.length ? { ...s.save, running: false } : null }))
 }
 
+/**
+ * 課題をBacklogから読み直す（AI相談の変更を反映する直前の確認）。読めた課題は画面の値もBacklogの今の値にする。
+ * 書き込み中・読めなかった課題は結果に入れない（呼ぶ側で「確かめられない」として扱う）
+ */
+export async function latestIssues(keys: string[]): Promise<Map<string, Issue>> {
+  const out = new Map<string, Issue>()
+  if (DEMO) {
+    for (const i of editableIssues()) if (keys.includes(i.key)) out.set(i.key, i)
+    return out
+  }
+  for (const k of keys) {
+    if (pending.has(k)) continue
+    const p = projectFor(editableIssues().find(i => i.key === k)?.projectKey)
+    if (!p) continue
+    try {
+      out.set(k, fresh(await call<BIssue>(originOf(p), `/api/v2/issues/${encodeURIComponent(k)}`), p))
+    } catch {
+      // 読めなければ入れない
+    }
+  }
+  if (out.size) {
+    const put = (i: Issue) => out.get(i.key) ?? i
+    set(s => ({ issues: s.issues.map(put), ext: { ...s.ext, issues: s.ext.issues.map(put) } }))
+  }
+  return out
+}
+
+/** 書き込みが終わるのを待つ（最大 ms）。その課題の失敗を返す。終わらなければ null */
+export function saveSettled(keys: string[], ms = 30_000): Promise<Failed[] | null> {
+  const done = () => { const sv = get().save; return !sv || !sv.running }
+  const result = () => (get().save?.failed ?? []).filter(f => keys.includes(f.key))
+  if (done()) return Promise.resolve(result())
+  return new Promise(resolve => {
+    const t = setTimeout(() => { un(); resolve(null) }, ms)
+    const un = useData.subscribe(() => { if (done()) { clearTimeout(t); un(); resolve(result()) } })
+  })
+}
+
 /** 課題のコメント（新しい順） */
 export interface IssueComment { id: number; author: string; created: string; content: string }
 

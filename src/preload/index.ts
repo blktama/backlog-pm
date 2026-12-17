@@ -22,7 +22,24 @@ const bridge: Bridge = {
     ipcRenderer.on('bpm:updateProgress', h)
     return () => { ipcRenderer.removeListener('bpm:updateProgress', h) }
   },
-  openUrl: url => ipcRenderer.invoke('bpm:openUrl', url)
+  openUrl: url => ipcRenderer.invoke('bpm:openUrl', url),
+  ai: {
+    status: () => ipcRenderer.invoke('bpm:aiStatus'),
+    signIn: consent => ipcRenderer.invoke('bpm:aiSignIn', consent === true),
+    cancelSignIn: () => ipcRenderer.invoke('bpm:aiSignInCancel'),
+    check: () => ipcRenderer.invoke('bpm:aiCheck'),
+    signOut: () => ipcRenderer.invoke('bpm:aiSignOut'),
+    setModel: slug => ipcRenderer.invoke('bpm:aiSetModel', slug),
+    welcomed: () => ipcRenderer.invoke('bpm:aiWelcomed'),
+    respond: req => ipcRenderer.invoke('bpm:aiRespond', req),
+    cancel: id => ipcRenderer.invoke('bpm:aiCancel', id),
+    openUsage: () => ipcRenderer.invoke('bpm:aiUsage'),
+    onDelta: cb => {
+      const h = (_e: unknown, id: string, s: string) => cb(id, s)
+      ipcRenderer.on('bpm:aiDelta', h)
+      return () => { ipcRenderer.removeListener('bpm:aiDelta', h) }
+    }
+  }
 }
 
 contextBridge.exposeInMainWorld('bpm', bridge)

@@ -272,7 +272,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
 /** projects：選んだ課題のプロジェクトの数。2つ以上ならまとめて変えられないことを出す */
 export function ActionBar({ count, open, fields = [], projects = 1, onOpen, onClear }: { count: number; open: PickKind | null; fields?: { id: number; name: string }[]; projects?: number; onOpen: (k: PickKind, el: HTMLElement) => void; onClear: () => void }) {
   const a = (k: PickKind, icon: string, label: string) => (
-    <a className={open === k ? 'hi' : ''} role="button" tabIndex={0} onClick={e => onOpen(k, e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
+    <a key={k} className={open === k ? 'hi' : ''} role="button" tabIndex={0} onClick={e => onOpen(k, e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
       <i className={`ti ti-${icon}`} />
       {label}
     </a>

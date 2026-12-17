@@ -1,5 +1,6 @@
 // メインプロセスと画面の間でやりとりする型（APIキーそのものは画面に渡さない）
 import type { Form } from './writes'
+import type { AiRequest, AiResult, AiStatus } from './ai'
 
 /** 登録したスペース。origin は 'https://example.backlog.jp' */
 export interface Space {
@@ -61,4 +62,24 @@ export interface Bridge {
   onUpdateProgress(cb: (p: number) => void): () => void
   /** リリースのページなど（httpsのみ）を既定のブラウザで開く */
   openUrl(url: string): Promise<void>
+  /** AI相談（ChatGPTプラン）。トークンはメインプロセスの中だけで扱う */
+  ai: AiBridge
+}
+
+export interface AiBridge {
+  status(): Promise<AiStatus>
+  /** ブラウザでサインインしてもらう（consent：同意の画面を出し直す） */
+  signIn(consent?: boolean): Promise<{ ok: true } | { ok: false; message: string }>
+  cancelSignIn(): Promise<void>
+  /** プランでAIを使えるかを実際に確かめる（モデル一覧と短い問い合わせ） */
+  check(): Promise<AiStatus>
+  signOut(): Promise<void>
+  setModel(slug: string): Promise<void>
+  welcomed(): Promise<void>
+  respond(req: AiRequest): Promise<AiResult>
+  cancel(id: string): Promise<void>
+  /** ChatGPTの利用状況の画面を開く */
+  openUsage(): Promise<void>
+  /** 応答の途中の文字 */
+  onDelta(cb: (id: string, s: string) => void): () => void
 }
