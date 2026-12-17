@@ -161,6 +161,23 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     return out
   }, [rows, p.hlMs])
   const [tip, setTip] = useState<{ issue: Issue; x: number; y: number } | null>(null)
+  // 選んだ課題からたどれる先行・後続（たどった先も。表示中の課題の中で）。選んだ課題自身も含む。つながりがなければ null
+  const links = useMemo(() => {
+    const preds = new Map<string, string[]>(), succs = new Map<string, string[]>()
+    const add = (m: Map<string, string[]>, k: string, v: string) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]) }
+    for (const r of rows) if (r.kind === 'issue') for (const k of r.issue.predecessors) { add(preds, r.issue.key, k); add(succs, k, r.issue.key) }
+    return [preds, succs] as const
+  }, [rows])
+  const chain = useMemo(() => {
+    if (!p.selected.size) return null
+    const out = new Set<string>(p.selected)
+    // 上流（先行）と下流（後続）は別々にたどる（先行の後続＝兄弟までは広げない）
+    for (const m of links) {
+      const todo = [...p.selected]
+      for (let k = todo.pop(); k !== undefined; k = todo.pop()) for (const n of m.get(k) ?? []) if (!out.has(n)) { out.add(n); todo.push(n) }
+    }
+    return out.size > p.selected.size ? out : null
+  }, [links, p.selected])
 
   // 先行→後続の矢印（両方が表示されているときだけ）。行・軸が変わったときだけ計算する
   const depPaths = useMemo(() => {
@@ -196,7 +213,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
   const focus = (k: string) => k === hoverRow || p.selected.has(k)
   const seen = depPaths.filter(a => a.y1 >= y0 && a.y0 <= y1)
   const deps = seen.flatMap(a => {
-    const on = a.hot || focus(a.pred) || focus(a.succ)
+    const on = a.hot || focus(a.pred) || focus(a.succ) || (!!chain?.has(a.pred) && chain.has(a.succ))
     const line = <path key={a.key} d={a.d} fill="none" className={on ? 'on' : ''} style={{ stroke: a.hot ? 'var(--late)' : 'var(--dep)' }} strokeWidth={on ? 1.8 : 1.2} markerEnd={`url(#${a.hot ? 'ahot' : 'ah'})`} />
     // 選んでいる課題につながる矢印だけ、右クリックで外せる（ほかの矢印はバーの操作のじゃまをしないよう素通し）
     if (!p.onDepMenu || !(p.selected.has(a.pred) || p.selected.has(a.succ))) return [line]
@@ -309,7 +326,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     // 件名はバーに重ねず、予定・実績・見込みのうち一番右の端の後ろに置く（予実の2本と重なって読みにくくならないように）
     const ends = (parent ? [ps?.end] : [ps?.end, ac?.end, fc?.draw?.end]).filter((d): d is Day => d != null)
     if (ends.length) {
-      bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{is.summary}</span>)
+      // 丸（先行課題をつなぐ）が出る行は、件名を丸の分だけ右へずらす
+      const lk = !!p.onLinkDown && !!ps
+      bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''} ${lk ? 'lk' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{is.summary}</span>)
     }
     // 予定日のない課題：時間軸のどこでも、押してドラッグすると予定を引ける
     if (!ps && !parent && !is.start && !is.due && p.onDrawDown && (!p.editable || p.editable(is))) {
@@ -351,7 +370,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       )
       // 右端の丸：ドラッグして後続にする課題へ離すと、つなぐ（先行課題）。行にマウスを乗せたときだけ出す
       if (p.onLinkDown) {
-        bars.push(<i key="ln" className="lnkh" style={{ left: x(ps.end) + ppd + 3, top: (h === SH ? SH / 2 : p.overlay ? 16 : 11) - 5 }} title="ドラッグして、後続にする課題へつなぐ（先行課題）"
+        bars.push(<i key="ln" className="lnkh" style={{ left: x(ps.end) + ppd + 2, top: (h === SH ? SH / 2 : p.overlay ? 16 : 11) - 7 }} title="ドラッグして、後続にする課題へつなぐ（先行課題）"
           onPointerDown={e => { setTip(null); p.onLinkDown!(e, is) }} />)
       }
       // ドラッグ中：元の位置を点線、移動先を半透明のゴースト。端のドラッグでは予定バーそのものを伸び縮みさせて見せる
@@ -428,7 +447,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       <div
         key={is.key}
         data-key={is.key}
-        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''} ${hlKeys ? (hlKeys.has(is.key) ? 'mshl' : 'msdim') : ''}`}
+        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''} ${chain?.has(is.key) && !sel ? 'chain' : ''} ${hlKeys ? (hlKeys.has(is.key) ? 'mshl' : 'msdim') : ''}`}
         style={{ top, width: tableW + tw, height: h }}
         onMouseEnter={() => setHoverRow(is.key)}
         onMouseLeave={() => setHoverRow(null)}

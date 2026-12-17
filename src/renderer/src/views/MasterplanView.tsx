@@ -291,15 +291,14 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     const root = mainRef.current!.cloneNode(true) as HTMLElement
     root.querySelectorAll('.top, .bar2 .sp ~ *, .bar2 .add, .bar2 .ti-x, .toast, .pop').forEach(e => e.remove())
     root.querySelectorAll('.tog').forEach(e => ((e as HTMLElement).style.visibility = 'hidden'))
-    // マイルストーンの強調は画面だけ（出力には載せない。ガントの出力と同じ）
-    root.querySelectorAll('.mpr.hl, .mpr.dim').forEach(e => e.classList.remove('hl', 'dim'))
-    root.querySelectorAll('.mpml.on, .mpmsl.on, .mpo.on').forEach(e => e.classList.remove('on'))
+    // マイルストーンの強調は、画面のまま出力にも載せる（報告で「このマイルストーンの分」を見せられるように）
+    const hm = hl == null ? null : pms.find(m => m.id === hl)
     const at = Math.max(0, ...projects.map(p => load[p.key]?.fetchedAt ?? 0))
     return snapshotHtml({
       title, sub: '大線表', color: one?.color,
       meta: [[...new Set(projects.map(p => p.host))].filter(Boolean).join('・'), fetchedText(at || undefined), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
       cond: [],
-      note: `期間 ${ym(start).replace('-', '/')}〜${ym(end).replace('-', '/')}　今日 ${fmtMD(today)}`
+      note: `期間 ${ym(start).replace('-', '/')}〜${ym(end).replace('-', '/')}　今日 ${fmtMD(today)}${hm ? `　強調 ◆ ${hm.name}` : ''}`
     }, root.querySelector('.mpwrap')!.outerHTML + (root.querySelector('.legend')?.outerHTML ?? ''))
   }
   // 保存をやめたとき（null）は何も出さない。失敗したときだけ知らせる

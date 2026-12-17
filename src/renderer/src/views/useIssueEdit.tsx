@@ -787,9 +787,9 @@ export function useIssueEdit(o: EditOpts) {
   const addData = adding ? dataByProject.get(adding.projectKey) ?? null : null
   const commentIssue = comments ? rawByKey.get(comments.key) : undefined
   // 選択中の操作バー（出ているときはトーストをその上へ）
-  const showBar = selKeys.length > 0 && selProjects.size === 1 && !drag && !rowDrag && !adding && !linkDrag
+  const showBar = selKeys.length > 0 && !drag && !rowDrag && !adding && !linkDrag
   // 操作バーのリストの属性：選んだ課題のどれかの種別で使う属性だけ
-  const barData = showBar ? dataFor(selKeys[0]) : null
+  const barData = showBar && selProjects.size === 1 ? dataFor(selKeys[0]) : null
   const barFields = barData ? barData.fields.filter(f => isListField(f) && f.items?.length && pickOf(selKeys).some(i => fieldApplies(f, i, barData.meta.types))) : []
   const layers: ReactNode = (
     <>
@@ -816,7 +816,7 @@ export function useIssueEdit(o: EditOpts) {
         </div>
       )}
       {showBar && (
-        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} fields={barFields} onClear={() => o.setSelected(new Set())} onOpen={(k, el) => {
+        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} fields={barFields} projects={selProjects.size} onClear={() => o.setSelected(new Set())} onOpen={(k, el) => {
           if (pick?.above && pick.kind === k) return setPick(null)
           const bar = el.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect()
           setPick({ kind: k, keys: selKeys, x: r.left, y: bar.top - 8, anchor: el, above: true })

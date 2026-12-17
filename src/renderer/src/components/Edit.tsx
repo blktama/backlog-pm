@@ -269,7 +269,8 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
 
 /** 選択中の操作バー（モック gantt の .actionbar） */
 /** fields：まとめて変えられるリストの属性（大区分など。ボタンを足す） */
-export function ActionBar({ count, open, fields = [], onOpen, onClear }: { count: number; open: PickKind | null; fields?: { id: number; name: string }[]; onOpen: (k: PickKind, el: HTMLElement) => void; onClear: () => void }) {
+/** projects：選んだ課題のプロジェクトの数。2つ以上ならまとめて変えられないことを出す */
+export function ActionBar({ count, open, fields = [], projects = 1, onOpen, onClear }: { count: number; open: PickKind | null; fields?: { id: number; name: string }[]; projects?: number; onOpen: (k: PickKind, el: HTMLElement) => void; onClear: () => void }) {
   const a = (k: PickKind, icon: string, label: string) => (
     <a className={open === k ? 'hi' : ''} role="button" tabIndex={0} onClick={e => onOpen(k, e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
       <i className={`ti ti-${icon}`} />
@@ -279,11 +280,17 @@ export function ActionBar({ count, open, fields = [], onOpen, onClear }: { count
   return (
     <div className="actionbar" role="toolbar" aria-label="選択中の課題">
       <span>{count}件を選択中</span>
-      {a('assignee', 'user', '担当者')}
-      {a('status', 'circle-dashed', '状態')}
-      {a('milestone', 'flag', 'マイルストーン')}
-      {a('parent', 'hierarchy-2', '親を設定')}
-      {fields.map(f => a(`cf:${f.id}`, 'list', f.name))}
+      {projects > 1 ? (
+        <em className="abnote"><i className="ti ti-info-circle" />{projects}つのプロジェクトの課題です。まとめて変えられるのは同じプロジェクトの課題だけです</em>
+      ) : (
+        <>
+          {a('assignee', 'user', '担当者')}
+          {a('status', 'circle-dashed', '状態')}
+          {a('milestone', 'flag', 'マイルストーン')}
+          {a('parent', 'hierarchy-2', '親を設定')}
+          {fields.map(f => a(`cf:${f.id}`, 'list', f.name))}
+        </>
+      )}
       <a role="button" tabIndex={0} aria-label="選択を解除" title="選択を解除" onClick={onClear} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}><i className="ti ti-x" /></a>
     </div>
   )
