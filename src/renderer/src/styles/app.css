@@ -121,7 +121,12 @@ kbd{font:inherit;font-size:11px;border:1px solid var(--line2);border-bottom-widt
 .rsz{position:absolute;height:9px;border-radius:3px;background:var(--plan);box-shadow:0 0 0 1.5px var(--act);z-index:5}
 .rsz i{position:absolute;right:-3px;top:-4px;width:6px;height:17px;border-radius:3px;background:var(--act)}
 .rcur{font-size:17px}
-.msline{position:absolute;top:0;bottom:0;border-left:1.5px dashed color-mix(in srgb,var(--ms) 50%,transparent);z-index:1}
+.msline{position:absolute;top:0;bottom:0;border-left:1.5px dashed color-mix(in srgb,var(--ms) 60%,transparent);z-index:1}
+/* 日付見出しのマイルストーンの印（下端に◆） */
+.msmark.on,.msmark:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--ms) 35%,transparent)}
+.rw.msdim{opacity:.35}
+.rw.mshl:not(.sel,.fail,.drop,.hov){background:color-mix(in srgb,var(--ms) 14%,var(--panel))}
+.msmark{position:absolute;bottom:2px;width:9px;height:9px;margin-left:-4.5px;background:var(--ms);transform:rotate(45deg);z-index:3;cursor:default}
 .two{display:flex;flex-direction:column;line-height:12.5px;font-size:11.5px;font-variant-numeric:tabular-nums}
 .two span:first-child{color:var(--tx2)}.two span:last-child{color:var(--tx)}.two .bad{color:var(--late)!important}
 .hd2{display:flex;align-items:flex-end;gap:4px}.hd2 small{font-size:9px;line-height:10px;color:var(--tx3)}
@@ -579,9 +584,22 @@ html.side-drag .app{transition:none}
 .mph .mpt .thd{top:10px;color:var(--tx2);font-weight:500}
 .mph .mpt .yr{color:var(--tx3);font-weight:400;margin-right:3px}
 .mpbody{position:relative}
+/* 大線表のマイルストーン：見出しの◆と名前・縦線・行の上の白抜き◆・クリックで強調 */
+.mph.ms .mpc{align-items:flex-start;padding-top:10px}
+.mpml{position:absolute;font-size:10.5px;line-height:13px;color:var(--ms);white-space:nowrap;transform:translateX(-5px);cursor:pointer;font-weight:500;border-radius:3px;padding:0 2px}
+.mpml.r{transform:translateX(calc(-100% + 5px))}
+.mpml:hover{text-decoration:underline}
+.mpml.on{background:var(--ms);color:#fff}
+.mpmsl{position:absolute;top:0;bottom:0;border-left:1.5px dashed color-mix(in srgb,var(--ms) 60%,transparent);z-index:1;pointer-events:none}
+.mpmsl.on{border-left:2px solid var(--ms)}
+.mpo{position:absolute;top:50%;width:7px;height:7px;margin:-5px 0 0 -5px;transform:rotate(45deg);border:1.5px solid var(--ms);background:var(--panel);z-index:2;cursor:pointer}
+.mpo.on,.mpo:hover{background:var(--ms)}
+.mpr.dim{opacity:.35}
+.legend .lg.mpol{width:7px;height:7px;transform:rotate(45deg);border:1.5px solid var(--ms);background:transparent;border-radius:0}
 .mpbg{position:absolute;top:0;bottom:0;left:var(--mpl);pointer-events:none}
 .mcol{position:absolute;top:0;bottom:0;border-left:1px solid var(--mp-col)}
 .mpr.kid,.mpr.sub{background:var(--mp-kid)}
+.mpr.hl,.mpr.kid.hl,.mpr.sub.hl{background:color-mix(in srgb,var(--ms) 14%,var(--panel))}
 .mpr.sub .mpc.mnm{padding-left:30px}
 .mpr.kid .mpc.mnm{padding-left:36px;font-size:12px;color:var(--tx2);gap:8px}
 .mpr.kid .who{font-size:10.5px;color:var(--tx3);flex:none}

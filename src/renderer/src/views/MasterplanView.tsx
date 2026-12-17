@@ -1,6 +1,6 @@
 // 大線表（モック masterplan / masterplan-all）。報告用に、工程（マイルストーン）単位で全体の予定を1画面に収める。
 // projectKey あり：そのプロジェクトの工程を1行ずつ。なし：全プロジェクトを1行ずつ（▸で工程を開く）
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Blank, LoadError } from '../components/states.tsx'
@@ -68,6 +68,29 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   /** 1段目がマイルストーン（今までどおり） */
   const byMs = !groupers.length || groupers[0].key === 'ms'
   const [groupMenu, setGroupMenu] = useState<HTMLElement | null>(null)
+  // プロジェクトの大線表：マイルストーンの期日に縦線、見出しに◆と名前。クリックすると、そのマイルストーンの課題がある行を強調する
+  const pms = useMemo(
+    () => (projectKey ? milestones.filter(m => m.projectKey === projectKey && m.due).map(m => ({ id: m.id, name: m.name, day: toDay(m.due!), due: m.due! })).sort((a, b) => a.day - b.day) : []),
+    [projectKey, milestones]
+  )
+  const [hl, setHl] = useState<number | null>(null)
+  const toggleHl = (id: number) => setHl(h => (h === id ? null : id))
+  useEffect(() => {
+    if (hl == null) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setHl(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hl])
+  // プロジェクトが変わった・そのマイルストーンが消えた（期日がなくなった）ら解除
+  useEffect(() => { if (hl != null && !pms.some(m => m.id === hl)) setHl(null) }, [pms, hl])
+  useEffect(() => setHl(null), [projectKey])
+  const msTitle = (m: { name: string; due: string }) => `◆ ${m.name}　${m.due.replaceAll('-', '/')}（クリックで、この課題がある行を強調）`
+  /** 行の上の白抜き◆（その行の課題が属しているマイルストーン） */
+  const owned = (ids: number[]) => pms.filter(m => ids.includes(m.id) && m.day >= start && m.day <= end).map(m => (
+    <i key={m.id} className={`mpo ${hl === m.id ? 'on' : ''}`} style={{ left: x(m.day + 0.5) }} title={msTitle(m)} onClick={e => { e.stopPropagation(); toggleHl(m.id) }} />
+  ))
+  /** 強調中の行の見た目（強調していなければ空） */
+  const hlCls = (ids: number[], self?: number | string | null) => (hl == null ? '' : ids.includes(hl) || self === hl ? 'hl' : 'dim')
 
   // プロジェクトごとの工程と全体
   const data = useMemo(() => projects.map(pj => {
@@ -124,6 +147,22 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const ppd = tw / days
   const x = (d: number) => (d - start) * ppd
   const tx = x(today + 0.5)
+  // 見出しのマイルストーンの名前：重ならないよう、空いている段に詰める。右端からはみ出すものは左へ寄せる
+  const msLabels: { m: (typeof pms)[number]; x: number; lane: number; right: boolean }[] = []
+  {
+    const ends: number[] = []
+    for (const m of pms) {
+      if (m.day < start || m.day > end) continue
+      const mx = x(m.day + 0.5), w = [...`◆ ${m.name}`].reduce((a, c) => a + (c.charCodeAt(0) > 0xff ? 10.5 : 6.5), 0) + 8
+      const right = mx + w > tw
+      const l0 = right ? mx - w : mx - 5, r0 = right ? mx + 5 : mx + w
+      let lane = ends.findIndex(e => e <= l0)
+      if (lane < 0) { lane = ends.length; ends.push(0) }
+      ends[lane] = r0
+      msLabels.push({ m, x: mx, lane, right })
+    }
+  }
+  const msLanes = Math.max(1, ...msLabels.map(l => l.lane + 1))
 
   // 月（または四半期）の区切りと見出し。月の幅が狭ければ見出しは2か月おき
   const marks = useMemo(() => {
@@ -209,7 +248,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       const isOpen = open.has(l.id)
       const canOpen = one && p.items.length > 0
       return (
-        <div key={l.id} className={`mpr ${l.indent ? 'sub' : ''}`} style={{ height: RH }}>
+        <div key={l.id} className={`mpr ${l.indent ? 'sub' : ''} ${one ? hlCls(p.ms, p.id) : ''}`} style={{ height: RH }}>
           <div className="mpc mnm">
             {canOpen
               ? <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />
@@ -221,6 +260,8 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <div className="mpt" style={{ width: tw }} title={`${p.name}　${period(p.start, p.end)}${p.forecast ? `　見込み ${fmtMD(p.forecast)}` : ''}`}>
             {band(p.start, p.end, p.progress, p.forecast, '', p.at, p.work)}
             {p.due != null && dia(p.due, RH / 2 - 5)}
+            {/* マイルストーンごとの工程は、自分の◆があるので出さない */}
+            {one && typeof p.id !== 'number' && owned(p.ms)}
           </div>
           <div className="mpc mmemo" title={p.memo || undefined}><span>{p.memo}</span></div>
         </div>
@@ -228,11 +269,11 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     }
     const { it } = l
     return (
-      <div key={l.id} className="mpr kid" style={{ height: KH }}>
+      <div key={l.id} className={`mpr kid ${hlCls(it.ms)}`} style={{ height: KH }}>
         <div className="mpc mnm"><span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}</div>
         <div className="mpc mper">{period(it.start, it.end)}</div>
         <div className="mpc mcnt" />
-        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}</div>
+        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{owned(it.ms)}</div>
         <div className="mpc mmemo" />
       </div>
     )
@@ -250,6 +291,9 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     const root = mainRef.current!.cloneNode(true) as HTMLElement
     root.querySelectorAll('.top, .bar2 .sp ~ *, .bar2 .add, .bar2 .ti-x, .toast, .pop').forEach(e => e.remove())
     root.querySelectorAll('.tog').forEach(e => ((e as HTMLElement).style.visibility = 'hidden'))
+    // マイルストーンの強調は画面だけ（出力には載せない。ガントの出力と同じ）
+    root.querySelectorAll('.mpr.hl, .mpr.dim').forEach(e => e.classList.remove('hl', 'dim'))
+    root.querySelectorAll('.mpml.on, .mpmsl.on, .mpo.on').forEach(e => e.classList.remove('on'))
     const at = Math.max(0, ...projects.map(p => load[p.key]?.fetchedAt ?? 0))
     return snapshotHtml({
       title, sub: '大線表', color: one?.color,
@@ -346,18 +390,22 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           </Blank>
         ) : (
           <div className={`mp ${one ? '' : 'all'}`} style={{ ['--mpl' as string]: `${LEFT}px` }}>
-            <div className="mph">
+            <div className={`mph ${msLabels.length ? 'ms' : ''}`} style={msLabels.length ? { height: 32 + msLanes * 14 } : undefined}>
               <div className="mpc mnm">{one ? (byMs ? '工程（マイルストーン）' : groupers.map(g => g.label).join(' › ')) : 'プロジェクト'}</div>
               <div className="mpc mper">予定</div>
               <div className="mpc mcnt">完了</div>
               <div className="mpt" style={{ width: tw }}>
                 {marks.filter(m => m.text).map(m => <div key={m.left} className="thd" style={{ left: m.left + 5 }}>{m.text}</div>)}
+                {msLabels.map(l => (
+                  <div key={l.m.id} className={`mpml ${hl === l.m.id ? 'on' : ''} ${l.right ? 'r' : ''}`} style={{ left: l.x, top: 26 + l.lane * 14 }} title={msTitle(l.m)} onClick={() => toggleHl(l.m.id)}>◆ {l.m.name}</div>
+                ))}
               </div>
               <div className="mpc mmemo">{one ? (byMs ? '備考（マイルストーンの説明）' : '備考') : '備考（今の工程の説明）'}</div>
             </div>
             <div className="mpbody">
               <div className="mpbg" style={{ width: tw }}>
                 {marks.filter(m => m.line).map(m => <div key={m.left} className="mcol" style={{ left: m.left }} />)}
+                {pms.filter(m => m.day >= start && m.day <= end).map(m => <div key={m.id} className={`mpmsl ${hl === m.id ? 'on' : ''}`} style={{ left: x(m.day + 0.5) }} />)}
               </div>
               {loading && lines.length === 0
                 ? Array.from({ length: 5 }, (_, i) => (
@@ -387,6 +435,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         {one && <span><i className="lg gapl" />課題がまだない期間</span>}
         <span><i className="lg fcl" />見込み（今のままだと終わりそうな日）</span>
         <span><span style={{ color: 'var(--ms)' }}>◆</span>{one ? '期日' : '工程の期日（太字＝今の工程）'}</span>
+        {pms.length > 0 && <span><i className="lg mpol" />その行の課題が属すマイルストーン（◆をクリックで強調）</span>}
         {prefs.zig && <span><i className="lg" style={{ background: 'var(--zig)', height: 2 }} />イナズマ線（今日の時点の進み。左に折れると遅れ、右は先行）</span>}
         <div className="sp" />
         <span style={{ color: 'var(--tx3)' }}>今日 {fmtMD(today)}</span>

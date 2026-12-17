@@ -13,7 +13,7 @@ import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
 import { createMilestone, refresh, today, useData, useIssues } from '../store/data.ts'
 import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SkeletonRows, StaleBanner } from '../components/states.tsx'
-import { type Day, dow, fmtMD, mondayOf, toIso } from '../lib/date.ts'
+import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
 import { buildRows, effectiveFilters, matches, MISSING_LABEL, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
@@ -348,6 +348,20 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     addEventListener('blur', up)
   }
   const msNames = useMemo(() => new Map(milestones.map(m => [m.id, m.name])), [milestones])
+  // マイルストーンの期日：まとめ方に関係なく、縦線と日付見出しの◆にいつも出す
+  const msMarks = useMemo(() => milestones.flatMap(m => (m.due ? [{ id: m.id, day: toDay(m.due), name: m.name, due: m.due }] : [])), [milestones])
+  // 見出しの◆をクリックすると、そのマイルストーンの課題を強調する（もう一度・Escで解除）
+  const [hlMs, setHlMs] = useState<number | null>(null)
+  const onMark = useCallback((id: number) => setHlMs(h => (h === id ? null : id)), [])
+  useEffect(() => setHlMs(null), [projectKey])
+  useEffect(() => { if (hlMs != null && !msMarks.some(m => m.id === hlMs)) setHlMs(null) }, [msMarks, hlMs])
+  useEffect(() => {
+    if (hlMs == null) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setHlMs(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hlMs])
+  const msDays = useMemo(() => msMarks.map(m => m.day), [msMarks])
 
   // ───── 課題の編集（バーのドラッグ・←→キー・セル・操作バー・右クリック・行のドラッグ・追加）。人の画面と共通 ─────
   const meta = useData(s => s.meta[projectKey])
@@ -414,9 +428,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           <div className="grid gscroll">
             <div className="hd" style={{ width: Math.floor(TABLE_W + tw) }}>
               <div className="cols">{cols.map(c => <div key={c.id} className="c" style={{ width: c.width }}>{c.id === 'check' ? null : c.label}</div>)}</div>
-              <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} />
+              <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} marks={msMarks} />
             </div>
-            <GanttBody rows={rows} cols={cols} tableW={TABLE_W} axis={axis} zoom={zoom} today={today} view={all} overlay={ui.overlay} showForecast={ui.forecast}
+            <GanttBody rows={rows} msDays={msDays} cols={cols} tableW={TABLE_W} axis={axis} zoom={zoom} today={today} view={all} overlay={ui.overlay} showForecast={ui.forecast}
               names={names} msNames={msNames} selected={new Set()} onToggleSelect={() => {}} onToggleCollapse={() => {}} drag={null} onBarDown={() => {}} />
           </div>
         </div>
@@ -593,7 +607,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
                 <i className={`ti ti-chevron-${ui.folded ? 'right' : 'left'}`} />
               </div>
             </div>
-            <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} />
+            <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} marks={msMarks} hl={hlMs} onMark={onMark} />
           </div>
           {loading ? <SkeletonRows cols={cols} width={Math.floor(TABLE_W + tw)} />
           : !rows.length ? (
@@ -606,6 +620,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             )
           ) : <GanttBody
             rows={rows}
+            msDays={msDays}
+            hlMs={hlMs}
             cols={cols}
             tableW={TABLE_W}
             axis={axis}

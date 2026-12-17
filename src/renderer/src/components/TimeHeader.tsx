@@ -10,7 +10,8 @@ const COVER = { background: 'linear-gradient(var(--panel),var(--panel)) bottom/1
 
 // スクロールでは中身が変わらないので、引数が同じなら描き直さない
 /** ppd：1日の幅を表示単位の既定から変えるとき（メンバー別ガント） */
-export const TimeHeader = memo(function TimeHeader({ range, zoom, today, width, ppd = PPD[zoom] }: { range: Range; zoom: Zoom; today: Day; width: number; ppd?: number }) {
+/** marks：マイルストーンの期日（下段の下端に◆。マウスを乗せると名前と日付） */
+export const TimeHeader = memo(function TimeHeader({ range, zoom, today, width, ppd = PPD[zoom], marks, hl, onMark }: { range: Range; zoom: Zoom; today: Day; width: number; ppd?: number; marks?: { id: number; day: Day; name: string; due: string }[]; hl?: number | null; onMark?: (id: number) => void }) {
   const h = useMemo(() => header(range, zoom, ppd), [range, zoom, ppd])
   const todayX = (today - range.start) * ppd + ppd / 2
   return (
@@ -45,6 +46,10 @@ export const TimeHeader = memo(function TimeHeader({ range, zoom, today, width, 
       {/* 左端（x=0）の線は表の区切り線と重なるので描かない */}
       {h.lines.filter(l => l.x > 0).map(l => (
         <div key={`l${l.x}`} style={{ position: 'absolute', left: l.x, top: 24, bottom: 0, borderLeft: '1px solid var(--line)' }} />
+      ))}
+      {marks?.filter(m => m.day >= range.start && m.day <= range.end).map(m => (
+        <div key={m.id} className={`msmark ${hl === m.id ? 'on' : ''}`} style={{ left: (m.day - range.start) * ppd + ppd / 2, cursor: onMark ? 'pointer' : 'default' }}
+          title={`◆ ${m.name}　${m.due.replaceAll('-', '/')}${onMark ? '（クリックで、この課題を強調）' : ''}`} onClick={() => onMark?.(m.id)} />
       ))}
       {today >= range.start && today <= range.end && <div className="today head" style={{ left: todayX }} />}
     </div>

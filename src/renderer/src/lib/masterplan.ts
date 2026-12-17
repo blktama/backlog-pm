@@ -19,6 +19,8 @@ export interface PhaseItem {
   at?: number
   /** 課題の予定の最後の日（2段目のまとめ） */
   work?: Day | null
+  /** 中の課題が属しているマイルストーンのID（行の上の白抜き◆・クリックで強調） */
+  ms: number[]
 }
 
 export interface Phase {
@@ -40,6 +42,8 @@ export interface Phase {
   /** 備考（マイルストーンの説明） */
   memo: string
   items: PhaseItem[]
+  /** 中の課題が属しているマイルストーンのID */
+  ms: number[]
   /** イナズマ線の折れる先（課題の予定でいうと、どの日の分まで済んだか） */
   at: number
 }
@@ -68,6 +72,9 @@ function issueForecast(i: Issue, today: Day): Day | null {
 }
 
 /** 工程1つ（期間・進み・見込み・大きな課題）。m：マイルストーン（期日・開始日・備考）。期間が出せなければ null */
+/** 課題が属しているマイルストーンのID（重なりなし） */
+const msOf = (list: Issue[]): number[] => [...new Set(list.flatMap(i => (i.milestoneId != null ? [i.milestoneId] : [])))]
+
 function makePhase(id: number | string | null, name: string, list: Issue[], today: Day, m?: Milestone): Phase | null {
   const spans = list.map(planSpan).filter(s => s != null)
   const due = m?.due ? toDay(m.due) : null
@@ -90,7 +97,7 @@ function makePhase(id: number | string | null, name: string, list: Issue[], toda
     const fam = [i, ...list.filter(c => c.parentKey === i.key)]
     const ss = fam.map(planSpan).filter(s => s != null)
     if (!ss.length) continue
-    items.push({ key: i.key, summary: i.summary, assignee: i.assignee, start: Math.min(...ss.map(s => s.start)), end: Math.max(...ss.map(s => s.end)), progress: progressOf(fam.length > 1 ? fam.slice(1) : fam) })
+    items.push({ key: i.key, summary: i.summary, assignee: i.assignee, start: Math.min(...ss.map(s => s.start)), end: Math.max(...ss.map(s => s.end)), progress: progressOf(fam.length > 1 ? fam.slice(1) : fam), ms: msOf(fam) })
   }
   items.sort((a, b) => a.start - b.start || a.end - b.end)
   const progress = progressOf(list)
@@ -103,7 +110,8 @@ function makePhase(id: number | string | null, name: string, list: Issue[], toda
     at: s0 > today || progress >= 1 ? today + 0.5 : earnedDay(list) ?? zigDay(s0, end, progress, today),
     forecast: fc != null && fc > end ? fc : null,
     memo: m?.description ?? '',
-    items
+    items,
+    ms: msOf(list)
   }
 }
 
@@ -146,7 +154,7 @@ const topOf = (list: Issue[]) => {
 function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
   return partition(list, topOf(list), g).flatMap(({ value, items }) => {
     const p = makePhase(null, groupTitle(g, value), items, today)
-    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work }] : []
+    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work, ms: p.ms }] : []
   })
 }
 

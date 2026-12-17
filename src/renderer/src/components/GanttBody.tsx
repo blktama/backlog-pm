@@ -50,6 +50,10 @@ const PRIO: Record<Priority, React.CSSProperties> = { 高: { color: 'var(--tx)',
 
 interface Props {
   rows: Row[]
+  /** マイルストーンの期日（縦線）。省くとマイルストーンの行から */
+  msDays?: Day[]
+  /** 強調するマイルストーン（見出しの◆をクリック）。その課題の行を強調し、ほかを薄く */
+  hlMs?: number | null
   cols: Col[]
   tableW: number
   axis: Range
@@ -124,16 +128,34 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       hs.push(h)
       y += h
     }
-    return { tops, hs, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }
+    // 2段目のまとめ（小区分など）の中の課題は、その見出しの名前の位置まで下げる
+    const sub: boolean[] = []
+    let inSub = false
+    for (const r of rows) {
+      if (r.kind !== 'issue') inSub = r.kind === 'grp' && r.depth === 1
+      sub.push(inSub)
+    }
+    return { tops, hs, sub, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }
   }, [rows])
 
   // 見えている範囲（縦は行、横は日）
   const y0 = view.top - 44 - OVERSCAN, y1 = view.top + view.height + OVERSCAN
   const x0 = view.left - OVERSCAN, x1 = view.left + view.width + OVERSCAN
   const offs = useMemo(() => offCols(axis, zoom), [axis, zoom])
-  const msDues = rows.flatMap(r => (r.kind === 'ms' && r.milestone?.due ? [toDay(r.milestone.due)] : []))
+  // マイルストーンの期日の縦線：渡されていればそれ（まとめ方に関係なくいつも）、なければマイルストーンの行から
+  const msDues = (p.msDays ?? rows.flatMap(r => (r.kind === 'ms' && r.milestone?.due ? [toDay(r.milestone.due)] : []))).filter(d => d >= axis.start && d <= axis.end)
 
   const [hoverRow, setHoverRow] = useState<string | null>(null)
+  // 強調するマイルストーンの課題（子が当たれば親も）
+  const hlKeys = useMemo(() => {
+    if (p.hlMs == null) return null
+    const out = new Set<string>()
+    for (const r of rows) if (r.kind === 'issue' && r.issue.milestoneId === p.hlMs) {
+      out.add(r.issue.key)
+      if (r.issue.parentKey) out.add(r.issue.parentKey)
+    }
+    return out
+  }, [rows, p.hlMs])
   const [tip, setTip] = useState<{ issue: Issue; x: number; y: number } | null>(null)
 
   // 先行→後続の矢印（両方が表示されているときだけ）。行・軸が変わったときだけ計算する
@@ -336,7 +358,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const name = (
       <>
         {/* 子は親の件名（開閉の印の後ろ）よりさらに一段下げる。同じ位置だと親と見分けにくい */}
-        {r.depth === 1 && <span style={{ display: 'inline-block', width: 34, flex: 'none' }} />}
+        {(r.depth === 1 || layout.sub[i]) && <span style={{ display: 'inline-block', width: (r.depth === 1 ? 34 : 0) + (layout.sub[i] ? 20 : 0), flex: 'none' }} />}
         {r.childCount > 0 && (
           <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', marginRight: 3 }} onClick={() => p.onToggleCollapse(is.key)} />
         )}
@@ -394,7 +416,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       <div
         key={is.key}
         data-key={is.key}
-        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''}`}
+        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''} ${hlKeys ? (hlKeys.has(is.key) ? 'mshl' : 'msdim') : ''}`}
         style={{ top, width: tableW + tw, height: h }}
         onMouseEnter={() => setHoverRow(is.key)}
         onMouseLeave={() => setHoverRow(null)}
