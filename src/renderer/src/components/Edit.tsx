@@ -115,7 +115,8 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
     const first = all.filter(it => used.has(it.name)), rest = all.filter(it => !used.has(it.name))
     const row = (it: { id: number; name: string }, dim = false): Item => ({ id: String(it.id), value: it.name, on: cur === it.name, dim, body: <>{it.name}{cur === it.name && check}</> })
     items = [...first.map(it => row(it)), ...rest.map(it => row(it, first.length > 0))]
-    if (hit('空にする なし')) items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><span style={{ color: 'var(--line2)' }}>—</span>空にする{cur === null && check}</> })
+    // 必須の属性は空にできない
+    if (!def?.required && hit('空にする なし')) items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><span style={{ color: 'var(--line2)' }}>—</span>空にする{cur === null && check}</> })
   } else {
     search = '親にする課題を検索'
     const cur = common(targets.map(t => t.parentKey))

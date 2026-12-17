@@ -37,6 +37,16 @@ export interface ProjectMeta {
 /** まとめて変えられるリストの属性か（単一リスト・ラジオ） */
 export const isListField = (f: { typeId: number }) => f.typeId === 5 || f.typeId === 8
 
+/**
+ * 属性がその課題の種別で使えるか（属性の「使う種別」が空ならすべて）。
+ * 種別が分からない課題は使えるものとする（送ってBacklogに任せる）
+ */
+export function fieldApplies(f: { applicableIssueTypes?: number[] }, i: Pick<Issue, 'issueType'>, types: TypeDef[]): boolean {
+  if (!f.applicableIssueTypes?.length) return true
+  const t = types.find(x => x.name === i.issueType)
+  return !t || f.applicableIssueTypes.includes(t.id)
+}
+
 /** 優先度（Backlogで決まっているID） */
 export const PRIORITY_ID = { 高: 2, 中: 3, 低: 4 } as const
 

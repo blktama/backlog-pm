@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applied, applyEdit, before, canParent, draftForm, editForm, parseHours, withActuals, type ProjectMeta } from './edit.ts'
+import { applied, applyEdit, before, canParent, draftForm, editForm, fieldApplies, parseHours, withActuals, type ProjectMeta } from './edit.ts'
 import { encodeForm, patchAllowed, postAllowed, versionPostAllowed } from '../../../shared/writes.ts'
 import { DEMO_ISSUES } from '../demo/data.ts'
 
@@ -144,4 +144,13 @@ test('リストの属性：重ねる・戻す値・反映済み・送る項目',
   assert.equal(editForm({ key: i.key, cf: { 7: { name: '大区分', value: null } } }, m).customField_7, '')
   // 選択肢にない値は送らない
   assert.throws(() => editForm({ key: i.key, cf: { 7: { name: '大区分', value: 'なにか' } } }, m))
+})
+
+test('属性を使う種別か', () => {
+  const types = [{ id: 21, name: 'タスク' }, { id: 22, name: 'バグ' }]
+  assert.ok(fieldApplies({}, { issueType: 'タスク' }, types))
+  assert.ok(fieldApplies({ applicableIssueTypes: [22] }, { issueType: 'バグ' }, types))
+  assert.ok(!fieldApplies({ applicableIssueTypes: [22] }, { issueType: 'タスク' }, types))
+  // 種別が分からなければ送ってBacklogに任せる
+  assert.ok(fieldApplies({ applicableIssueTypes: [22] }, { issueType: null }, types))
 })

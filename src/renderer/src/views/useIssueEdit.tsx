@@ -13,7 +13,7 @@ import { DEMO } from '../store/mode.ts'
 import { type Day, dow, fmtMD, toDay, toIso } from '../lib/date.ts'
 import { bizDays, planSpan } from '../lib/bars.ts'
 import { amount, doneMessage, fmtAmount, fmtCount, planShift, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
-import { before, canParent, cfValue, isListField, parseHours, type Draft, type Edit } from '../lib/edit.ts'
+import { before, canParent, cfValue, fieldApplies, isListField, parseHours, type Draft, type Edit } from '../lib/edit.ts'
 import { childrenOf, rollupParents } from '../lib/rollup.ts'
 import { errorText } from '../lib/backlog.ts'
 import type { Issue } from '../lib/types.ts'
@@ -373,14 +373,19 @@ export function useIssueEdit(o: EditOpts) {
   const applyPick = (kind: PickKind, keys: string[], v: PickValue) => {
     if (cfIdOf(kind) != null) {
       // リストの属性：値が変わらない課題は送らない
-      const name = cfName(kind, keys[0])
+      // 属性を使わない種別の課題は送らない（Backlogが受け付けないため）
+      const name = cfName(kind, keys[0]), id = cfIdOf(kind)!
+      const d = dataFor(keys[0]), def = d?.fields.find(f => f.id === id)
+      let skipped = 0
       const edits = keys.flatMap((k): Edit[] => {
         const i = rawByKey.get(k)
-        const id = cfIdOf(kind)!
-        return !i || !name || cfValue(i, id, name) === v ? [] : [{ key: k, cf: { [id]: { name, value: v as string | null } } }]
+        if (!i || !name || !def) return []
+        if (!fieldApplies(def, i, d!.meta.types)) { skipped++; return [] }
+        return cfValue(i, id, name) === v ? [] : [{ key: k, cf: { [id]: { name, value: v as string | null } } }]
       })
-      if (edits.length) editIssues(edits, pickText(kind, edits.map(e => e.key), v))
-      else if (keys.length) setToast({ id: Date.now(), text: '変わる課題はありませんでした' })
+      const note = skipped ? `（${skipped}件は種別が「${name}」の対象外のため変えていません）` : ''
+      if (edits.length) editIssues(edits, pickText(kind, edits.map(e => e.key), v) + note)
+      else if (keys.length) setToast({ id: Date.now(), text: skipped ? `選んだ課題は種別が「${name}」の対象外です` : '変わる課題はありませんでした' })
       return
     }
     const field = ({ assignee: 'assignee', status: 'status', milestone: 'milestoneId', parent: 'parentKey' } as const)[kind as 'assignee' | 'status' | 'milestone' | 'parent']
@@ -783,6 +788,9 @@ export function useIssueEdit(o: EditOpts) {
   const commentIssue = comments ? rawByKey.get(comments.key) : undefined
   // 選択中の操作バー（出ているときはトーストをその上へ）
   const showBar = selKeys.length > 0 && selProjects.size === 1 && !drag && !rowDrag && !adding && !linkDrag
+  // 操作バーのリストの属性：選んだ課題のどれかの種別で使う属性だけ
+  const barData = showBar ? dataFor(selKeys[0]) : null
+  const barFields = barData ? barData.fields.filter(f => isListField(f) && f.items?.length && pickOf(selKeys).some(i => fieldApplies(f, i, barData.meta.types))) : []
   const layers: ReactNode = (
     <>
       {drag && (
@@ -808,7 +816,7 @@ export function useIssueEdit(o: EditOpts) {
         </div>
       )}
       {showBar && (
-        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} fields={(dataFor(selKeys[0])?.fields ?? []).filter(f => isListField(f) && f.items?.length)} onClear={() => o.setSelected(new Set())} onOpen={(k, el) => {
+        <ActionBar count={selKeys.length} open={pick && pick.above ? pick.kind : null} fields={barFields} onClear={() => o.setSelected(new Set())} onOpen={(k, el) => {
           if (pick?.above && pick.kind === k) return setPick(null)
           const bar = el.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect()
           setPick({ kind: k, keys: selKeys, x: r.left, y: bar.top - 8, anchor: el, above: true })
