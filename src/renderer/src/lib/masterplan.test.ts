@@ -89,6 +89,21 @@ test('まとめ方：1段目の値ごとの工程（選択肢の順、未設定�
   assert.deepEqual(ps[0].items[1].kids?.map(k => k.key), ['B'])
 })
 
+test('まとめ方：3段なら、2段目を開くと3段目のまとめ、それを開くと中の大きな課題', () => {
+  const fields = [{ id: 7, name: '大区分', items: ['受注'] }, { id: 8, name: '中区分', items: ['登録'] }, { id: 9, name: '小区分', items: ['入力画面', '確認画面'] }]
+  const list = [
+    is('P', { start: '2026-12-01', due: '2026-12-20', attrs: { 7: '受注', 8: '登録', 9: '入力画面' } }),
+    is('C', { parentKey: 'P', start: '2026-12-01', due: '2026-12-10' }),
+    is('Q', { start: '2027-01-04', due: '2027-01-08', attrs: { 7: '受注', 8: '登録', 9: '入力画面' } }),
+    is('R', { start: '2026-12-14', due: '2026-12-18', attrs: { 7: '受注', 8: '登録', 9: '確認画面' } })
+  ]
+  const [p] = buildGroupPhases(list, [], groupersOf(['f:7', 'f:8', 'f:9'], fields, [], list), T)
+  const sub = p.items[0]
+  assert.equal(sub.summary, '登録')
+  assert.deepEqual(sub.kids?.map(k => k.summary), ['入力画面', '確認画面'])
+  assert.deepEqual(sub.kids?.[0].kids?.map(k => k.key), ['P', 'Q'])
+})
+
 test('イナズマ線：期日が先でも、課題の予定でいうと済んだ日の分で折れる（期日に引っ張られない）', () => {
   // 期日は半年先。課題は12月中の3件で、2件済み・最後の1件（12/14〜12/18）が未着手
   const m: Milestone = { id: 1, projectKey: 'K', name: 'P2', due: '2027-07-30', start: null }

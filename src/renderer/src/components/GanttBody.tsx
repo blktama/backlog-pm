@@ -15,6 +15,8 @@ export const RH = 32
 export const GH = 30
 /** 子を持つ親（まとめ行）の高さ。子より低くして見分けやすくする（括弧だけなので低くても読める） */
 export const SH = 26
+/** まとめの1段ぶんの字下げ（見出しの開閉の印と同じ幅） */
+const SUB_W = 20
 /** 行の外側に余分に描く量(px) */
 const OVERSCAN = 240
 
@@ -136,12 +138,13 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       hs.push(h)
       y += h
     }
-    // 2段目のまとめ（小区分など）とマイルストーンの見出しの中の課題は、その見出しの名前の位置まで下げる
+    // まとめの見出しの中の課題は、その見出しの名前の位置まで下げる（px）。
+    // 2段目・3段目（中区分・小区分など）は段ごとに一段ずつ、マイルストーンの見出しは◆のぶん
     // （区分がないプロジェクトでは課題がマイルストーンの見出しのすぐ下に来るので、ここでも下げる）
-    const sub: boolean[] = []
-    let inSub = false
+    const sub: number[] = []
+    let inSub = 0
     for (const r of rows) {
-      if (r.kind !== 'issue') inSub = r.kind === 'ms' || (r.kind === 'grp' && r.depth === 1)
+      if (r.kind !== 'issue') inSub = r.kind === 'ms' ? SUB_W : r.kind === 'grp' ? r.depth * SUB_W : 0
       sub.push(inSub)
     }
     return { tops, hs, sub, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }
@@ -303,6 +306,8 @@ export const GanttBody = memo(function GanttBody(p: Props) {
               {!r.depth && <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />}
             </div>
             <div className="c name" style={{ width: cols.slice(1).reduce((a, c) => a + c.width, 0) }}>
+              {/* 3段目は2段目の名前の位置まで下げる */}
+              {r.depth > 1 && <span style={{ display: 'inline-block', width: (r.depth - 1) * SUB_W, flex: 'none' }} />}
               {r.depth > 0 && <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', margin: '0 4px 0 2px' }} onClick={() => p.onToggleCollapse(r.id)} />}
               <span style={r.none ? { color: 'var(--tx2)', fontWeight: 400 } : undefined}>{r.label}</span>
               <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; · {r.count}件</span>
@@ -404,7 +409,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const name = (
       <>
         {/* 子は親の件名（開閉の印の後ろ）よりさらに一段下げる。同じ位置だと親と見分けにくい */}
-        {(r.depth === 1 || layout.sub[i]) && <span style={{ display: 'inline-block', width: (r.depth === 1 ? 34 : 0) + (layout.sub[i] ? 20 : 0), flex: 'none' }} />}
+        {(r.depth === 1 || layout.sub[i] > 0) && <span style={{ display: 'inline-block', width: (r.depth === 1 ? 34 : 0) + layout.sub[i], flex: 'none' }} />}
         {r.childCount > 0 && (
           <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)', marginRight: 3 }} onClick={() => p.onToggleCollapse(is.key)} />
         )}

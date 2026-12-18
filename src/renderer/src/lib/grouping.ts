@@ -1,5 +1,5 @@
 // まとめ方：ガント・大線表の行を何でまとめるか（マイルストーン・カテゴリー・種別・1つだけ選ぶリスト型のカスタム属性）
-// 保存値は 'ms' / 'cat' / 'type' / 'f:<属性ID>'。2段まで（1段目の中を2段目で分ける）
+// 保存値は 'ms' / 'cat' / 'type' / 'f:<属性ID>'。3段まで（1段目の中を2段目、その中を3段目で分ける）
 import type { Issue, Milestone } from './types.ts'
 
 /** まとめに使えるリスト型の属性（単一リスト・ラジオ）。items は選択肢の順 */
@@ -72,11 +72,14 @@ export function grouper(key: string, fields: ListField[], milestones: Milestone[
   }
 }
 
-/** 保存値（2段まで）を今のプロジェクトで使えるものだけにする */
+/** まとめ方の段数の上限（大区分・中区分・小区分のように3段まで） */
+export const MAX_GROUP = 3
+
+/** 保存値（3段まで）を今のプロジェクトで使えるものだけにする */
 export function groupersOf(keys: string[] | undefined, fields: ListField[], milestones: Milestone[], issues: Issue[]): Grouper[] {
   const out: Grouper[] = []
   for (const k of keys ?? []) {
-    if (out.length >= 2 || out.some(g => g.key === k)) continue
+    if (out.length >= MAX_GROUP || out.some(g => g.key === k)) continue
     const g = grouper(k, fields, milestones, issues)
     if (g) out.push(g)
   }

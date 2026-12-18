@@ -21,7 +21,7 @@ export interface PhaseItem {
   work?: Day | null
   /** 中の課題が属しているマイルストーンのID（行の上の白抜き◆・クリックで強調） */
   ms: number[]
-  /** 2段目のまとめの中の大きな課題（親課題か、親がまとめにない課題）。開くと出す */
+  /** まとめ（2段目・3段目）を開いたときの行：次の段のまとめ、最後の段なら中の大きな課題（親課題か、親がまとめにない課題） */
   kids?: PhaseItem[]
 }
 
@@ -152,11 +152,11 @@ const topOf = (list: Issue[]) => {
   return (i: Issue) => (i.parentKey ? byKey.get(i.parentKey) : undefined) ?? i
 }
 
-/** 工程の中を2段目で分ける（開いたときの行を、大きな課題の代わりにまとめにする） */
-function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
+/** 工程の中を2段目（さらに3段目）で分ける（開いたときの行を、大きな課題の代わりにまとめにする） */
+function subItems(list: Issue[], [g, ...rest]: Grouper[], today: Day): PhaseItem[] {
   return partition(list, topOf(list), g).flatMap(({ value, items }) => {
     const p = makePhase(null, groupTitle(g, value), items, today)
-    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work, ms: p.ms, kids: p.items }] : []
+    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work, ms: p.ms, kids: rest.length ? subItems(items, rest, today) : p.items }] : []
   })
 }
 
@@ -166,7 +166,7 @@ function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
  * 2段目があれば、開いたときの行は2段目のまとめ（なければ大きな課題）
  */
 export function buildGroupPhases(issues: Issue[], milestones: Milestone[], g: Grouper[], today: Day): Phase[] {
-  const [g1, g2] = g
+  const [g1, ...rest] = g
   let groups: { phase: Phase; list: Issue[] }[]
   if (!g1 || g1.key === 'ms') {
     const byMs = byMilestone(issues, milestones)
@@ -177,7 +177,7 @@ export function buildGroupPhases(issues: Issue[], milestones: Milestone[], g: Gr
       return p ? [{ phase: p, list: items }] : []
     })
   }
-  return groups.map(({ phase, list }) => (g2 ? { ...phase, items: subItems(list, g2, today) } : phase))
+  return groups.map(({ phase, list }) => (rest.length ? { ...phase, items: subItems(list, rest, today) } : phase))
 }
 
 /**

@@ -35,8 +35,8 @@ export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWe
 
 export type Row =
   | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
-  /** まとめ方（大区分など）の見出し。depth 1 は2段目。issues：中の課題（括弧の期間を出すため） */
-  | { kind: 'grp'; id: string; label: string; none: boolean; depth: 0 | 1; count: number; collapsed: boolean; issues: Issue[] }
+  /** まとめ方（大区分など）の見出し。depth 1 は2段目、2 は3段目。issues：中の課題（括弧の期間を出すため） */
+  | { kind: 'grp'; id: string; label: string; none: boolean; depth: 0 | 1 | 2; count: number; collapsed: boolean; issues: Issue[] }
   /** プロジェクトの見出し（人の画面で、プロジェクトごとにまとめるとき） */
   | { kind: 'proj'; id: string; name: string; color: string; count: number; collapsed: boolean }
   | {
@@ -172,11 +172,11 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
     return ok(p) || kids.length ? [p, ...kids] : []
   })
 
-  // まとめ方を選んでいるとき：1段目（マイルストーンなら今までの見出し）→2段目→親→子。子は親のまとめに入れる
+  // まとめ方を選んでいるとき：1段目（マイルストーンなら今までの見出し）→2段目→3段目→親→子。子は親のまとめに入れる
   const g = o.group ?? []
   if (g.length && !(g.length === 1 && g[0].key === 'ms')) {
     const rows: Row[] = []
-    const level = (tops: Issue[], depth: 0 | 1, prefix: string) => {
+    const level = (tops: Issue[], depth: 0 | 1 | 2 | 3, prefix: string) => {
       const gr = g[depth]
       if (!gr) { rows.push(...blockOf(tops)); return }
       for (const { value, items } of partition(tops, i => i, gr)) {
@@ -192,8 +192,8 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
         }
         const id = `${prefix}g:${gr.key}=${value ?? ''}`
         const collapsed = o.collapsed.has(id)
-        rows.push({ kind: 'grp', id, label: groupTitle(gr, value), none: value === null, depth, count: fam.length, collapsed, issues: fam })
-        if (!collapsed) level(items, (depth + 1) as 1, `${id}/`)
+        rows.push({ kind: 'grp', id, label: groupTitle(gr, value), none: value === null, depth: depth as 0 | 1 | 2, count: fam.length, collapsed, issues: fam })
+        if (!collapsed) level(items, (depth + 1) as 1 | 2 | 3, `${id}/`)
       }
     }
     level(issues.filter(isTop), 0, '')
