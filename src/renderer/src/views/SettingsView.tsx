@@ -424,7 +424,7 @@ function LookSection() {
         <div className="looks" role="radiogroup" aria-label="テーマ">
           {LOOKS.map(l => (
             <button key={l.id} type="button" role="radio" aria-checked={ui.look === l.id} className={`lkc ${ui.look === l.id ? 'on' : ''}`} onClick={() => ui.setLook(l.id)}>
-              <span className={`lsw ${l.id}`} aria-hidden="true"><i /><i /><i /></span>
+              <span className={`lsw lsw-${l.id}`} aria-hidden="true"><i /><i /><i /></span>
               <b>{l.label}</b>
               <span className="s">{l.note}</span>
             </button>
