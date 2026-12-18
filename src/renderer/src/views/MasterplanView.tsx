@@ -28,7 +28,7 @@ const fromYm = (s: string | null): Day | null => (s && /^\d{4}-\d{2}$/.test(s) ?
 /** 描く1行 */
 type Line =
   | { kind: 'phase'; id: string; p: Phase; pj: Project; indent: boolean }
-  | { kind: 'item'; id: string; it: PhaseItem }
+  | { kind: 'item'; id: string; it: PhaseItem; deep?: boolean }
   | { kind: 'project'; id: string; pj: Project; line: ProjectLine }
 
 export function MasterplanView({ projectKey }: { projectKey?: string }) {
@@ -109,7 +109,13 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       for (const p of d.phases) {
         const id = `${d.pj.key}:${p.id ?? '-'}`
         lines.push({ kind: 'phase', id, p, pj: d.pj, indent: false })
-        if (open.has(id)) for (const it of p.items) lines.push({ kind: 'item', id: `${id}:${it.key}`, it })
+        if (!open.has(id)) continue
+        for (const it of p.items) {
+          const iid = `${id}:${it.key}`
+          lines.push({ kind: 'item', id: iid, it })
+          // 2段目のまとめ（小区分など）は、さらに開くと中の大きな課題（親課題）が出る
+          if (it.kids?.length && open.has(iid)) for (const k of it.kids) lines.push({ kind: 'item', id: `${iid}:${k.key}`, it: k, deep: true })
+        }
       }
     } else if (d.line) {
       lines.push({ kind: 'project', id: d.pj.key, pj: d.pj, line: d.line })
@@ -168,11 +174,16 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const marks = useMemo(() => {
     const out: { left: number; text: ReactNode; line: boolean }[] = []
     const step = prefs.unit === 'quarter' ? 3 : ppd * 30 < 30 ? 2 : 1
+    // 月の幅が「2026年 7月」より狭いと次の月の見出しに重なるので、年を付けた見出しの次は出さない
+    const narrow = prefs.unit !== 'quarter' && step === 1 && ppd * 30 < 64
+    let prevYr = false
     for (let m = firstOfMonth(start), i = 0; m <= end; m = addMonths(m, 1), i++) {
       const dt = toDate(m), mon = dt.getUTCMonth() + 1
       const q = prefs.unit === 'quarter'
-      const show = q ? (mon - 1) % 3 === 0 : i % step === 0
       const yr = mon === 1 || i === 0 ? <span className="yr">{dt.getUTCFullYear()}年</span> : null
+      const base = q ? (mon - 1) % 3 === 0 : i % step === 0
+      const show: boolean = base && !(narrow && prevYr && !yr)
+      if (base) prevYr = show && !!yr
       if (m >= start) out.push({ left: x(m), text: show ? <>{yr}{q ? `${mon}〜${mon + 2}月` : `${mon}月`}</> : null, line: !q || (mon - 1) % 3 === 0 })
     }
     return out
@@ -268,9 +279,13 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       )
     }
     const { it } = l
+    const canOpen = !!it.kids?.length, isOpen = open.has(l.id)
     return (
-      <div key={l.id} className={`mpr kid ${hlCls(it.ms)}`} style={{ height: KH }}>
-        <div className="mpc mnm"><span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}</div>
+      <div key={l.id} className={`mpr kid ${l.deep ? 'deep' : ''} ${hlCls(it.ms)}`} style={{ height: KH }}>
+        <div className="mpc mnm">
+          {canOpen && <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />}
+          <span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}
+        </div>
         <div className="mpc mper">{period(it.start, it.end)}</div>
         <div className="mpc mcnt" />
         <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{owned(it.ms)}</div>

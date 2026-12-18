@@ -993,3 +993,6 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .settabs button.on::after{content:'';position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
 .settabs .dotw{width:6px;height:6px;border-radius:50%;background:var(--warn-ic)}
 .set > section:last-of-type{border-bottom:0}
+/* 大線表：2段目のまとめ（小区分など）の開閉の印は名前の左に出し、名前の位置はそろえたまま。中の大きな課題（親課題）はさらに一段下げる */
+.mpr.kid .mpc.mnm > .tog{margin-left:-20px;margin-right:-4px;width:16px;flex:none}
+.mpr.kid.deep .mpc.mnm{padding-left:56px}

@@ -21,6 +21,8 @@ export interface PhaseItem {
   work?: Day | null
   /** 中の課題が属しているマイルストーンのID（行の上の白抜き◆・クリックで強調） */
   ms: number[]
+  /** 2段目のまとめの中の大きな課題（親課題か、親がまとめにない課題）。開くと出す */
+  kids?: PhaseItem[]
 }
 
 export interface Phase {
@@ -154,7 +156,7 @@ const topOf = (list: Issue[]) => {
 function subItems(list: Issue[], g: Grouper, today: Day): PhaseItem[] {
   return partition(list, topOf(list), g).flatMap(({ value, items }) => {
     const p = makePhase(null, groupTitle(g, value), items, today)
-    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work, ms: p.ms }] : []
+    return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work, ms: p.ms, kids: p.items }] : []
   })
 }
 

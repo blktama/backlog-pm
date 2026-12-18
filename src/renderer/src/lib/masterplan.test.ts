@@ -84,6 +84,9 @@ test('まとめ方：1段目の値ごとの工程（選択肢の順、未設定�
   assert.deepEqual(ps[0].items.map(i => i.summary), ['登録', '検索'])
   assert.equal(ps[0].id, 'g:受注')
   assert.equal(ps[2].id, null)
+  // 2段目のまとめを開くと、中の大きな課題（親課題か、親がまとめにない課題）が出る。子は親の行にまとまる
+  assert.deepEqual(ps[0].items[0].kids?.map(k => k.key), ['P'])
+  assert.deepEqual(ps[0].items[1].kids?.map(k => k.key), ['B'])
 })
 
 test('イナズマ線：期日が先でも、課題の予定でいうと済んだ日の分で折れる（期日に引っ張られない）', () => {
