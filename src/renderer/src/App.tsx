@@ -25,6 +25,11 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.accent = accent
   }, [accent])
+  // テーマ：html の data-look で themes.css を当てる（出力のページには付けない）
+  const look = useUi(s => s.look)
+  useEffect(() => {
+    document.documentElement.dataset.look = look
+  }, [look])
   const noSpace = useData(s => s.spaces.length === 0)
   const projects = useData(s => s.projects)
 

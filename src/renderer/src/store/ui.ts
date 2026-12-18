@@ -88,6 +88,9 @@ interface UiState {
   /** アクセントカラー（選択・ボタン・リンク・今日の線。状態やバーの色は変えない。各PCに保存） */
   accent: Accent
   setAccent: (a: Accent) => void
+  /** テーマ（画面の雰囲気。標準以外はテーマの色を使い、アクセントカラーは使わない。各PCに保存） */
+  look: Look
+  setLook: (l: Look) => void
   /** 表示の設定を初期値に戻す（保存した表示・人・左メニューのプロジェクトはそのまま） */
   resetDisplay: () => void
   /** 予実の表示モード（上下2段／重ね表示） */
@@ -167,8 +170,17 @@ export const ACCENTS = [
 ] as const
 export type Accent = (typeof ACCENTS)[number]['id']
 
+/** テーマの候補（themes.css の data-look。UIスタイルの名前を説明に添える） */
+export const LOOKS = [
+  { id: 'std', label: '標準', note: 'すっきりした今までの見た目' },
+  { id: 'pop', label: 'ポップ', note: 'ネオブルータリズム：太い枠と影、はっきりした色' },
+  { id: 'clay', label: 'クレイ', note: 'クレイモーフィズム：ぷっくり丸い、やわらかい色' },
+  { id: 'glass', label: 'グラス', note: 'グラスモーフィズム：オーロラの上のすりガラス' }
+] as const
+export type Look = (typeof LOOKS)[number]['id']
+
 /** 「表示の設定を初期値に戻す」で戻すもの。保存した表示・人（左メニュー）は残す */
-const RESET_KEYS = ['rail', 'theme', 'accent', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan'] as const
+const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan'] as const
 const pick = <T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.map(k => [k, o[k]])) as Pick<T, K>
 
 /** 初めて開くプロジェクトの条件：完了以外（未対応・処理中・処理済み） */
@@ -203,6 +215,8 @@ export const useUi = create<UiState>()(
       theme: 'light',
       accent: 'blue',
       setAccent: accent => set({ accent }),
+      look: 'std',
+      setLook: look => set({ look }),
       resetDisplay: () => set(s => ({ ...pick(api.getInitialState(), RESET_KEYS), screen: s.screen, filters: DEMO ? DEMO_FILTERS : FIRST_FILTERS, view: null })),
       overlay: false,
       // 既定は「予定と実績のみ」（見込みは必要なときに出す）

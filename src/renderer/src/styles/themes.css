@@ -1,0 +1,205 @@
+/*
+  テーマ（設定の「画面」で選ぶ）。html の data-look で、theme.css の色と、ボタン・バーなどの形を切り替える。
+  - 標準（std）はここでは何もしない
+  - 状態の色（--st-*）はBacklogに合わせたまま変えない。アクセントカラーはテーマの色を使う
+  - 出力（PDF・画像など）のページには data-look を付けないので、出力はいつも標準の色
+  - 動き（押し込み・浮き上がり）は「視差効果を減らす」がオンなら止める
+*/
+
+/* ───────── ポップ（ネオブルータリズム）：太い枠とずらした影、はっきりした色 ───────── */
+[data-look="pop"]{
+  --bg:#FFF1D6; --panel:#FFFDF7; --sub:#FFF7E6; --pop:#FFFDF7; --field:#FFFFFF;
+  --line:#1A1A1A; --line2:#1A1A1A; --rowline:#F0E6D2;
+  --tx:#141414; --tx2:#3A3631; --tx3:#7A7368;
+  --hover:#FFE7B3; --sel:#FFF1A8; --accent:#E8336F; --drop:#FFE7B3;
+  --grp:#FFEBC7; --rowhov:#FFF7E6;
+  --ink:#141414; --on-ink:#FFFFFF;
+  --av-bg:#FFE066; --av-tx:#141414; --tag-bg:#FFE7B3; --tag-tx:#141414;
+  --plan:#8FCBFA; --planLine:#1A1A1A; --planRun:#4D96FF; --planDone:#DCE9F2;
+  --act:#1A1A1A; --act2:#5A5A5A; --late:#F03E3E; --late2:#FF7A7A;
+  --ms:#7B61FF; --fc:#8C8577; --from:#B9B0A0; --dep:#5A554C;
+  --wk:#FFF7E8; --hol:#FFECEC;
+  --sq0:#F6EAD3; --sq1:#FFE08A; --sq2:#FFB347; --sq3:#FF7A59; --sq4:#E8336F; --heat0:#FFFBF2;
+  --mp-plan:#BFE2FC; --mp-prog:#1A1A1A; --mp-head:#FFF7E6; --mp-kid:#FFFBF2; --mp-col:#F6EAD3; --mp-late:#E03131; --zig:#F03E3E;
+  --scroll:#E9D9B8; --scroll2:#CDB98F;
+  --ai-bg:#FFF6E0; --ai-edge:#141414; --ai-card:#FFFFFF;
+  --sh:#141414;
+}
+[data-theme="dark"][data-look="pop"]{
+  --bg:#17171F; --panel:#20202A; --sub:#262632; --pop:#2A2A36; --field:#1B1B24;
+  --line:#F4EBD8; --line2:#F4EBD8; --rowline:#2E2E3A;
+  --tx:#F7F1E3; --tx2:#CFC7B6; --tx3:#8E8778;
+  --hover:#34344A; --sel:#4A4220; --accent:#FF6B9A; --drop:#3A3A52;
+  --grp:#2A2A38; --rowhov:#262632;
+  --ink:#FFE066; --on-ink:#141414;
+  --av-bg:#FFE066; --av-tx:#141414; --tag-bg:#34344A; --tag-tx:#F7F1E3;
+  --plan:#5FA8E8; --planLine:#F4EBD8; --planRun:#7DB4FF; --planDone:#33405A;
+  --act:#F4EBD8; --act2:#A9A190; --late:#FF5C5C; --late2:#C94444;
+  --ms:#A594FF; --fc:#8E8778; --from:#6E6A60; --dep:#A9A190;
+  --wk:#1D1D27; --hol:#2E1F28;
+  --sq0:#2A2A36; --sq1:#5A4A20; --sq2:#9A6A20; --sq3:#D0603A; --sq4:#FF6B9A; --heat0:#20202A;
+  --mp-plan:#33405A; --mp-prog:#F4EBD8; --mp-head:#262632; --mp-kid:#22222D; --mp-col:#2A2A36; --mp-late:#FF7A7A; --zig:#FF5C5C;
+  --scroll:#3A3A4A; --scroll2:#55556A;
+  --ai-bg:#1E1E28; --ai-edge:#000000; --ai-card:#2A2A36;
+  --sh:#000000;
+}
+[data-look="pop"] body{font-weight:500}
+[data-look="pop"] .side{border-right:2px solid var(--line)}
+[data-look="pop"] .top,[data-look="pop"] .bar2{border-bottom:2px solid var(--line)}
+[data-look="pop"] .btn{border:2px solid var(--line);box-shadow:2px 2px 0 var(--line);border-radius:6px;font-weight:700}
+[data-look="pop"] .btn.pri{background:var(--accent);border-color:var(--line);color:#141414}
+[data-look="pop"] .btn.pri i{color:#141414}
+[data-look="pop"] .seg{border:2px solid var(--line);background:var(--panel);box-shadow:2px 2px 0 var(--line)}
+[data-look="pop"] .seg b.on{background:#FFE066;color:#141414;box-shadow:none;font-weight:700}
+[data-look="pop"] .chip{border:2px solid var(--line);background:var(--panel);color:var(--tx)}
+[data-look="pop"] .nav a.on{background:#FFE066;color:#141414;box-shadow:3px 3px 0 var(--line),0 0 0 2px var(--line);font-weight:700}
+[data-look="pop"] .gbody .b.p:not(.par):not(.none){box-shadow:inset 0 0 0 1.5px var(--line),1.5px 1.5px 0 var(--line);border-radius:4px}
+/* 左メニューだけドット地（読む面の表・ガントには敷かない） */
+[data-look="pop"] .side{background-image:radial-gradient(color-mix(in srgb,var(--line) 22%,transparent) 1.2px,transparent 1.4px);background-size:14px 14px}
+[data-look="pop"] .st{box-shadow:inset 0 0 0 1.5px var(--line);color:#141414!important;border-radius:6px;font-weight:700}
+[data-look="pop"] .dia{box-shadow:0 0 0 1.5px var(--line)}
+[data-look="pop"] .logo{background:var(--accent);box-shadow:0 0 0 2px var(--line)}
+[data-look="pop"] .mini{border:2px solid var(--line);border-radius:8px}
+[data-look="pop"] .today{border-left-width:2.5px}
+[data-look="pop"] .pop,[data-look="pop"] .colmenu,[data-look="pop"] .toast,[data-look="pop"] .dlg{border:2px solid var(--line);box-shadow:5px 5px 0 var(--sh)}
+[data-theme="dark"][data-look="pop"] .pop,[data-theme="dark"][data-look="pop"] .colmenu,[data-theme="dark"][data-look="pop"] .toast,[data-theme="dark"][data-look="pop"] .dlg{box-shadow:5px 5px 0 var(--accent)}
+[data-look="pop"] .aipanel{border-left:2px solid var(--line);box-shadow:none}
+[data-look="pop"] .dd{border:2px solid var(--line)}
+[data-look="pop"] .ck{border:2px solid var(--line)}
+
+/* ───────── クレイ（クレイモーフィズム）：ぷっくり丸い、やわらかい色 ───────── */
+[data-look="clay"]{
+  --bg:#ECE6FA; --panel:#FAF8FF; --sub:#F4F1FD; --pop:#FFFFFF; --field:#FFFFFF;
+  --line:#E4DEF6; --line2:#D8D0F1; --rowline:#F0ECFB;
+  --tx:#2D2A4A; --tx2:#5F5985; --tx3:#837EA8;
+  --hover:#EDE8FC; --sel:#E9E2FF; --accent:#7C5CE8; --drop:#E3DBFF;
+  --grp:#F3EFFD; --rowhov:#F6F3FF;
+  --ink:#7C5CE8; --on-ink:#FFFFFF;
+  --av-bg:#E3DBFF; --av-tx:#5B47C9; --tag-bg:#EDE8FC; --tag-tx:#4A4470;
+  --plan:#BCD0FF; --planLine:#9DB4EE; --planRun:#7AA7FF; --planDone:#E1E6F6;
+  --act:#7C6CF0; --act2:#A496F7; --late:#F2647E; --late2:#FF98A9;
+  --ms:#F5A524; --fc:#B1A8D6; --from:#C9C0EC; --dep:#A49CCB;
+  --wk:#F5F2FD; --hol:#FDF0F4;
+  --sq0:#EDE8FC; --sq1:#D6CCFB; --sq2:#B7A6F5; --sq3:#9A84EE; --sq4:#7C5CE8; --heat0:#F8F6FF;
+  --mp-plan:#D6E2FF; --mp-prog:#7C6CF0; --mp-head:#F6F3FF; --mp-kid:#FBFAFF; --mp-col:#EFEBFC; --mp-late:#E0577A; --zig:#F2647E;
+  --scroll:#E0D9F7; --scroll2:#C9BEF0;
+  --ai-bg:#F1ECFD; --ai-edge:#7C5CE824; --ai-card:#FFFFFF;
+  --puff:#DDD4F8; --glow:#7C5CE81a; --hi:#FFFFFFB3;
+}
+[data-theme="dark"][data-look="clay"]{
+  --bg:#1C1830; --panel:#25203D; --sub:#2A2546; --pop:#2F2950; --field:#211C38;
+  --line:#352E58; --line2:#433A6C; --rowline:#2C2648;
+  --tx:#EEEAFE; --tx2:#B6AEDD; --tx3:#8F88BA;
+  --hover:#322B55; --sel:#3D3370; --accent:#A88BFF; --drop:#3D3370;
+  --grp:#2A2446; --rowhov:#2A2546;
+  --ink:#A88BFF; --on-ink:#1C1830;
+  --av-bg:#3D3370; --av-tx:#D6CCFF; --tag-bg:#322B55; --tag-tx:#DCD5FB;
+  --plan:#5868A8; --planLine:#7685C4; --planRun:#7AA0F0; --planDone:#2F2C4E;
+  --act:#A99BFF; --act2:#7C6CD0; --late:#FF7A93; --late2:#C9566E;
+  --ms:#FFBE55; --fc:#7E76A8; --from:#6A6294; --dep:#8E86B8;
+  --wk:#211C38; --hol:#2E1E36;
+  --sq0:#2C2648; --sq1:#40386E; --sq2:#5A4F9A; --sq3:#7E6CD0; --sq4:#B4A2FF; --heat0:#25203D;
+  --mp-plan:#3A3666; --mp-prog:#A99BFF; --mp-head:#2A2546; --mp-kid:#26213F; --mp-col:#2C2648; --mp-late:#FF8DA3; --zig:#FF7A93;
+  --scroll:#3A3266; --scroll2:#4E4486;
+  --ai-bg:#221D3A; --ai-edge:#00000080; --ai-card:#2F2950;
+  --puff:#14112A; --glow:#00000040; --hi:#FFFFFF1a;
+}
+[data-look="clay"] body{font-family:"Hiragino Maru Gothic ProN","Zen Maru Gothic","BIZ UDPGothic","Noto Sans JP Variable",sans-serif}
+[data-look="clay"] .main{border-radius:22px 0 0 22px;box-shadow:-8px 0 24px var(--glow)}
+[data-look="clay"] .btn{border:none;border-radius:12px;background:var(--pop);box-shadow:0 3px 0 var(--puff),0 6px 14px var(--glow),inset 0 2px 0 var(--hi)}
+[data-look="clay"] .btn:active{box-shadow:0 1px 0 var(--puff),inset 0 2px 0 var(--hi)}
+[data-look="clay"] .btn.pri{background:var(--accent);color:var(--on-ink);box-shadow:0 3px 0 color-mix(in srgb,var(--accent) 70%,#000),0 6px 14px color-mix(in srgb,var(--accent) 30%,transparent)}
+[data-look="clay"] .seg{border-radius:14px;box-shadow:inset 0 2px 4px var(--glow)}
+[data-look="clay"] .seg b{border-radius:11px}
+[data-look="clay"] .seg b.on{box-shadow:0 2px 0 var(--puff),0 4px 10px var(--glow);color:var(--accent)}
+[data-look="clay"] .chip{border-radius:14px;background:var(--pop);box-shadow:0 2px 0 var(--puff),inset 0 2px 0 var(--hi)}
+[data-look="clay"] .nav a{border-radius:12px}
+[data-look="clay"] .nav a.on{box-shadow:0 3px 0 var(--puff),0 6px 14px var(--glow);color:var(--accent)}
+[data-look="clay"] .gbody .b:not(.par):not(.none){border-radius:99px}
+[data-look="clay"] .gbody .b.p:not(.par):not(.none){box-shadow:inset 0 -2px 0 #0000001c,inset 0 2px 0 #ffffff80}
+[data-look="clay"] .st{border-radius:99px;box-shadow:inset 0 -2px 0 #0000001c,inset 0 2px 0 #ffffff66}
+[data-look="clay"] .dia{border-radius:4px;box-shadow:inset 0 -2px 0 #0000001c}
+[data-look="clay"] .logo{background:linear-gradient(135deg,#8B6CF0,#FF8FA3);border-radius:7px}
+[data-look="clay"] .mini{border:none;border-radius:12px;box-shadow:inset 0 2px 4px var(--glow)}
+[data-look="clay"] .pop,[data-look="clay"] .colmenu,[data-look="clay"] .toast{border:none;border-radius:16px;box-shadow:0 4px 0 var(--puff),0 14px 34px var(--glow)}
+[data-look="clay"] .dlg{border-radius:22px;box-shadow:0 6px 0 var(--puff),0 24px 60px var(--glow)}
+[data-look="clay"] .dd{border-radius:12px}
+[data-look="clay"] .ck{border-radius:5px}
+
+/* ───────── グラス（グラスモーフィズム）：オーロラの上のすりガラス ───────── */
+[data-look="glass"]{
+  --bg:transparent; --panel:#FBFBFF; --sub:#F5F6FF; --pop:#FFFFFFF2; --field:#FFFFFFE6;
+  --line:#CDD1EE; --line2:#BAC0E6; --rowline:#E6E8F8;
+  --tx:#1E1B4B; --tx2:#444977; --tx3:#6F75A6;
+  --hover:#EEF0FF; --sel:#E3E7FF; --accent:#5B5BE6; --drop:#E3E7FF;
+  --grp:#F2F3FE; --rowhov:#F7F8FF;
+  --ink:#4F46E5; --on-ink:#FFFFFF;
+  --av-bg:#E3E7FF; --av-tx:#3730A3; --tag-bg:#EEF0FF; --tag-tx:#312E81;
+  --plan:#A5B4FC; --planLine:#818CF8; --planRun:#6366F1; --planDone:#DCE0F7;
+  --act:#4338CA; --act2:#6366F1; --late:#F43F5E; --late2:#FB7185;
+  --ms:#F59E0B; --fc:#A5ACD8; --from:#BFC5EC; --dep:#8E95C4;
+  --wk:#F1F2FC; --hol:#FDEFF3;
+  --sq0:#EEF0FF; --sq1:#C7D2FE; --sq2:#A5B4FC; --sq3:#818CF8; --sq4:#4F46E5; --heat0:#F7F8FF;
+  --mp-plan:#D3DAFE; --mp-prog:#6366F1; --mp-head:#F5F6FF; --mp-kid:#FAFAFF; --mp-col:#EDEFFC; --mp-late:#E11D48; --zig:#F43F5E;
+  --scroll:#D6DAF5; --scroll2:#BCC2EC;
+  --ai-bg:#F4F4FFEE; --ai-edge:#4F46E522; --ai-card:#FFFFFF;
+  --aurora:radial-gradient(at 8% 12%,#C4B5FD 0,transparent 42%),radial-gradient(at 92% 4%,#FBCFE8 0,transparent 38%),radial-gradient(at 75% 100%,#A5F3FC 0,transparent 45%),radial-gradient(at 20% 95%,#BFDBFE 0,transparent 40%),#EEF0FF;
+  --glass:#FFFFFFD0; --glass-edge:#FFFFFFD9; --glow:#4F46E51f; --glass-hi:#FFFFFFCC;
+}
+[data-theme="dark"][data-look="glass"]{
+  --bg:transparent; --panel:#151A33; --sub:#1A2040; --pop:#1D2347F2; --field:#121630E6;
+  --line:#2C3463; --line2:#3A4380; --rowline:#20274A;
+  --tx:#E8EAFF; --tx2:#AEB4E0; --tx3:#8B93C8;
+  --hover:#222A55; --sel:#2B3370; --accent:#8B8CFF; --drop:#2B3370;
+  --grp:#1A2042; --rowhov:#1A2040;
+  --ink:#8B8CFF; --on-ink:#0B1024;
+  --av-bg:#2B3370; --av-tx:#C7CCFF; --tag-bg:#222A55; --tag-tx:#D5D9FF;
+  --plan:#5A64B8; --planLine:#7680D8; --planRun:#7C83F5; --planDone:#2A3058;
+  --act:#A5ACFF; --act2:#7078D8; --late:#FB6B86; --late2:#C24A62;
+  --ms:#FBBF24; --fc:#7880B5; --from:#5F6898; --dep:#8A91C4;
+  --wk:#171C38; --hol:#2A1A38;
+  --sq0:#20274A; --sq1:#323B78; --sq2:#4A55A8; --sq3:#6B74D8; --sq4:#A5ACFF; --heat0:#151A33;
+  --mp-plan:#2E3666; --mp-prog:#A5ACFF; --mp-head:#1A2040; --mp-kid:#171C3A; --mp-col:#20274A; --mp-late:#FB7F96; --zig:#FB6B86;
+  --scroll:#2C3463; --scroll2:#3E4888;
+  --ai-bg:#161B38EE; --ai-edge:#000000a0; --ai-card:#1D2347;
+  --aurora:radial-gradient(at 8% 12%,#4C1D95 0,transparent 45%),radial-gradient(at 92% 4%,#831843 0,transparent 40%),radial-gradient(at 75% 100%,#0E7490 0,transparent 45%),radial-gradient(at 20% 95%,#1E3A8A 0,transparent 42%),#0B1024;
+  --glass:#12162CDD; --glass-edge:#FFFFFF1f; --glow:#00000066; --glass-hi:#FFFFFF33;
+}
+[data-look="glass"] body{background:var(--aurora);background-attachment:fixed}
+[data-look="glass"] .app{padding:10px 10px 10px 0}
+[data-look="glass"] .side{background:transparent;border-right:none}
+[data-look="glass"] .main{background:var(--glass);border:1px solid var(--glass-edge);border-radius:18px;box-shadow:0 12px 40px var(--glow),inset 0 1px 0 var(--glass-hi)}
+[data-look="glass"] .btn{background:color-mix(in srgb,var(--panel) 60%,transparent);border:1px solid var(--glass-edge);border-radius:10px;box-shadow:0 2px 8px var(--glow)}
+[data-look="glass"] .btn.pri{background:linear-gradient(135deg,#6366F1,#8B5CF6);border-color:#FFFFFF55;color:#FFFFFF;box-shadow:0 6px 16px #6366F166,inset 0 1px 0 #FFFFFF66}
+[data-look="glass"] .btn.pri i{color:#FFFFFF}
+[data-look="glass"] .today{filter:drop-shadow(0 0 4px var(--accent))}
+[data-look="glass"] .seg{background:color-mix(in srgb,var(--panel) 45%,transparent);border:1px solid var(--glass-edge);border-radius:10px}
+[data-look="glass"] .seg b.on{box-shadow:0 2px 8px var(--glow)}
+[data-look="glass"] .chip{background:color-mix(in srgb,var(--panel) 65%,transparent);border:1px solid var(--glass-edge)}
+[data-look="glass"] .nav a.on{background:color-mix(in srgb,var(--panel) 75%,transparent);box-shadow:0 4px 14px var(--glow),0 0 0 1px var(--glass-edge)}
+[data-look="glass"] .gbody .b:not(.par):not(.none){border-radius:6px}
+[data-look="glass"] .gbody .b.p:not(.par):not(.none){box-shadow:inset 0 1px 0 #FFFFFF99,inset 0 0 0 1px #FFFFFF40}
+[data-look="glass"] .logo{background:linear-gradient(135deg,#6366F1,#EC4899)}
+[data-look="glass"] .mini{background:color-mix(in srgb,var(--panel) 50%,transparent);border:1px solid var(--glass-edge);border-radius:10px}
+[data-look="glass"] .pop,[data-look="glass"] .colmenu,[data-look="glass"] .toast,[data-look="glass"] .dlg{backdrop-filter:blur(20px) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:0 16px 44px var(--glow)}
+[data-look="glass"] .aipanel{backdrop-filter:blur(20px);border-left:1px solid var(--glass-edge)}
+
+/* 動きを止める設定（OSの「視差効果を減らす」） */
+@media (prefers-reduced-motion: reduce){
+  [data-look] .btn,[data-look] .chip{transition:none!important;transform:none!important}
+}
+/* ポップ：押すと影が消えて押し込まれる */
+@media (prefers-reduced-motion: no-preference){
+  /* ポップ：乗せると影が伸び、押すと影が消えて沈む */
+  [data-look="pop"] .btn{transition:transform .08s,box-shadow .08s}
+  [data-look="pop"] .btn:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--line)}
+  [data-look="pop"] .btn:active{transform:translate(2px,2px);box-shadow:0 0 0 var(--line)}
+  /* クレイ：弾むように浮く・沈む */
+  [data-look="clay"] .btn,[data-look="clay"] .chip{transition:transform .22s cubic-bezier(.34,1.56,.64,1),box-shadow .22s}
+  [data-look="clay"] .btn:hover,[data-look="clay"] .chip:hover{transform:translateY(-2px)}
+  [data-look="clay"] .btn:active{transform:translateY(2px) scale(.97)}
+}
+
+/* どのテーマでも、ChatGPTのボタンは黒のまま・押している状態のボタンは色を付けたまま */
+[data-look] .btn.chatgpt{background:#000;border-color:#000;color:#fff}
+[data-look] .btn.on{background:var(--hover)}

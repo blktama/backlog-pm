@@ -7,7 +7,7 @@ import { FIELD_SPEC, errorText, type FieldMap } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
 import { useConnect } from './SetupView.tsx'
 import { SyncSection } from '../components/SettingsSync.tsx'
-import { ACCENTS, useUi, type Accent } from '../store/ui.ts'
+import { ACCENTS, LOOKS, useUi, type Accent } from '../store/ui.ts'
 import { Seg } from '../components/parts.tsx'
 import type { Space } from '../../../shared/bridge.ts'
 
@@ -325,7 +325,7 @@ function AccentPreview({ accent }: { accent: Accent }) {
 }
 
 /**
- * 設定の「画面」（明るさ・アクセントカラー・初期値に戻す）。
+ * 設定の「画面」（テーマ・明るさ・アクセントカラー・初期値に戻す）。
  * 色見本にマウスを乗せるたびに描き直すので、設定画面の全体（プロジェクトの一覧など）を描き直さないよう分けている
  */
 /** AI相談（ChatGPTプラン）：接続・モデル・判断に使う稼働時間・送る内容 */
@@ -411,17 +411,31 @@ function LookSection() {
   const [peek, setPeek] = useState<Accent | null>(null)
   // 表示の設定を初期値に戻す（確かめてから）
   const resetDisplay = () => {
-    if (!confirm('表示の設定を初期値に戻しますか？\n\n明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などが初期値に戻ります。\n左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。')) return
+    if (!confirm('表示の設定を初期値に戻しますか？\n\nテーマ・明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などが初期値に戻ります。\n左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。')) return
     ui.resetDisplay()
   }
   return (
     <section>
       <h4>画面</h4>
-      <p className="s">このパソコンだけの設定です。状態の色とバーの色はBacklogに合わせたまま変わりません。出力（PDF・画像など）はいつも同じ色で作ります。</p>
+      <p className="s">このパソコンだけの設定です。状態の色はBacklogに合わせたまま変わりません。出力（PDF・画像など）はいつも標準の色で作ります。</p>
+      <div className="look">
+        <span className="lk">テーマ</span>
+        {/* 選ぶとすぐ画面全体に当たる（それがプレビュー）。見本の色はテーマごとに固定 */}
+        <div className="looks" role="radiogroup" aria-label="テーマ">
+          {LOOKS.map(l => (
+            <button key={l.id} type="button" role="radio" aria-checked={ui.look === l.id} className={`lkc ${ui.look === l.id ? 'on' : ''}`} onClick={() => ui.setLook(l.id)}>
+              <span className={`lsw ${l.id}`} aria-hidden="true"><i /><i /><i /></span>
+              <b>{l.label}</b>
+              <span className="s">{l.note}</span>
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="look">
         <span className="lk">明るさ</span>
         <Seg items={[['light', '明るい'], ['dark', '暗い']]} value={ui.theme} onChange={t => t !== ui.theme && ui.toggleTheme()} />
       </div>
+      {ui.look === 'std' ? <>
       <div className="look">
         <span className="lk">アクセントカラー</span>
         {/* 見本の間のすき間でプレビューが選んだ色へ戻ってちらつかないよう、戻すのは見本の並び全体から出たときだけ */}
@@ -440,11 +454,17 @@ function LookSection() {
         <span className="lk" />
         <AccentPreview accent={peek ?? ui.accent} />
       </div>
+      </> : (
+        <div className="look">
+          <span className="lk">アクセントカラー</span>
+          <span className="s">テーマの色を使います（標準のテーマで選べます）</span>
+        </div>
+      )}
       <div className="look">
         <span className="lk">初期値に戻す</span>
         <button type="button" className="btn" onClick={resetDisplay}><i className="ti ti-restore" />表示の設定を初期値に戻す</button>
       </div>
-      <p className="s" style={{ margin: '6px 0 0' }}>明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などを初期値に戻します。左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。</p>
+      <p className="s" style={{ margin: '6px 0 0' }}>テーマ・明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などを初期値に戻します。左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。</p>
     </section>
   )
 }
