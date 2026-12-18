@@ -25,7 +25,7 @@ const obj = (props: Record<string, unknown>, required: string[] = []) => ({ type
 export const TOOLS: AiTool[] = [
   {
     type: 'function', name: 'get_issues',
-    description: 'このプロジェクトの課題を探す（キー・件名の一部・担当者）。キーを指定すれば、負荷で出たほかのプロジェクトの課題も読める。担当・状態・予定・工数・マイルストーン・先行・後続・子を返す',
+    description: '相談の対象の課題（プロジェクトの画面ならそのプロジェクト、人の画面ならその人の担当）を探す（キー・件名の一部・担当者）。キーを指定すれば、負荷で出たほかのプロジェクトの課題も読める。担当・状態・予定・工数・マイルストーン・先行・後続・子を返す',
     parameters: obj({ keys: { type: 'array', items: str }, query: str, assignee: str, limit: { type: 'integer' } })
   },
   {
@@ -35,7 +35,7 @@ export const TOOLS: AiTool[] = [
   },
   {
     type: 'function', name: 'assignee_candidates',
-    description: '課題の担当者の候補：このプロジェクトのメンバーごとに、その課題の期間に抱えている時間・重なる課題・余裕（不明なら不明）',
+    description: '課題の担当者の候補：課題のプロジェクトのメンバーごとに、その課題の期間に抱えている時間・重なる課題・余裕（不明なら不明）',
     parameters: obj({ key: str }, ['key'])
   },
   {
@@ -111,7 +111,9 @@ export interface Env {
 export function screenNote(w: World, selected: string[]): string {
   const sel = selected.flatMap(k => { const i = w.issues.find(x => x.key === k); return i ? [i] : [] })
   const lines = [
-    `[画面] 今日：${fmtYMD(w.today)}　プロジェクト：${w.projectKey}（${w.projectName}）　メンバー：${w.members.join('、') || 'なし'}`,
+    w.person
+      ? `[画面] 今日：${fmtYMD(w.today)}　人：${w.person}さんが担当している課題（全プロジェクト・完了以外 ${w.issues.length}件）。担当の候補は課題のプロジェクトのメンバー`
+      : `[画面] 今日：${fmtYMD(w.today)}　プロジェクト：${w.projectKey}（${w.projectName}）　メンバー：${w.members.join('、') || 'なし'}`,
     `1人あたりの週の稼働時間：${w.capacity ?? '未設定'}`,
     sel.length
       ? `選んでいる課題：${sel.slice(0, 20).map(i => `${i.key}${w.sendSummary ? `「${i.summary}」` : ''}（担当 ${i.assignee ?? '未割当'}、予定 ${i.start ?? '?'}〜${i.due ?? '?'}、工数 ${i.estimatedHours ?? '未入力'}h）`).join('、')}`
@@ -121,7 +123,7 @@ export function screenNote(w: World, selected: string[]): string {
 }
 
 /** 話しかけの対象の表示（課題キーなど） */
-export const targetOf = (w: World, selected: string[]): string[] => [w.projectKey, ...selected.filter(k => w.issues.some(i => i.key === k))]
+export const targetOf = (w: World, selected: string[]): string[] => [w.person ?? w.projectKey, ...selected.filter(k => w.issues.some(i => i.key === k))]
 
 /** 送る会話を短くする：古い道具の結果は切り詰め、全体の件数にも上限を付ける */
 export function trimItems(items: AiItem[]): AiItem[] {

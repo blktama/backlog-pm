@@ -25,7 +25,18 @@ export interface World {
   projectNames: Map<string, string>
   /** 変えられない理由（変えられるなら null） */
   lockOf: (key: string) => string | null
+  /** 人の画面：その人の名前（issues はその人の全プロジェクトの課題、projectKey は会話の単位） */
+  person?: string
+  /** 課題のプロジェクトごとのメンバー（人の画面のように、いくつものプロジェクトにまたがるとき） */
+  membersOf?: (projectKey: string) => string[]
 }
+
+/** 課題のプロジェクトで担当者に選べる人 */
+export const membersFor = (w: World, projectKey: string): string[] => w.membersOf?.(projectKey) ?? w.members
+/** 後続・子を探す範囲（相談の課題と、全プロジェクトの課題） */
+const pool = (w: World): Issue[] => [...new Map([...w.cross, ...w.issues].map(i => [i.key, i])).values()]
+/** 「このプロジェクト」か「この人」か（AIへの返事の文言） */
+const scope = (w: World) => (w.person ? `${w.person}さんの担当` : 'このプロジェクト')
 
 /** 負荷に数えるか：担当者・予定日があり、済んでおらず、子を持たない（親は子の取りまとめなので二重に数えない） */
 function countable(all: Issue[]): Issue[] {
@@ -48,13 +59,13 @@ const label = (w: World, i: Issue) => (w.sendSummary ? i.summary : undefined)
 /** 課題の短い説明（AIに渡す形） */
 export function brief(w: World, i: Issue) {
   const ms = i.milestoneId != null ? w.milestones.find(m => m.id === i.milestoneId) : undefined
-  const succ = w.issues.filter(x => x.predecessors.includes(i.key)).map(x => x.key)
+  const succ = pool(w).filter(x => x.predecessors.includes(i.key)).map(x => x.key)
   return {
     key: i.key, summary: label(w, i), project: i.projectKey, assignee: i.assignee, status: i.status,
     start: i.start, due: i.due, estimatedHours: i.estimatedHours, actualHours: i.actualHours,
     milestone: ms ? { name: ms.name, due: ms.due } : null, parent: i.parentKey,
     predecessors: i.predecessors, successors: succ,
-    children: w.issues.filter(x => x.parentKey === i.key).map(x => x.key)
+    children: pool(w).filter(x => x.parentKey === i.key).map(x => x.key)
   }
 }
 
@@ -63,7 +74,7 @@ export function getIssues(w: World, a: { keys?: string[]; query?: string; assign
   const lim = Math.min(Math.max(1, Number(a.limit) || 20), 50)
   let list: Issue[]
   if (a.keys?.length) {
-    const all = new Map([...w.cross, ...w.issues].map(i => [i.key, i]))
+    const all = new Map(pool(w).map(i => [i.key, i]))
     list = a.keys.flatMap(k => (all.get(k) ? [all.get(k)!] : []))
   } else {
     const q = (a.query ?? '').trim().toLowerCase()
@@ -111,12 +122,16 @@ export function workload(w: World, a: { from?: string; to?: string; people?: str
 /** 課題の担当者の候補：このプロジェクトのメンバーごとに、課題の期間に抱えている時間と余裕（分からなければ不明） */
 export function assigneeCandidates(w: World, a: { key?: string }) {
   const is = w.issues.find(i => i.key === a.key)
-  if (!is) return { error: `${a.key} はこのプロジェクトの課題に見つかりません` }
+  if (!is) return { error: `${a.key} は${scope(w)}の課題に見つかりません` }
+  // 変えられない課題（登録外のプロジェクトでメンバーを読み込み中など）は、候補を出す前に理由を返す
+  const lock = w.lockOf(is.key)
+  if (lock) return { error: `${is.key} は今は変えられません（${lock}）` }
+  if (!membersFor(w, is.projectKey).length) return { error: `${is.projectKey} のメンバーをまだ読み込めていません。少し待ってからもう一度試してください` }
   const p = planSpan(is)
   const s = p?.start ?? w.today, e = p?.end ?? w.today + 13
   const items = countable(w.cross).filter(i => i.key !== is.key)
   const cap = capIn(w, s, e)
-  const list = w.members.map(name => {
+  const list = membersFor(w, is.projectKey).map(name => {
     const on = items.filter(i => { if (i.assignee !== name) return false; const q = planSpan(i)!; return q.start <= e && q.end >= s })
     const hours = r1(on.reduce((n, i) => n + hoursIn(i, s, e), 0))
     const unest = on.filter(i => !i.estimatedHours).length
@@ -128,7 +143,7 @@ export function assigneeCandidates(w: World, a: { key?: string }) {
   }).sort((x, y) => x.hoursInPeriod - y.hoursInPeriod)
   return {
     issue: brief(w, is), period: `${iso(s)}〜${iso(e)}`, needHours: is.estimatedHours ?? '工数未入力',
-    candidates: list, note: `${COVERAGE}。候補はこのプロジェクトのメンバー`
+    candidates: list, note: `${COVERAGE}。候補は ${is.projectKey} のメンバー`
   }
 }
 
@@ -137,7 +152,7 @@ export function dateImpacts(w: World, is: Issue, start: Day | null, due: Day | n
   const out: string[] = []
   const end = due ?? start
   if (end != null) {
-    for (const s of w.issues.filter(x => x.predecessors.includes(is.key))) {
+    for (const s of pool(w).filter(x => x.predecessors.includes(is.key))) {
       const sp = planSpan(s)
       if (sp && sp.start <= end) out.push(`後続 ${s.key} は ${fmtMD(sp.start)} 開始の予定で、新しい期限 ${fmtMD(end)} より前に始まります（${s.key} は動かしません）`)
     }
@@ -151,7 +166,7 @@ export function dateImpacts(w: World, is: Issue, start: Day | null, due: Day | n
       if (pp && pp.end >= start) out.push(`先行 ${k} の期限 ${fmtMD(pp.end)} より前に始まります`)
     }
   }
-  const kids = w.issues.filter(x => x.parentKey === is.key)
+  const kids = pool(w).filter(x => x.parentKey === is.key)
   if (kids.length && (start != null || due != null)) out.push(`子課題 ${kids.map(k => k.key).join('・')} の日程は動かしません`)
   return out
 }
@@ -162,7 +177,7 @@ export function dateImpacts(w: World, is: Issue, start: Day | null, due: Day | n
  */
 export function planReschedule(w: World, a: { key?: string; earliest_start?: string; due?: string }) {
   const is = w.issues.find(i => i.key === a.key)
-  if (!is) return { error: `${a.key} はこのプロジェクトの課題に見つかりません` }
+  if (!is) return { error: `${a.key} は${scope(w)}の課題に見つかりません` }
   const p = planSpan(is)
   if (!p) return { error: `${is.key} には予定日がありません。開始日・期限日を指定して提案してください` }
   const dur = Math.max(1, biz(p.start, p.end))
@@ -228,13 +243,13 @@ export function buildProposal(w: World, a: { changes?: unknown; title?: unknown 
     if (seen.has(key)) { errors.push(`${key} が2回入っています。1つにまとめてください`); continue }
     seen.add(key)
     const is = w.issues.find(i => i.key === key)
-    if (!is) { errors.push(`${key} はこのプロジェクトの課題ではありません`); continue }
+    if (!is) { errors.push(`${key} は${scope(w)}の課題ではありません`); continue }
     const lock = w.lockOf(key)
     if (lock) { errors.push(`${key}：${lock}`); continue }
     const summary = is.summary
     if ('assignee' in c) {
       const v = c.assignee == null || c.assignee === '' ? null : String(c.assignee)
-      if (v != null && !w.members.includes(v)) errors.push(`${v} はこのプロジェクトのメンバーではありません（メンバー：${w.members.join('、')}）`)
+      if (v != null && !membersFor(w, is.projectKey).includes(v)) errors.push(`${v} は ${is.projectKey} のメンバーではありません（メンバー：${membersFor(w, is.projectKey).join('、')}）`)
       else if (v !== is.assignee) rows.push({ key, summary, field: 'assignee', before: is.assignee, after: v })
     }
     let ns: Day | null | undefined, nd: Day | null | undefined

@@ -67,7 +67,12 @@ function decide(items: AiItem[]): AiResult {
     return pid ? call('apply_proposal', { proposal_id: pid }) : { ok: true, calls: [], text: `反映する提案がありません。${NOTE}` }
   }
   const who = q.match(/(\S+?)さんで/)?.[1]
-  if (who && key) return call('propose_changes', { title: `${key} の担当を ${who} に`, changes: [{ key, assignee: (note.match(new RegExp(`メンバー：.*?(${who}[^、\\n]*)`))?.[1]) ?? who }] })
+  if (who && key) {
+    // 名前の続き（「高橋」→「高橋 由衣」）は、画面のメンバーか、前に出した候補から探す
+    const outs = items.flatMap(x => ('type' in x && x.type === 'function_call_output' ? [x.output] : [])).join('\n')
+    const full = note.match(new RegExp(`メンバー：.*?(${who}[^、\\n]*)`))?.[1] ?? outs.match(new RegExp(`"name":"(${who}[^"]*)"`))?.[1] ?? who
+    return call('propose_changes', { title: `${key} の担当を ${who} に`, changes: [{ key, assignee: full }] })
+  }
   if (/負荷/.test(q)) return call('workload', nextMonth(note))
   if (/振り|担当/.test(q)) return key ? call('assignee_candidates', { key }) : { ok: true, calls: [], text: `どの課題ですか？ガントで課題を選んでから話しかけてください。${NOTE}` }
   if (/スライド|ずら|来月/.test(q)) return key ? call('plan_reschedule', { key, earliest_start: nextMonth(note).from }) : { ok: true, calls: [], text: `どの課題ですか？ガントで課題を選んでください。${NOTE}` }

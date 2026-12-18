@@ -70,7 +70,7 @@ export function App() {
       <Sidebar />
       {screen.kind === 'settings' ? <SettingsView />
         : screen.kind === 'members' ? <MembersView />
-        : screen.kind === 'person' ? <PersonView name={screen.name} />
+        : screen.kind === 'person' ? <PersonView key={screen.name} name={screen.name} />
         : screen.kind === 'planAll' ? <MasterplanView />
         : screen.kind === 'plan' && projectKey ? <MasterplanView key={projectKey} projectKey={projectKey} />
         : projectKey ? <GanttView key={projectKey} projectKey={projectKey} />

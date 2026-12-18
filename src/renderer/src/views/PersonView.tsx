@@ -6,10 +6,12 @@ import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { useIssueEdit } from './useIssueEdit.tsx'
+import { useAiSide } from './useAiSide.tsx'
+import { useAiPrefs } from '../store/ai.ts'
 import { useCrossIssues, useExternalFor, useIssueUrl, useProjectInfo } from '../components/PersonPanel.tsx'
 import { Blank, SkeletonRows } from '../components/states.tsx'
 import { ensureExtMeta, refresh, today, useData } from '../store/data.ts'
-import { MAC } from '../store/mode.ts'
+import { MAC, keyLabel } from '../store/mode.ts'
 import { useUi } from '../store/ui.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
@@ -203,11 +205,30 @@ export function PersonView({ name }: { name: string }) {
     addedNote: i => (i.assignee !== name ? `（${i.assignee ? '担当がほかの人' : '担当が未設定'}なので、ここには出ません）` : i.parentKey ? '（親の課題はこの画面では子で見るので、親の行は出なくなります）' : '')
   })
 
+  // AI相談：この人が担当している課題（全プロジェクト）を対象に。会話は人ごとに分ける
+  const ai = useAiSide({
+    threadKey: `@${name}`, ed, rows, selected, setSelected, scroller, tableW: TABLE_W,
+    world: () => {
+      const ap = useAiPrefs.getState()
+      const st = useData.getState()
+      const membersOf = (k: string) => st.meta[k]?.users.map(u => u.name) ?? []
+      return {
+        today, projectKey: `@${name}`, projectName: `${name}さんの担当（全プロジェクト）`, person: name,
+        issues: mine, cross: [...st.issues, ...st.ext.issues], milestones: allMilestones,
+        members: [...new Set([...keys].flatMap(membersOf))], membersOf,
+        capacity: ap.capacity, sendSummary: ap.sendSummary,
+        projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
+        lockOf: ed.lockOf
+      }
+    }
+  })
+
   return (
-    <main className="main">
+    <main className="main" style={{ ['--rpanel' as string]: `${ai.open ? ai.width : 0}px` }}>
       <TopBar title="全プロジェクト" sub={name === me ? `${name}（自分）` : name}>
         <Seg items={ZOOMS.map(z => [z, ZOOM_LABEL[z]] as [Zoom, string])} value={zoom} onChange={changeZoom} />
         <button className="btn" onClick={toToday}><i className="ti ti-focus-2" />今日へ</button>
+        <button className={`btn aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} onClick={ai.toggle}><i className="ti ti-message-chatbot" />AI</button>
         <Btn icon={`refresh ${busy ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full')} />
       </TopBar>
       <div className="bar2 pload">
@@ -247,6 +268,8 @@ export function PersonView({ name }: { name: string }) {
               names={names}
               msNames={msNames}
               selected={selected}
+              reveal={ai.reveal}
+              onReveal={ai.onReveal}
               onToggleSelect={toggleSelect}
               onToggleCollapse={toggleCollapse}
               {...ed.body}
@@ -254,6 +277,7 @@ export function PersonView({ name }: { name: string }) {
           </div>
           {ed.overlays}
         </div>
+        {ai.panel}
       </div>
       {ed.layers}
     </main>

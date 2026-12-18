@@ -69,6 +69,17 @@ export function SpaceForm({ submitLabel, wide, fixedUrl, onDone, onCancel }: { s
   )
 }
 
+type SetTab = 'backlog' | 'projects' | 'look' | 'ai' | 'sync'
+const TABS: [SetTab, string, string][] = [
+  ['backlog', 'Backlogとの接続', 'plug-connected'],
+  ['projects', '表示するプロジェクト', 'list-check'],
+  ['look', '画面', 'palette'],
+  ['ai', 'AI相談', 'message-chatbot'],
+  ['sync', '別のパソコンとそろえる', 'devices']
+]
+/** 最後に開いた種類（設定を開き直したときに同じところを出す） */
+let lastTab: SetTab = 'backlog'
+
 export function SettingsView() {
   const { spaces, spaceProjects, projects, users, load } = useData()
   const settings = useSettings()
@@ -98,6 +109,9 @@ export function SettingsView() {
     await removeSpace(s.origin)
   }
 
+  const [tab, setTabState] = useState<SetTab>(lastTab)
+  const setTab = (t: SetTab) => { lastTab = t; setTabState(t) }
+
   // 対応付けで「なし」になっている属性の注意
   const warns = projects.flatMap(p => {
     const m = load[p.key]?.map
@@ -112,7 +126,17 @@ export function SettingsView() {
   return (
     <main className="main">
       <div className="top"><div className="crumb">設定</div></div>
+      {/* 項目が増えたので、種類ごとに分けて1つずつ出す */}
+      <nav className="settabs" role="tablist" aria-label="設定の種類">
+        {TABS.map(([id, label, icon]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+            <i className={`ti ti-${icon}`} />{label}
+            {id === 'backlog' && warns.length > 0 && <span className="dotw" title="対応付けが「なし」の属性があります" />}
+          </button>
+        ))}
+      </nav>
       <div className="set">
+        {tab === 'backlog' && <>
         <section>
           <h4>スペース</h4>
           {spaces.map(s => {
@@ -170,43 +194,6 @@ export function SettingsView() {
         </section>
 
         <section>
-          <h4>表示するプロジェクト</h4>
-          <div className="inp pjq">
-            <i className="ti ti-search" />
-            <input value={pq} placeholder="プロジェクト名・キーで検索（例：病院、山形%病院）" aria-label="プロジェクトを検索" onChange={e => setPq(e.target.value)} />
-            {pq && <i className="ti ti-x" role="button" tabIndex={0} aria-label="検索を消す" onClick={() => setPq('')} onKeyDown={e => e.key === 'Enter' && setPq('')} />}
-          </div>
-          <p className="s">チェックしたプロジェクトだけを読み込み、左のメニューとメンバー画面に出します（左のメニューの「＋ プロジェクトを追加」からも足せます）。多く選ぶと読み込みに時間がかかり、Backlogのアクセス制限にかかることがあります。</p>
-          {spaces.map(s => {
-            const all = spaceProjects[s.origin]?.list ?? []
-            const hits = all.filter(p => likeMatch(`${p.name} ${p.key}`, pq))
-            return (
-              <Fragment key={s.origin}>
-                {spaces.length > 1 && <p className="s" style={{ margin: '12px 0 6px', color: 'var(--tx)' }}>{s.host}</p>}
-                <div className="pjl">
-                  {hits.map(p => {
-                    const shown = projects.find(x => x.host === s.host && x.id === p.id)
-                    const n = users[p.key]?.length
-                    return (
-                      <label key={p.id} className="o">
-                        <input type="checkbox" checked={!!shown} onChange={() => togglePick(s, p)} />
-                        <span className={`ck ${shown ? 'on' : ''}`} />
-                        <span className="dot" style={{ background: shown?.color ?? 'var(--tx3)' }} />
-                        {p.name}
-                        <em>{p.key}</em>
-                        {n != null && <small>{n}人</small>}
-                      </label>
-                    )
-                  })}
-                  {!all.length && <div className="o" style={{ color: 'var(--tx3)' }}>参加しているプロジェクトがありません</div>}
-                  {all.length > 0 && !hits.length && <div className="o" style={{ color: 'var(--tx3)' }}>「{pq.trim()}」に当たるプロジェクトはありません</div>}
-                </div>
-              </Fragment>
-            )
-          })}
-        </section>
-
-        <section>
           <h4>カスタム属性の対応付け</h4>
           <p className="s">実績と先行課題をしまう属性です。同じ名前の属性があれば自動で選びます。</p>
           <table className="map">
@@ -256,11 +243,49 @@ export function SettingsView() {
           ))}
         </section>
 
-        <LookSection />
+        </>}
+        {tab === 'projects' && <>
+        <section>
+          <h4>表示するプロジェクト</h4>
+          <div className="inp pjq">
+            <i className="ti ti-search" />
+            <input value={pq} placeholder="プロジェクト名・キーで検索（例：病院、山形%病院）" aria-label="プロジェクトを検索" onChange={e => setPq(e.target.value)} />
+            {pq && <i className="ti ti-x" role="button" tabIndex={0} aria-label="検索を消す" onClick={() => setPq('')} onKeyDown={e => e.key === 'Enter' && setPq('')} />}
+          </div>
+          <p className="s">チェックしたプロジェクトだけを読み込み、左のメニューとメンバー画面に出します（左のメニューの「＋ プロジェクトを追加」からも足せます）。多く選ぶと読み込みに時間がかかり、Backlogのアクセス制限にかかることがあります。</p>
+          {spaces.map(s => {
+            const all = spaceProjects[s.origin]?.list ?? []
+            const hits = all.filter(p => likeMatch(`${p.name} ${p.key}`, pq))
+            return (
+              <Fragment key={s.origin}>
+                {spaces.length > 1 && <p className="s" style={{ margin: '12px 0 6px', color: 'var(--tx)' }}>{s.host}</p>}
+                <div className="pjl">
+                  {hits.map(p => {
+                    const shown = projects.find(x => x.host === s.host && x.id === p.id)
+                    const n = users[p.key]?.length
+                    return (
+                      <label key={p.id} className="o">
+                        <input type="checkbox" checked={!!shown} onChange={() => togglePick(s, p)} />
+                        <span className={`ck ${shown ? 'on' : ''}`} />
+                        <span className="dot" style={{ background: shown?.color ?? 'var(--tx3)' }} />
+                        {p.name}
+                        <em>{p.key}</em>
+                        {n != null && <small>{n}人</small>}
+                      </label>
+                    )
+                  })}
+                  {!all.length && <div className="o" style={{ color: 'var(--tx3)' }}>参加しているプロジェクトがありません</div>}
+                  {all.length > 0 && !hits.length && <div className="o" style={{ color: 'var(--tx3)' }}>「{pq.trim()}」に当たるプロジェクトはありません</div>}
+                </div>
+              </Fragment>
+            )
+          })}
+        </section>
 
-        <AiSection />
-
-        <SyncSection />
+        </>}
+        {tab === 'look' && <LookSection />}
+        {tab === 'ai' && <AiSection />}
+        {tab === 'sync' && <SyncSection />}
         <p className="ver">Backlog PM {__APP_VERSION__}　·　設定は変えるとすぐ保存されます</p>
       </div>
     </main>

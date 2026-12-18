@@ -45,6 +45,8 @@
   --scroll:#E4E3DF; --scroll2:#CFCEC9;  /* スクロールバー */
   --sk1:#EDECE8; --sk2:#F5F4F1;         /* 読み込み中の帯 */
   --scrim:#1F1F1E40;                    /* ダイアログの後ろ */
+  /* AI相談の欄（アクセントカラーを薄く混ぜた地。ガントと見分けられるように） */
+  --ai-bg:color-mix(in srgb,var(--accent) 7%,var(--bg)); --ai-edge:#0000001f;
 }
 
 /* 暗い表示：ネイビーの地 */
@@ -70,6 +72,7 @@
   --scroll:#2A3A57; --scroll2:#3A4D70;
   --sk1:#1B2940; --sk2:#24344F;
   --scrim:#00000088;
+  --ai-bg:color-mix(in srgb,var(--accent) 10%,var(--bg)); --ai-edge:#00000066;
 }
 
 /*

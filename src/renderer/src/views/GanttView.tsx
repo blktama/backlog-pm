@@ -7,13 +7,12 @@ import { Minimap } from '../components/Minimap.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { PersonPanel } from '../components/PersonPanel.tsx'
-import { AiPanel } from '../components/AiPanel.tsx'
-import { useAi, useAiPrefs } from '../store/ai.ts'
-import { conflicts, proposalEdits, type Proposal, type World } from '../lib/ai/tools.ts'
+import { useAiPrefs } from '../store/ai.ts'
+import { useAiSide } from './useAiSide.tsx'
 import { CondMenu, MilestoneDialog, SaveViewPop, type CondKind } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
-import { createMilestone, latestIssues, refresh, saveSettled, today, useData, useIssues } from '../store/data.ts'
+import { createMilestone, refresh, today, useData, useIssues } from '../store/data.ts'
 import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
@@ -317,12 +316,6 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         e.preventDefault()
         useUi.getState().setFolded(!foldRef.current)
       }
-      // AI相談のパネル（Ctrl+J、MacはCommand+J）
-      if (e.code === 'KeyJ' && !e.shiftKey) {
-        e.preventDefault()
-        const ap = useAiPrefs.getState()
-        ap.setOpen(!ap.open)
-      }
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
@@ -375,73 +368,6 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // ───── 課題の編集（バーのドラッグ・←→キー・セル・操作バー・右クリック・行のドラッグ・追加）。人の画面と共通 ─────
   const meta = useData(s => s.meta[projectKey])
 
-  // ───── AI相談 ─────
-  const aiOpen = useAiPrefs(s => s.open)
-  const aiW = useAiPrefs(s => s.width)
-  const [reveal, setReveal] = useState<{ key: string; n: number } | null>(null)
-  /** 課題キーのリンク：その課題を選び、ガントで見える位置へ（条件で隠れていれば知らせる） */
-  const revealIssue = (key: string) => {
-    if (!rows.some(r => r.kind === 'issue' && r.issue.key === key)) {
-      ed.setToast({ id: Date.now(), text: `${key} は今の条件・たたみ方では表示されていません` })
-      return
-    }
-    setSelected(new Set([key]))
-    setReveal(r => ({ key, n: (r?.n ?? 0) + 1 }))
-  }
-  const onReveal = (top: number, left: number | null) => {
-    const el = scroller.current
-    if (!el) return
-    if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 120) el.scrollTop = Math.max(0, top - el.clientHeight / 3)
-    if (left != null && (left < el.scrollLeft || left > el.scrollLeft + el.clientWidth - TABLE_W - 80)) el.scrollLeft = Math.max(0, left - 60)
-  }
-  /** AIの道具が見るもの（呼ばれたときの今の値） */
-  const worldRef = useRef<() => World>(() => { throw new Error('not ready') })
-  worldRef.current = () => {
-    const ap = useAiPrefs.getState()
-    const st = useData.getState()
-    return {
-      today, projectKey, projectName: project.name,
-      issues, cross: [...st.issues, ...st.ext.issues], milestones,
-      members: meta?.users.map(u => u.name) ?? [],
-      capacity: ap.capacity, sendSummary: ap.sendSummary,
-      projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
-      lockOf: ed.lockOf
-    }
-  }
-  const aiWorld = useCallback(() => worldRef.current(), [])
-  /** 提案を反映する：変えてよいか → Backlogの最新の値と提案の「変更前」が同じか → 書き込み → 保存の結果 */
-  const applyProposal = async (pr: Proposal): Promise<string> => {
-    const mark = (state: Proposal['state'], note?: string) => {
-      const a = useAi.getState(), t = a.thread(projectKey)
-      a.put({ ...t, proposals: { ...t.proposals, [pr.id]: { ...t.proposals[pr.id], state, note } } })
-    }
-    const keys = [...new Set(pr.rows.map(r => r.key))]
-    const locked = keys.flatMap(k => { const why = ed.lockOf(k); return why ? [`${k}：${why}`] : [] })
-    if (locked.length) {
-      mark('failed', locked.join('\n'))
-      return `反映していません。${locked.join('／')}`
-    }
-    const latest = await latestIssues(keys)
-    const diff = conflicts(pr, latest)
-    if (diff.length) {
-      mark('stale', `Backlogで変わっていたため反映していません：${diff.join('／')}`)
-      return `反映していません。提案のあとにBacklogの値が変わっていました（上書きしていません）：${diff.join('／')}。最新の値で提案し直してください`
-    }
-    const edits = proposalEdits(pr)
-    if (!ed.editIssues(edits, `${pr.id} を反映しました（${keys.join('、')}）`)) {
-      mark('failed', '変えられない課題が含まれていたため、反映していない課題があります')
-      return '変えられない課題が含まれていたため、反映していない課題があります。画面で確かめてください'
-    }
-    mark('applied')
-    const failed = await saveSettled(keys)
-    if (failed == null) return `${keys.join('、')} の反映を始めました（保存の完了はまだ確かめられていません）`
-    if (failed.length) {
-      const msg = failed.map(f => `${f.key}：${f.error.message}`).join('／')
-      mark('failed', `保存できませんでした：${msg}`)
-      return `保存できなかった課題があります：${msg}`
-    }
-    return `反映しました：${pr.rows.map(r => `${r.key} の${r.field === 'assignee' ? '担当者' : r.field === 'start' ? '開始日' : '期限日'}を「${r.after ?? '空'}」に`).join('、')}`
-  }
   // 右のパネル：人が抱えている課題（全プロジェクト）。開くときは選んでいる課題の担当者、なければ最初のメンバー
   const [person, setPerson] = useState<string | null>(null)
   const togglePerson = () => setPerson(p => (p ? null : issues.find(i => selected.has(i.key) && i.assignee)?.assignee ?? meta?.users[0]?.name ?? null))
@@ -470,6 +396,22 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     addedNote: i => (matches(i, effectiveFilters(useUi.getState().filters, statusOrder), today, me) ? '' : '（今の条件では表示されません）'),
     // 撮影用（?sim=export-done）：出力できたところ
     initialToast: SIM === 'export-done' ? { id: 1, text: `${project.name}_ガント_${toIso(today).replaceAll('-', '')}.xlsx を保存しました`, file: '-' } : null
+  })
+  // ───── AI相談 ─────
+  const ai = useAiSide({
+    threadKey: projectKey, ed, rows, selected, setSelected, scroller, tableW: TABLE_W,
+    world: () => {
+      const ap = useAiPrefs.getState()
+      const st = useData.getState()
+      return {
+        today, projectKey, projectName: project.name,
+        issues, cross: [...st.issues, ...st.ext.issues], milestones,
+        members: meta?.users.map(u => u.name) ?? [],
+        capacity: ap.capacity, sendSummary: ap.sendSummary,
+        projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
+        lockOf: ed.lockOf
+      }
+    }
   })
   const setToast = ed.setToast
   const pickData = ed.dataOf(projectKey)
@@ -542,7 +484,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const loading = !ld || ld.state === 'loading'
 
   // 右のパネル（人・AI相談）の幅。操作バーとトーストをパネルに重ねないよう、ガントの部分の中に置く
-  const rightW = (aiOpen ? aiW : 0) + (person ? (ui.personView === 'gantt' ? 500 : 330) : 0)
+  const rightW = (ai.open ? ai.width : 0) + (person ? (ui.personView === 'gantt' ? 500 : 330) : 0)
   return (
     <main className="main" style={{ ['--rpanel' as string]: `${rightW}px` }}>
       <TopBar title={project.name} sub="ガント">
@@ -562,7 +504,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           範囲
           <i className="ti ti-chevron-down" />
         </button>
-        <button className={`btn ${aiOpen ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} onClick={() => useAiPrefs.getState().setOpen(!aiOpen)}>
+        <button className={`btn aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} onClick={ai.toggle}>
           <i className="ti ti-message-chatbot" />
           AI
         </button>
@@ -716,8 +658,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             names={names}
             msNames={msNames}
             selected={selected}
-            reveal={reveal}
-            onReveal={onReveal}
+            reveal={ai.reveal}
+            onReveal={ai.onReveal}
             onToggleSelect={stable.toggleSelect}
             onToggleCollapse={stable.toggleCollapse}
             {...ed.body}
@@ -736,7 +678,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         )}
       </div>
       {person && <PersonPanel person={person} people={meta?.users.map(u => u.name) ?? []} onPerson={setPerson} onOpen={k => ed.openEdit(k)} onClose={() => setPerson(null)} />}
-      {aiOpen && <AiPanel projectKey={projectKey} world={aiWorld} selected={[...selected]} onIssue={revealIssue} apply={applyProposal} onClose={() => useAiPrefs.getState().setOpen(false)} />}
+      {ai.panel}
       </div>
 
       {menu?.kind === 'cols' && (

@@ -142,7 +142,7 @@ export function AiPanel(p: AiPanelProps) {
       </div>
       <div className="aitarget" title="話しかけると、この対象について相談します（選んでいる課題を変えると対象も変わります）">
         <span className="lb">対象</span>
-        <span className="chip pj">{w.projectKey}</span>
+        <span className="chip pj">{w.person ?? w.projectKey}</span>
         {sel.slice(0, 4).map(k => <button key={k} className="chip" onClick={() => p.onIssue(k)}>{k}</button>)}
         {sel.length > 4 && <span className="chip more">ほか{sel.length - 4}件</span>}
         {!sel.length && <span className="none">課題を選ぶと「この課題」で話せます</span>}
