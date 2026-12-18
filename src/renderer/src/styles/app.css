@@ -921,7 +921,7 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .aitarget .chip.pj{background:var(--tag-bg);color:var(--tag-tx);border-color:transparent;font-weight:600}
 .aitarget button.chip:hover{border-color:var(--accent)}
 .aitarget .none{color:var(--tx3)}
-.aibox{margin:10px 12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:12px;line-height:1.6}
+.aibox{margin:10px 12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--ai-card);font-size:12px;line-height:1.6}
 .aibox.warn{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn-tx)}
 .aibox b{display:block;margin-bottom:4px}
 .aibox p{margin:4px 0}
@@ -940,7 +940,7 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .ab.me .bb{background:var(--ink);color:var(--on-ink);border-bottom-right-radius:4px;white-space:pre-wrap}
 .ab.me .tg{font-size:10.5px;color:var(--tx3);margin-top:3px}
 .ab.ai{align-self:flex-start}
-.ab.ai .bb{background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.ab.ai .bb{background:var(--ai-card);border:1px solid var(--line);border-bottom-left-radius:4px}
 .ab.ai .bb p{margin:0 0 6px}.ab.ai .bb p:last-child{margin-bottom:0}
 .ab.ai .bb ul,.ab.ai .bb ol{margin:2px 0 6px;padding-left:18px}
 .ab.ai .bb .mdh{font-weight:700}
@@ -958,7 +958,7 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
 @keyframes aidot{0%,80%,100%{opacity:.25}40%{opacity:1}}
 .klink{font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:2px;padding:0;background:none;border:0;cursor:pointer;white-space:nowrap}
-.aprop{border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--panel);border-radius:10px;padding:10px 12px;font-size:12px}
+.aprop{border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--ai-card);border-radius:10px;padding:10px 12px;font-size:12px}
 .aprop.applied{border-color:var(--line)}
 .aprop.stale,.aprop.dismissed,.aprop.failed{border-color:var(--line);opacity:.75}
 .aph{display:flex;align-items:center;gap:7px;margin-bottom:6px}
