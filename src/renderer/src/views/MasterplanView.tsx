@@ -1,11 +1,13 @@
 // 大線表（モック masterplan / masterplan-all）。報告用に、工程（マイルストーン）単位で全体の予定を1画面に収める。
 // projectKey あり：そのプロジェクトの工程を1行ずつ。なし：全プロジェクトを1行ずつ（▸で工程を開く）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, FoldButtons } from '../components/parts.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Blank, LoadError } from '../components/states.tsx'
-import { SaveViewPop } from '../components/Edit.tsx'
-import { useUi, DEFAULT_PLAN, PLAN_NAME_MAX, PLAN_NAME_MIN, PLAN_NAME_W, type PlanPrefs } from '../store/ui.ts'
+import { CondMenu, condChips, SaveViewPop, type CondKind, type PickData } from '../components/Edit.tsx'
+import { useUi, DEFAULT_PLAN, PLAN_NAME_MAX, PLAN_NAME_MIN, PLAN_NAME_W, withoutFilter, type FilterId, type PlanPrefs } from '../store/ui.ts'
+import { effectiveFilters, matches, NO_FILTERS, STD_STATUS_ORDER, type Filters } from '../lib/tree.ts'
+import { shortNames } from '../lib/names.ts'
 import { refresh, today, useData, useIssues } from '../store/data.ts'
 import { rollupParents } from '../lib/rollup.ts'
 import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
@@ -68,6 +70,37 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     [projectKey, savedGroup, lists, milestones, issues]
   )
   const groupKeys = groupers.map(g => g.key)
+
+  // 条件（プロジェクトの大線表だけ。ガントと同じ項目。工程の進み・期間は条件に合う課題で数える）
+  const meta = useData(s => (projectKey ? s.meta[projectKey] : undefined))
+  const projectLoad = projectKey ? load[projectKey] : undefined
+  const me = useData(s => (s.spaces.find(x => x.host === one?.host) ?? s.spaces[0])?.userName ?? '')
+  const pIssues = useMemo(() => (projectKey ? issues.filter(i => i.projectKey === projectKey) : []), [projectKey, issues])
+  const pMilestones = useMemo(() => (projectKey ? milestones.filter(m => m.projectKey === projectKey) : []), [projectKey, milestones])
+  const statusOrder = useMemo(
+    () => (meta?.statuses ? meta.statuses.map(s => s.name) : [...new Set([...STD_STATUS_ORDER, ...pIssues.map(i => i.status)])]),
+    [meta, pIssues]
+  )
+  const savedFilters = projectKey ? prefs.filters?.[projectKey] : undefined
+  const rawFilters = useMemo<Filters>(() => ({ ...NO_FILTERS, ...savedFilters, sort: null }), [savedFilters])
+  const filters = useMemo(() => effectiveFilters(rawFilters, statusOrder), [rawFilters, statusOrder])
+  const setFilters = (f: Filters) => { if (projectKey) setPlan({ filters: { ...prefs.filters, [projectKey]: f } }) }
+  const names = useMemo(() => shortNames(pIssues.flatMap(i => (i.assignee ? [i.assignee] : []))), [pIssues])
+  const msNames = useMemo(() => new Map(pMilestones.map(m => [m.id, m.name])), [pMilestones])
+  const condList = one ? condChips(filters, names, msNames, lists) : []
+  const filtering = condList.length > 0
+  const types = useMemo(() => [...new Set(pIssues.flatMap(i => (i.issueType ? [i.issueType] : [])))], [pIssues])
+  const pickData: PickData | null = useMemo(
+    () => (projectKey && meta && projectLoad?.state === 'ok' ? { meta, milestones: pMilestones, issues: pIssues, names, fields: fieldDefs ?? [] } : null),
+    [projectKey, meta, projectLoad?.state, pMilestones, pIssues, names, fieldDefs]
+  )
+  const [cond, setCond] = useState<{ x: number; y: number; anchor: HTMLElement; initial?: CondKind } | null>(null)
+  const openCond = (el: HTMLElement, initial?: CondKind) => {
+    const r = el.getBoundingClientRect()
+    setCond(c => (c && c.anchor === el ? null : { x: r.left, y: r.bottom + 6, anchor: el, initial }))
+  }
+  /** 条件に合う課題だけ（合わない親は残さない。親の期間・件数で工程の期間や進みがゆがまないように。親のない子は自分で大きな課題になる） */
+  const keepMatched = (list: typeof issues) => (filtering ? list.filter(i => matches(i, filters, today, me)) : list)
   /** 1段目がマイルストーン（今までどおり） */
   const byMs = !groupers.length || groupers[0].key === 'ms'
   const [groupMenu, setGroupMenu] = useState<HTMLElement | null>(null)
@@ -98,36 +131,50 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   // プロジェクトごとの工程と全体
   const data = useMemo(() => projects.map(pj => {
     const list = issues.filter(i => i.projectKey === pj.key), ms = milestones.filter(m => m.projectKey === pj.key)
-    const phases = one ? buildGroupPhases(list, ms, groupers, today) : buildPhases(list, ms, today)
+    // 条件で絞っているときは、課題のないマイルストーンの工程は出さない
+    const kept = one ? keepMatched(list) : list
+    const phases = one ? buildGroupPhases(kept, filtering ? ms.filter(m => kept.some(i => i.milestoneId === m.id)) : ms, groupers, today) : buildPhases(list, ms, today)
     return { pj, phases, line: projectLine(phases, today) }
-  }), [projects, issues, milestones, one, groupers])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [projects, issues, milestones, one, groupers, filters, filtering, me])
 
   const open = new Set(prefs.open)
   const toggle = (id: string) => setPlan({ open: open.has(id) ? prefs.open.filter(x => x !== id) : [...prefs.open, id] })
 
-  // 描く行
-  const lines: Line[] = []
-  for (const d of data) {
-    if (one) {
-      for (const p of d.phases) {
-        const id = `${d.pj.key}:${p.id ?? '-'}`
-        lines.push({ kind: 'phase', id, p, pj: d.pj, indent: false })
-        if (!open.has(id)) continue
-        // 2段目・3段目のまとめ（中区分・小区分など）は、さらに開くと次の段、最後は中の大きな課題（親課題）が出る
-        const push = (items: PhaseItem[], pre: string, level: number) => {
-          for (const it of items) {
-            const iid = `${pre}:${it.key}`
-            lines.push({ kind: 'item', id: iid, it, level })
-            if (it.kids?.length && open.has(iid)) push(it.kids, iid, level + 1)
+  // 描く行（isOpen：開いている行。全部開く・全部閉じるでは、全部開いたときの行から開ける行を集める）
+  const buildLines = (isOpen: (id: string) => boolean) => {
+    const out: Line[] = []
+    for (const d of data) {
+      if (one) {
+        for (const p of d.phases) {
+          const id = `${d.pj.key}:${p.id ?? '-'}`
+          out.push({ kind: 'phase', id, p, pj: d.pj, indent: false })
+          if (!isOpen(id)) continue
+          // 2段目・3段目のまとめ（中区分・小区分など）は、さらに開くと次の段、最後は中の大きな課題（親課題）が出る
+          const push = (items: PhaseItem[], pre: string, level: number) => {
+            for (const it of items) {
+              const iid = `${pre}:${it.key}`
+              out.push({ kind: 'item', id: iid, it, level })
+              if (it.kids?.length && isOpen(iid)) push(it.kids, iid, level + 1)
+            }
           }
+          push(p.items, id, 0)
         }
-        push(p.items, id, 0)
+      } else if (d.line) {
+        out.push({ kind: 'project', id: d.pj.key, pj: d.pj, line: d.line })
+        if (isOpen(d.pj.key)) for (const p of d.phases) out.push({ kind: 'phase', id: `${d.pj.key}:${p.id ?? '-'}`, p, pj: d.pj, indent: true })
       }
-    } else if (d.line) {
-      lines.push({ kind: 'project', id: d.pj.key, pj: d.pj, line: d.line })
-      if (open.has(d.pj.key)) for (const p of d.phases) lines.push({ kind: 'phase', id: `${d.pj.key}:${p.id ?? '-'}`, p, pj: d.pj, indent: true })
     }
+    return out
   }
+  const lines = buildLines(id => open.has(id))
+  /** 開け閉めできる行（全部開いたとき） */
+  const openableIds = () => buildLines(() => true).flatMap(l => (l.kind === 'item' ? (l.it.kids?.length ? [l.id] : []) : l.kind === 'phase' ? (one && l.p.items.length ? [l.id] : []) : [l.id]))
+  const foldButtons = (
+    <FoldButtons
+      onOpenAll={() => setPlan({ open: [...new Set([...prefs.open, ...openableIds()])] })}
+      onCloseAll={() => { const ids = new Set(openableIds()); setPlan({ open: prefs.open.filter(x => !ids.has(x)) }) }} />
+  )
   const hOf = (l: Line) => (l.kind === 'project' ? PH : l.kind === 'item' ? KH : RH)
 
   // 期間：指定がなければ、工程の全体（見込み・今日を含む）が入る月まで
@@ -360,7 +407,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     return snapshotHtml({
       title, sub: '大線表', color: one?.color,
       meta: [[...new Set(projects.map(p => p.host))].filter(Boolean).join('・'), fetchedText(at || undefined), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
-      cond: [],
+      cond: condList.map(c => `${c.label}：${c.value}`),
       note: `期間 ${ym(start).replace('-', '/')}〜${ym(end).replace('-', '/')}　今日 ${fmtMD(today)}${hm ? `　強調 ◆ ${hm.name}` : ''}`
     }, root.querySelector('.mpwrap')!.outerHTML + (root.querySelector('.legend')?.outerHTML ?? ''))
   }
@@ -428,12 +475,32 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       <TopBar title={title} sub="大線表">
         {toolbar}
       </TopBar>
-      {!one && (
+      {!one ? (
         <div className="bar2">
           <span className="chip">プロジェクト <b>{projects.length}件</b></span>
           <div className="sp" />
           <span className="hint2">▸ で工程を開く ／ 名前を押すとそのプロジェクトの大線表へ</span>
+          {foldButtons}
         </div>
+      ) : (
+        <div className="bar2">
+          {condList.map(c => (
+            <span key={c.id} className={`chip ${cond?.initial === c.id ? 'on' : ''}`} role="button" tabIndex={0} title="条件を変える" onClick={e => pickData && openCond(e.currentTarget, c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
+              {c.label} <b>{c.value}</b>
+              <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); setFilters(withoutFilter(rawFilters, c.id as FilterId)) }} />
+            </span>
+          ))}
+          <span className={`chip add ${cond && !cond.initial ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => pickData && openCond(e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
+            <i className="ti ti-plus" />
+            条件
+          </span>
+          <div className="sp" />
+          {foldButtons}
+        </div>
+      )}
+      {cond && pickData && (
+        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={rawFilters} me={me} data={pickData} types={types} lists={lists} issues={pIssues} noSort
+          onChange={p => setFilters({ ...rawFilters, ...p })} onClose={() => setCond(null)} />
       )}
       {broken.length > 0 && !(one && broken.length === 1) && (
         <div className="banner" role="alert">
@@ -447,7 +514,11 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         {one && broken.length === 1 ? (
           <LoadError error={load[one.key].error!} host={one.host ?? ''} onSettings={() => setScreen({ kind: 'settings' })} onRetry={() => void refresh('full')} />
         ) : empty ? (
-          <Blank icon="timeline" title="工程がありません">
+          filtering ? (
+            <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: () => setFilters({ ...NO_FILTERS }) }}>
+              条件を変えるか外すと、工程が出ます。
+            </Blank>
+          ) : <Blank icon="timeline" title="工程がありません">
             {one ? 'Backlogでマイルストーンを作り、課題に設定すると、ここに工程として出ます。' : '左のメニューからプロジェクトを追加すると、ここに並びます。'}
           </Blank>
         ) : (

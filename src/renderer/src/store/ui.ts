@@ -30,10 +30,12 @@ export interface PlanPrefs {
   projects: string[] | null
   /** 名前の列の幅（見出しの右端をドラッグで変える） */
   nameW: number
+  /** プロジェクトの大線表の条件（プロジェクトのキーごと。ガントの条件とは別。工程の進みは条件に合う課題で数える） */
+  filters: Record<string, Filters>
 }
 /** 大線表の名前の列の幅：既定・最小・最大 */
 export const PLAN_NAME_W = 260, PLAN_NAME_MIN = 160, PLAN_NAME_MAX = 640
-export const DEFAULT_PLAN: PlanPrefs = { unit: 'month', zig: true, from: null, to: null, open: [], projects: null, nameW: PLAN_NAME_W }
+export const DEFAULT_PLAN: PlanPrefs = { unit: 'month', zig: true, from: null, to: null, open: [], projects: null, nameW: PLAN_NAME_W, filters: {} }
 
 /** プロジェクトごとのガント表示（起点・ズームは画面ごとに記憶） */
 export interface GanttPrefs {
@@ -57,6 +59,17 @@ export function withoutAttr(attrs: Record<string, string[]> | null | undefined, 
 }
 /** 条件の種類。f:<属性ID> はリストの属性（大区分など）の条件 */
 export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword' | 'missing' | `f:${number}`
+/** 条件を1つ外す */
+export function withoutFilter(f: Filters, id: FilterId): Filters {
+  return id === 'assignee' ? { ...f, assignees: null }
+    : id === 'status' ? { ...f, statuses: null, doneThisWeek: false }
+    : id === 'milestone' ? { ...f, milestones: null }
+    : id === 'type' ? { ...f, types: null }
+    : id === 'keyword' ? { ...f, keyword: null }
+    : id === 'missing' ? { ...f, missing: null }
+    : id.startsWith('f:') ? { ...f, attrs: withoutAttr(f.attrs, id.slice(2)) }
+    : { ...f, sort: null }
+}
 
 /** 保存した表示：条件・並べ替え・列・表示の切替・表示単位 */
 export interface SavedView {
@@ -278,19 +291,7 @@ export const useUi = create<UiState>()(
       setOverlay: overlay => set({ overlay }),
       setForecast: forecast => set({ forecast }),
       setFlat: flat => set({ flat }),
-      removeFilter: id =>
-        set(s => ({
-          view: null,
-          filters:
-            id === 'assignee' ? { ...s.filters, assignees: null }
-            : id === 'status' ? { ...s.filters, statuses: null, doneThisWeek: false }
-            : id === 'milestone' ? { ...s.filters, milestones: null }
-            : id === 'type' ? { ...s.filters, types: null }
-            : id === 'keyword' ? { ...s.filters, keyword: null }
-            : id === 'missing' ? { ...s.filters, missing: null }
-            : id.startsWith('f:') ? { ...s.filters, attrs: withoutAttr(s.filters.attrs, id.slice(2)) }
-            : { ...s.filters, sort: null }
-        })),
+      removeFilter: id => set(s => ({ view: null, filters: withoutFilter(s.filters, id) })),
       setFilters: p => set(s => ({ view: null, filters: { ...s.filters, ...p } })),
       saveView: (name, zoom, projectKey) =>
         set(s => {

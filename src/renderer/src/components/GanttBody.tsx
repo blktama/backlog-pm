@@ -145,12 +145,12 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       y += h
     }
     // まとめの見出しの中の課題は、その見出しの名前の位置まで下げる（px）。
-    // 2段目・3段目（中区分・小区分など）は段ごとに一段ずつ、マイルストーンの見出しは◆のぶん
+    // まとめ方の見出しの下は段ごとに一段ずつ（1段目の下でも見出しの名前より下げる）、マイルストーンの見出しは◆のぶん
     // （区分がないプロジェクトでは課題がマイルストーンの見出しのすぐ下に来るので、ここでも下げる）
     const sub: number[] = []
     let inSub = 0
     for (const r of rows) {
-      if (r.kind !== 'issue') inSub = r.kind === 'ms' ? SUB_W : r.kind === 'grp' ? r.depth * SUB_W : 0
+      if (r.kind !== 'issue') inSub = r.kind === 'ms' ? SUB_W : r.kind === 'grp' ? (r.depth + 1) * SUB_W : 0
       sub.push(inSub)
     }
     return { tops, hs, sub, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }

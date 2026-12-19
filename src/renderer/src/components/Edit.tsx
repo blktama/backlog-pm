@@ -6,7 +6,8 @@ import { statusStyle } from './GanttBody.tsx'
 import { canParent, cfValue, isListField, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
 import { MISSING_LABEL, SORT_LABEL, type Filters, type Missing, type SortKey } from '../lib/tree.ts'
 import { fmtMD, toDay } from '../lib/date.ts'
-import type { Issue, Milestone, Priority } from '../lib/types.ts'
+import type { Issue, Milestone, Priority, StatusName } from '../lib/types.ts'
+import type { FilterId } from '../store/ui.ts'
 import type { Meta } from '../store/data.ts'
 import type { BCustomField } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
@@ -536,15 +537,39 @@ export function MilestoneDialog({ projectName, initial, issueCount = 0, onSubmit
 
 /** 条件の項目 */
 /** f:<属性ID> はリストの属性（大区分など） */
+/** 条件のチップ（ガント・大線表の条件の行） */
+const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
+export function condChips(f: Filters, names: Map<string, string>, msNames: Map<number, string>, lists: ListField[] = []): { id: FilterId; label: string; value: string }[] {
+  const out: { id: FilterId; label: string; value: string }[] = []
+  if (f.assignees) out.push({ id: 'assignee', label: '担当者', value: f.assignees.map(a => names.get(a) ?? a).join(', ') })
+  if (f.statuses) {
+    const rest = ALL_STATUS.filter(s => s !== '完了')
+    const base = f.statuses.length === rest.length && rest.every(s => f.statuses!.includes(s)) ? '完了以外' : f.statuses.join(', ')
+    out.push({ id: 'status', label: '状態', value: base + (f.doneThisWeek ? ' + 完了(直近7日)' : '') })
+  }
+  if (f.milestones) out.push({ id: 'milestone', label: 'マイルストーン', value: f.milestones.map(id => (id === 0 ? 'なし' : msNames.get(id) ?? '（削除済み）')).join(', ') })
+  if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })
+  for (const [id, vs] of Object.entries(f.attrs ?? {})) {
+    if (!vs?.length) continue
+    out.push({ id: `f:${Number(id)}`, label: lists.find(x => String(x.id) === id)?.name ?? '（消えた属性）', value: vs.map(v => v || '未設定').join(', ') })
+  }
+  if (f.keyword?.trim()) out.push({ id: 'keyword', label: 'キーワード', value: f.keyword.trim() })
+  if (f.missing?.length) out.push({ id: 'missing', label: '入力もれ', value: f.missing.map(m => MISSING_LABEL[m]?.replace(/なし$/, '') ?? m).join(', ') })
+  if (f.sort) out.push({ id: 'sort', label: 'ソート', value: `${SORT_LABEL[f.sort.key]} ${f.sort.asc ? '↑' : '↓'}` })
+  return out
+}
+
 export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'missing' | 'sort' | `f:${number}`
 
 /** 「＋条件」のメニュー（モック cond-add）。項目にマウスを乗せると横に選択肢（チェックで複数） */
-export function CondMenu({ x, y, anchor, initial, filters, me, data, types, lists = [], issues = [], onChange, onClose }: {
+export function CondMenu({ x, y, anchor, initial, filters, me, data, types, lists = [], issues = [], noSort = false, onChange, onClose }: {
   x: number; y: number; anchor?: HTMLElement; initial?: CondKind; filters: Filters; me: string; data: PickData; types: string[]
   /** 条件にできるリストの属性（大区分など） */
   lists?: ListField[]
   /** 選択肢にない値（消した選択肢など）も選べるよう、今の課題 */
   issues?: Issue[]
+  /** 並べ替えを出さない（大線表） */
+  noSort?: boolean
   onChange: (p: Partial<Filters>) => void; onClose: () => void
 }) {
   const [sub, setSub] = useState<{ kind: CondKind; y: number } | null>(initial ? { kind: initial, y: 0 } : null)
@@ -701,7 +726,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, list
         {item('keyword', 'search', 'キーワード')}
         {item('missing', 'calendar-off', '入力もれ')}
         <div className="sep" />
-        {item('sort', 'arrows-sort', '並べ替え', filters.sort ? `${SORT_LABEL[filters.sort.key]} ${filters.sort.asc ? '↑' : '↓'}` : undefined)}
+        {!noSort && item('sort', 'arrows-sort', '並べ替え', filters.sort ? `${SORT_LABEL[filters.sort.key]} ${filters.sort.asc ? '↑' : '↓'}` : undefined)}
         {sub && (
           <div ref={subRef} className="colmenu subp" style={{ top: sub.y, width: sub.kind === 'keyword' ? 220 : 212 }} onPointerDown={e => e.stopPropagation()}>
             {panel}

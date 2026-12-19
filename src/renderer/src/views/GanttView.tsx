@@ -11,22 +11,22 @@ import { useAiPrefs } from '../store/ai.ts'
 import { useAiSide } from './useAiSide.tsx'
 import { useJump } from '../store/jump.ts'
 import { useMilestoneEdit } from './useMilestoneEdit.tsx'
-import { CondMenu, MilestoneDialog, SaveViewPop, type CondKind } from '../components/Edit.tsx'
+import { CondMenu, condChips, MilestoneDialog, SaveViewPop, type CondKind } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
-import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
+import { useUi, DEFAULT_GANTT } from '../store/ui.ts'
 import { createMilestone, refresh, today, useData, useIssues } from '../store/data.ts'
 import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, collapsibleIds, effectiveFilters, matches, MISSING_LABEL, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey, type Row } from '../lib/tree.ts'
+import { buildRows, collapsibleIds, effectiveFilters, matches, SORT_LABEL, STD_STATUS_ORDER, type SortKey, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, colDef, customCol, isCustomCol, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
-import type { Issue, StatusName } from '../lib/types.ts'
+import type { Issue } from '../lib/types.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useIssueEdit, useShownIssues } from './useIssueEdit.tsx'
-import { groupOptions, groupersOf, listFields, type ListField } from '../lib/grouping.ts'
+import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
 import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { ExcelDialog, ExportMenu, baseName } from '../components/Export.tsx'
 import { sheetRange, sheetRows } from '../lib/report.ts'
@@ -35,28 +35,8 @@ import { snapshotHtml } from '../lib/snapshot.ts'
 import { errorText, fetchedText } from '../lib/backlog.ts'
 
 const WEEK = ['日', '月', '火', '水', '木', '金', '土']
-const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
 
 /** 条件チップの表示（担当者は短い名前、状態は「完了以外」などにまとめる） */
-function chips(f: Filters, names: Map<string, string>, msNames: Map<number, string>, lists: ListField[] = []): { id: FilterId; label: string; value: string }[] {
-  const out: { id: FilterId; label: string; value: string }[] = []
-  if (f.assignees) out.push({ id: 'assignee', label: '担当者', value: f.assignees.map(a => names.get(a) ?? a).join(', ') })
-  if (f.statuses) {
-    const rest = ALL_STATUS.filter(s => s !== '完了')
-    const base = f.statuses.length === rest.length && rest.every(s => f.statuses!.includes(s)) ? '完了以外' : f.statuses.join(', ')
-    out.push({ id: 'status', label: '状態', value: base + (f.doneThisWeek ? ' + 完了(直近7日)' : '') })
-  }
-  if (f.milestones) out.push({ id: 'milestone', label: 'マイルストーン', value: f.milestones.map(id => (id === 0 ? 'なし' : msNames.get(id) ?? '（削除済み）')).join(', ') })
-  if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })
-  for (const [id, vs] of Object.entries(f.attrs ?? {})) {
-    if (!vs?.length) continue
-    out.push({ id: `f:${Number(id)}`, label: lists.find(x => String(x.id) === id)?.name ?? '（消えた属性）', value: vs.map(v => v || '未設定').join(', ') })
-  }
-  if (f.keyword?.trim()) out.push({ id: 'keyword', label: 'キーワード', value: f.keyword.trim() })
-  if (f.missing?.length) out.push({ id: 'missing', label: '入力もれ', value: f.missing.map(m => MISSING_LABEL[m]?.replace(/なし$/, '') ?? m).join(', ') })
-  if (f.sort) out.push({ id: 'sort', label: 'ソート', value: `${SORT_LABEL[f.sort.key]} ${f.sort.asc ? '↑' : '↓'}` })
-  return out
-}
 
 /** 起点へ戻したとき、表の右端から起点までの余白（px） */
 const ORIGIN_PAD = 40
@@ -497,7 +477,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       sub: 'ガント',
       color: project.color,
       meta: [project.host ?? '', fetchedText(ld?.fetchedAt), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
-      cond: chips(filters, names, msNames, lists).map(c => `${c.label}：${c.value}`),
+      cond: condChips(filters, names, msNames, lists).map(c => `${c.label}：${c.value}`),
       note: `表示：${ZOOM_LABEL[zoom]}`
     }, body, view.left)
     onSaved(await window.bpm!.saveFile(fileBase, 'html', html))
@@ -588,7 +568,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <span style={{ width: 1, height: 16, background: 'var(--line)', margin: '0 4px' }} />
           </>
         )}
-        {chips(filters, names, msNames, lists).map(c => (
+        {condChips(filters, names, msNames, lists).map(c => (
           <span key={c.id} className={`chip ${cond?.initial === c.id ? 'on' : ''}`} role="button" tabIndex={0} title="条件を変える" onClick={e => pickData && openCond(e.currentTarget, c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
             {c.label} <b>{c.value}</b>
             <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); ui.removeFilter(c.id) }} />
