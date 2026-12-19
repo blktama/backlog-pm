@@ -29,6 +29,8 @@ export interface World {
   person?: string
   /** 課題のプロジェクトごとのメンバー（人の画面のように、いくつものプロジェクトにまたがるとき） */
   membersOf?: (projectKey: string) => string[]
+  /** 区分（リストの属性：大区分など）。工数の集計のまとめ方・絞り込みに使う（プロジェクトの画面だけ） */
+  fields?: { id: number; name: string; items: string[] }[]
 }
 
 /** 課題のプロジェクトで担当者に選べる人 */

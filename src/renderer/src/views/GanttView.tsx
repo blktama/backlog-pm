@@ -395,7 +395,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         members: meta?.users.map(u => u.name) ?? [],
         capacity: ap.capacity, sendSummary: ap.sendSummary,
         projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
-        lockOf: ed.lockOf
+        lockOf: ed.lockOf,
+        fields: lists.map(f => ({ id: f.id, name: f.name, items: f.items }))
       }
     }
   })
