@@ -93,7 +93,7 @@ export function useAiSide(o: {
   }
 
   return {
-    open, width, reveal, onReveal,
+    open, width, reveal, onReveal, revealIssue,
     toggle: () => useAiPrefs.getState().setOpen(!open),
     panel: open ? (
       <AiPanel projectKey={o.threadKey} world={world} selected={[...o.selected]} onIssue={revealIssue} apply={apply} onClose={() => useAiPrefs.getState().setOpen(false)} />

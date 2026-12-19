@@ -1019,3 +1019,4 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .mph .mnl{overflow:hidden;text-overflow:ellipsis}
 .mprsz{position:absolute;top:0;bottom:0;right:-4px;width:8px;cursor:col-resize;z-index:3}
 .mprsz:hover,.mprsz:active{background:linear-gradient(90deg,transparent 3px,var(--accent) 3px 5px,transparent 5px)}
+.mpr.kid .nmk.lnk{cursor:pointer}.mpr.kid .nmk.lnk:hover{color:var(--accent);text-decoration:underline}

@@ -16,6 +16,7 @@ import { buildPlanXlsx, type PlanSheetRow } from '../lib/planExcel.ts'
 import type { Project } from '../lib/types.ts'
 import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
 import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
+import { useJump } from '../store/jump.ts'
 
 /** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行（一覧しやすいよう詰める） */
 const RH = 32, KH = 24, PH = 64
@@ -305,7 +306,10 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         {/* 段ごとに一段ずつ下げる */}
         <div className="mpc mnm" style={l.level ? { paddingLeft: 36 + l.level * 18 } : undefined}>
           {canOpen && <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />}
-          <span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}
+          {it.key.startsWith('g:') || !one
+            ? <span className="nmk" title={it.summary}>{it.summary}</span>
+            // 課題は押すとガントでその課題を表示
+            : <span className="nmk lnk" title={`${it.key} ${it.summary}\nガントでこの課題を表示`} onClick={() => { useJump.getState().set({ projectKey: one.key, key: it.key }); setScreen({ kind: 'gantt', projectKey: one.key }) }}>{it.summary}</span>}{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}
         </div>
         <div className="mpc mcnt" />
         <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{owned(it.ms)}</div>

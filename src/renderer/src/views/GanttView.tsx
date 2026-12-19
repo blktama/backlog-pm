@@ -9,6 +9,7 @@ import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { PersonPanel } from '../components/PersonPanel.tsx'
 import { useAiPrefs } from '../store/ai.ts'
 import { useAiSide } from './useAiSide.tsx'
+import { useJump } from '../store/jump.ts'
 import { CondMenu, MilestoneDialog, SaveViewPop, type CondKind } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
@@ -413,6 +414,16 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       }
     }
   })
+  // 大線表から課題を押して来たとき：課題が読み込めて初期位置を合わせたあとに、その課題を選んで見える位置へ
+  const jump = useJump(s => s.to)
+  // （今の条件・たたみ方で出ていなければ、そう知らせる）
+  const jumpReady = widthReady && !!ld && ld.state !== 'loading'
+  useEffect(() => {
+    if (!jump || jump.projectKey !== projectKey || !jumpReady) return
+    useJump.getState().set(null)
+    ai.revealIssue(jump.key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump, projectKey, jumpReady, hasRows])
   const setToast = ed.setToast
   const pickData = ed.dataOf(projectKey)
   const canEdit = !readOnly && !!pickData
