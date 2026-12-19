@@ -157,12 +157,20 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       const d = gaps?.over.get(k), i = issueByKey.get(k)
       const ps = i ? planSpan(i) : null
       if (d === undefined || !ps || ps.end <= d) continue
-      const from = Math.max(d, ps.start - 1)
-      // 同じ範囲を重ねて描かない
-      if (!out.some(o => o.from <= from && o.to >= ps.end)) out.push({ from, to: ps.end })
+      out.push({ from: Math.max(d, ps.start - 1), to: ps.end })
     }
-    return out
+    // 重なる・接する範囲はつないで1本にする（半透明の色が重なって濃淡が出ないように）
+    out.sort((a, b) => a.from - b.from)
+    const merged: { from: Day; to: Day }[] = []
+    for (const o of out) {
+      const last = merged.at(-1)
+      if (last && o.from <= last.to) last.to = Math.max(last.to, o.to)
+      else merged.push({ ...o })
+    }
+    return merged
   }
+  /** 行に含まれる課題のキー（まとめの行は中の課題をたどる。課題の行は自分と子） */
+  const itemKeys = (it: PhaseItem): string[] => (it.key.startsWith('g:') ? (it.kids ?? []).flatMap(itemKeys) : [it.key, ...(childKeys.get(it.key) ?? [])])
   const overBar = (os: { from: Day; to: Day }[], cls = '') => os.map(o => (
     <div key={`${o.from}-${o.to}`} className={`mpover ${cls}`} style={{ left: x(o.from + 1), width: x(o.to + 1) - x(o.from + 1) }} title="マイルストーンの期日を越えて予定が引かれています" />
   ))
@@ -414,7 +422,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             : <span className="nmk lnk" title={`${it.key} ${it.summary}\nガントでこの課題を表示`} onClick={() => { useJump.getState().set({ projectKey: one.key, key: it.key }); setScreen({ kind: 'gantt', projectKey: one.key }) }}>{it.summary}</span>}{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}
         </div>
         <div className="mpc mcnt" />
-        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{!it.key.startsWith('g:') && gaps && overBar(overEnd([it.key, ...(childKeys.get(it.key) ?? [])]), 'k')}{owned(it.ms)}</div>
+        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{gaps && overBar(overEnd(itemKeys(it)), 'k')}{owned(it.ms)}</div>
         <div className="mpc mmemo" />
       </div>
     )
