@@ -14,6 +14,7 @@ import { ensureExtMeta, refresh, today, useData } from '../store/data.ts'
 import { MAC, keyLabel } from '../store/mode.ts'
 import { useUi } from '../store/ui.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
+import { isDone, planSpan } from '../lib/bars.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
 import { buildRows, NO_FILTERS, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
@@ -103,11 +104,22 @@ export function PersonView({ name }: { name: string }) {
   }, [mine, allMilestones, keys])
   // 「今日へ」で左端にする日（今日の1週前の月曜）
   const todayLeft = mondayOf(today) - 7
+  // 「先頭へ」で左端にする日：完了していない課題の一番古い予定の開始日（全部完了なら完了も含めて、なければ今日の1週前）
+  const first = useMemo(() => {
+    let open = Infinity, all = Infinity
+    for (const i of mine) {
+      const ps = planSpan(i)
+      if (!ps) continue
+      all = Math.min(all, ps.start)
+      if (!isDone(i)) open = Math.min(open, ps.start)
+    }
+    return Number.isFinite(open) ? open : Number.isFinite(all) ? all : todayLeft
+  }, [mine, todayLeft])
   const axis = useMemo(() => {
     const days = Math.floor(view.width / ppd)
     // 右を足りるだけ延ばす。足りないと「今日へ」がスクロールの端で止まり、今日が真ん中より右に来て左が空く
-    return { start: range.start, end: Math.max(range.end, range.start + days - 1, todayLeft + days - 1) }
-  }, [range, view.width, ppd, todayLeft])
+    return { start: range.start, end: Math.max(range.end, range.start + days - 1, todayLeft + days - 1, first + days - 1) }
+  }, [range, view.width, ppd, todayLeft, first])
   const tw = (axis.end - axis.start + 1) * ppd
   // 日程を動かして全体の範囲の左端が変わっても、見ている位置がずれないようにする
   const prevStart = useRef(range.start)
@@ -140,6 +152,11 @@ export function PersonView({ name }: { name: string }) {
     const el = scroller.current
     if (el) el.scrollLeft = (todayLeft - range.start) * ppd
   }, [range.start, ppd, todayLeft])
+  // 表の端にぴったり付けると列の境目に隠れて見えにくいので、ガントと同じく少し右に置く
+  const toFirst = () => {
+    const el = scroller.current
+    if (el) el.scrollLeft = Math.max(0, (first - range.start) * ppd - 40)
+  }
   const placed = useRef('')
   useLayoutEffect(() => {
     if (!ready || placed.current === name || view.width <= 0) return
@@ -231,6 +248,7 @@ export function PersonView({ name }: { name: string }) {
     <main className="main" style={{ ['--rpanel' as string]: `${ai.open ? ai.width : 0}px` }}>
       <TopBar title="全プロジェクト" sub={name === me ? `${name}（自分）` : name}>
         <Seg items={ZOOMS.map(z => [z, ZOOM_LABEL[z]] as [Zoom, string])} value={zoom} onChange={changeZoom} />
+        <Btn icon="arrow-bar-to-left" title="完了していない一番古い課題が見える位置へ" onClick={toFirst}>先頭へ</Btn>
         <button className="btn" onClick={toToday}><i className="ti ti-focus-2" />今日へ</button>
         <button className={`btn aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} onClick={ai.toggle}><i className="ti ti-message-chatbot" />AI</button>
         <Btn icon={`refresh ${busy ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full')} />
