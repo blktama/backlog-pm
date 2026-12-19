@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TopBar, Seg, Btn, FoldButtons, TSep } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
-import { TimeHeader } from '../components/TimeHeader.tsx'
+import { TimeHeader, msLayout } from '../components/TimeHeader.tsx'
 import { Minimap } from '../components/Minimap.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
@@ -350,6 +350,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [hlMs])
   const msDays = useMemo(() => msMarks.map(m => m.day), [msMarks])
+  const msHl = hlMs == null ? null : msMarks.find(m => m.id === hlMs)?.day ?? null
+  // 見出しの高さ（マイルストーンの名前の段の分だけ高くなる）
+  const hdh = useMemo(() => msLayout(msMarks, axis, ppd, Math.floor(tw)).height, [msMarks, axis, ppd, tw])
 
   // ───── 課題の編集（バーのドラッグ・←→キー・セル・操作バー・右クリック・行のドラッグ・追加）。人の画面と共通 ─────
   const meta = useData(s => s.meta[projectKey])
@@ -450,8 +453,14 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     }
     useJump.getState().set(null)
     ai.revealIssue(jump.key)
+    // 光り終えたら（2.6秒）選択を外す。その間に選び直していれば、そのまま
+    const key = jump.key
+    clearTimeout(jumpSelT.current)
+    jumpSelT.current = setTimeout(() => setSelected(s => (s.size === 1 && s.has(key) ? new Set() : s)), 2800)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jump, projectKey, jumpReady, rows])
+  const jumpSelT = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(jumpSelT.current), [])
   const setToast = ed.setToast
   // マイルストーンの編集（課題と同じく、読み込み中・失敗のあとは変えない。キーの形でプロジェクトを渡す）
   const msEd = useMilestoneEdit({ setToast, ppd, projectName: () => project.name, lockOf: pk => ed.lockOf(`${pk}-0`) })
@@ -486,7 +495,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       <>
         <div className="gwrap">
           <div className="grid gscroll">
-            <div className="hd" style={{ width: Math.floor(TABLE_W + tw) }}>
+            <div className="hd" style={{ width: Math.floor(TABLE_W + tw), ['--hdh' as string]: `${hdh}px` }}>
               <div className="cols">{cols.map(c => <div key={c.id} className="c" style={{ width: c.width }}>{c.id === 'check' ? null : c.label}</div>)}</div>
               <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} marks={msMarks} />
             </div>
@@ -651,7 +660,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       <div className="gsplit">
       <div className="gwrap" ref={wrapRef}>
         <div className={`grid gscroll ${ld?.error ? 'stale' : ''} ${panning ? 'panning' : ''}`} ref={scroller} onScroll={sync} onPointerDown={onPanDown}>
-          <div className="hd" style={{ width: Math.floor(TABLE_W + tw) }} onContextMenu={onHeaderMenu}>
+          <div className="hd" style={{ width: Math.floor(TABLE_W + tw), ['--hdh' as string]: `${hdh}px` }} onContextMenu={onHeaderMenu}>
             <div className="cols">
               {cols.map(c => (
                 <div key={c.id} className={`c ${COL_SORT[c.id] ? 'sortable' : ''}`} style={{ width: c.width }}
@@ -698,6 +707,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           ) : <GanttBody
             rows={rows}
             msDays={msDays}
+            msHl={msHl}
             hlMs={hlMs}
             cols={cols}
             tableW={TABLE_W}
@@ -723,13 +733,13 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         {/* 右クリックした日の列を、ヘッダの下から下端まで薄く示す */}
         {menu?.kind === 'day' && (() => {
           const left = TABLE_W + (menu.day - range.start) * ppd - view.left
-          return left >= TABLE_W && <div className="markday" style={{ left, top: 44, width: Math.max(ppd, 2) }} />
+          return left >= TABLE_W && <div className="markday" style={{ left, top: hdh, width: Math.max(ppd, 2) }} />
         })()}
         {/* 表とガントの境目（ドラッグで件名列の幅を変える）。たたんでいるときは出さない */}
         {/* ドラッグ中、カーソル横に動かす量と件数 */}
         {ed.overlays}
         {!ui.folded && (
-          <div className={`splitter ${dragging ? 'on' : ''}`} style={{ left: TABLE_W - 1, top: 44 }} title="ドラッグで表の幅を調整" onPointerDown={onSplitDown} />
+          <div className={`splitter ${dragging ? 'on' : ''}`} style={{ left: TABLE_W - 1, top: hdh }} title="ドラッグで表の幅を調整" onPointerDown={onSplitDown} />
         )}
       </div>
       {person && <PersonPanel person={person} people={meta?.users.map(u => u.name) ?? []} onPerson={setPerson} onOpen={k => ed.openEdit(k)} onClose={() => setPerson(null)} />}

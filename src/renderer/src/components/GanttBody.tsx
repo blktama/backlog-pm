@@ -54,6 +54,8 @@ interface Props {
   rows: Row[]
   /** マイルストーンの期日（縦線）。省くとマイルストーンの行から */
   msDays?: Day[]
+  /** 強調中のマイルストーンの期日（その縦線を太くする） */
+  msHl?: Day | null
   /** 強調するマイルストーン（見出しの◆をクリック）。その課題の行を強調し、ほかを薄く */
   hlMs?: number | null
   cols: Col[]
@@ -535,7 +537,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         {offs.filter(o => o.x + o.w >= x0 && o.x <= x1).map(o => (
           <div key={o.x} className={o.holiday ? 'holcol' : 'wkcol'} style={{ left: o.x, width: o.w }} />
         ))}
-        {msDues.map((d, i) => <div key={i} className="msline" style={{ left: x(d) + ppd / 2 }} />)}
+        {msDues.map((d, i) => <div key={i} className={`msline ${d === p.msHl ? 'on' : ''}`} style={{ left: x(d) + ppd / 2 }} />)}
       </div>
       {rowEls}
       <svg className="dep" width="10" height="10">

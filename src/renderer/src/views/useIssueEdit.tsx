@@ -552,7 +552,7 @@ export function useIssueEdit(o: EditOpts) {
     const tick = () => {
       raf = requestAnimationFrame(tick)
       if (!started) return
-      const r = el.getBoundingClientRect(), top = r.top + 44
+      const r = el.getBoundingClientRect(), top = r.top + (el.querySelector<HTMLElement>('.hd')?.offsetHeight ?? 44)
       const v = cy < top + 30 ? -Math.ceil((top + 30 - cy) / 3) : cy > r.bottom - 30 ? Math.ceil((cy - r.bottom + 30) / 3) : 0
       if (!v) return
       const b = el.scrollTop
@@ -642,7 +642,7 @@ export function useIssueEdit(o: EditOpts) {
     // 上下の端に近づいたら自動でスクロール
     const tick = () => {
       raf = requestAnimationFrame(tick)
-      const r = el.getBoundingClientRect(), top = r.top + 44
+      const r = el.getBoundingClientRect(), top = r.top + (el.querySelector<HTMLElement>('.hd')?.offsetHeight ?? 44)
       const v = cy < top + 30 ? -Math.ceil((top + 30 - cy) / 3) : cy > r.bottom - 30 ? Math.ceil((cy - r.bottom + 30) / 3) : 0
       if (!v) return
       const b = el.scrollTop
@@ -909,7 +909,8 @@ function DragPill({ drag, items, now, x, y }: { drag: { grab: Issue; edge: Edge;
   useLayoutEffect(() => {
     const el = ref.current!, wrap = el.parentElement!, wr = wrap.getBoundingClientRect()
     const pw = el.offsetWidth, ph = el.offsetHeight
-    const seen = (r: DOMRect) => r.bottom > wr.top + 44 && r.top < wr.bottom && r.right > wr.left && r.left < wr.right
+    const hdh = wrap.querySelector<HTMLElement>('.hd')?.offsetHeight ?? 44
+    const seen = (r: DOMRect) => r.bottom > wr.top + hdh && r.top < wr.bottom && r.right > wr.left && r.left < wr.right
     let left = x + 16, top = y - 44
     if (drag.edge !== 'move') {
       const r = wrap.querySelector('.gbody .rsz')?.getBoundingClientRect()

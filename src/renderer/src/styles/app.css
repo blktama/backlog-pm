@@ -58,7 +58,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-size:12.5px;-webkit-font
 .hd{position:sticky;top:0;background:var(--panel);z-index:3;border-bottom:1px solid var(--line)}
 .cols{flex:none;display:flex;align-items:center;border-right:1px solid var(--line)}
 .c{padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
-.hd .c{color:var(--tx3);font-size:11px;height:44px;display:flex;align-items:flex-end;padding-bottom:7px}
+.hd .c{color:var(--tx3);font-size:11px;height:var(--hdh,44px);display:flex;align-items:flex-end;padding-bottom:7px}
 .tl{position:relative;flex:none;overflow:hidden}
 .rw{height:32px;border-bottom:1px solid var(--rowline);align-items:stretch;position:relative}
 .rw .cols{height:100%}
@@ -132,6 +132,9 @@ kbd{font:inherit;font-size:11px;border:1px solid var(--line2);border-bottom-widt
 .rsz i{position:absolute;right:-3px;top:-4px;width:6px;height:17px;border-radius:3px;background:var(--act)}
 .rcur{font-size:17px}
 .msline{position:absolute;top:0;bottom:0;border-left:1.5px dashed color-mix(in srgb,var(--ms) 60%,transparent);z-index:1}
+/* 見出しの◆をクリックして強調中のマイルストーン：縦線を太い実線に */
+.msline.on{border-left:3px solid var(--ms);margin-left:-.75px;z-index:2}
+
 /* 日付見出しのマイルストーンの印（下端に◆） */
 .msmark.on,.msmark:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--ms) 35%,transparent)}
 .rw.msdim{opacity:.35}
