@@ -617,7 +617,8 @@ html.side-drag .app{transition:none}
 /* マイルストーンの行（ガントのマイルストーンの見出しと同じ色の帯・◆・期日） */
 .mpr.msr{background:color-mix(in srgb,var(--ms) 12%,var(--panel))}
 /* スケジュールの気づき：マイルストーンの期日を越えた部分・予定なし・担当なし（色は期限超過と同じ系統、斜線は使わない） */
-.b.over{background:var(--panel) !important;border:2px solid var(--late) !important;box-sizing:border-box;border-top-left-radius:0;border-bottom-left-radius:0;pointer-events:none}
+.b.over{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--late) 70%,#4a0000) 0 3px,var(--panel) 3px 6px) !important;border:0 !important;border-top-left-radius:0;border-bottom-left-radius:0;box-shadow:inset 2px 0 0 #fff;pointer-events:none}
+.blab .overd{color:var(--late);font-weight:700;margin-right:6px}
 .nopl{position:absolute;top:50%;transform:translate(-100%,-50%);font-size:10.5px;line-height:16px;padding:0 6px;border-radius:8px;border:1px dashed var(--late);color:var(--late);background:var(--panel);white-space:nowrap;pointer-events:none;z-index:2}
 .unas{color:var(--late);font-size:11px;font-weight:500}
 .mpover{position:absolute;top:50%;height:14px;margin-top:-7px;border-radius:0 4px 4px 0;background:color-mix(in srgb,var(--late) 78%,transparent);z-index:1}

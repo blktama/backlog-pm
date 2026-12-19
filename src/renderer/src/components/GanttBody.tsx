@@ -393,7 +393,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     if (ends.length) {
       // 丸（先行課題をつなぐ）が出る行は、件名を丸の分だけ右へずらす
       const lk = !!p.onLinkDown && !!ps
-      bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''} ${lk ? 'lk' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{is.summary}</span>)
+      // マイルストーンの期日を越えていれば、件名の前に何日越えたかを赤字で添える
+      const od2 = parent || !ps ? undefined : p.gaps?.over.get(is.key)
+      bars.push(<span key="lb" className={`blab ${ov ? 'ov' : ''} ${lk ? 'lk' : ''}`} style={{ left: x(Math.max(...ends)) + ppd + 6 }}>{od2 !== undefined && ps && <b className="overd">期日+{ps.end - od2}日</b>}{is.summary}</span>)
     }
     // 予定日のない課題：時間軸のどこでも、押してドラッグすると予定を引ける
     if (!ps && !parent && !is.start && !is.due && p.onDrawDown && (!p.editable || p.editable(is))) {
