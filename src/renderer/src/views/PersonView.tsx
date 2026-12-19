@@ -96,14 +96,18 @@ export function PersonView({ name }: { name: string }) {
   const scroller = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 })
   const keys = useMemo(() => new Set(groups.map(g => g[0])), [groups])
-  const range = useMemo(
-    () => includeDay(fullRange(mine, allMilestones.filter(m => keys.has(m.projectKey)), today), today - 14),
-    [mine, allMilestones, keys]
-  )
+  // 期間に入れるマイルストーンは、この人の課題が属するものだけ（プロジェクトの古いマイルストーンで左が空かないように）
+  const range = useMemo(() => {
+    const used = new Set(mine.flatMap(i => (i.milestoneId != null ? [i.milestoneId] : [])))
+    return includeDay(fullRange(mine, allMilestones.filter(m => keys.has(m.projectKey) && used.has(m.id)), today), today - 14)
+  }, [mine, allMilestones, keys])
+  // 「今日へ」で左端にする日（今日の1週前の月曜）
+  const todayLeft = mondayOf(today) - 7
   const axis = useMemo(() => {
     const days = Math.floor(view.width / ppd)
-    return { start: range.start, end: Math.max(range.end, range.start + days - 1) }
-  }, [range, view.width, ppd])
+    // 右を足りるだけ延ばす。足りないと「今日へ」がスクロールの端で止まり、今日が真ん中より右に来て左が空く
+    return { start: range.start, end: Math.max(range.end, range.start + days - 1, todayLeft + days - 1) }
+  }, [range, view.width, ppd, todayLeft])
   const tw = (axis.end - axis.start + 1) * ppd
   // 日程を動かして全体の範囲の左端が変わっても、見ている位置がずれないようにする
   const prevStart = useRef(range.start)
@@ -134,8 +138,8 @@ export function PersonView({ name }: { name: string }) {
   // 開いたときと人を変えたときは、今日の1週前を左端に
   const toToday = useCallback(() => {
     const el = scroller.current
-    if (el) el.scrollLeft = (mondayOf(today) - 7 - range.start) * ppd
-  }, [range.start, ppd])
+    if (el) el.scrollLeft = (todayLeft - range.start) * ppd
+  }, [range.start, ppd, todayLeft])
   const placed = useRef('')
   useLayoutEffect(() => {
     if (!ready || placed.current === name || view.width <= 0) return
