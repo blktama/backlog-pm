@@ -25,7 +25,7 @@ export interface Backup {
 }
 
 /** このPCでだけ持つ画面の状態（読み込んでも置き換えない） */
-export const LOCAL_UI = ['theme', 'accent', 'look', 'rail', 'sideWidth', 'screen'] as const
+export const LOCAL_UI = ['theme', 'accent', 'look', 'uiZoom', 'rail', 'sideWidth', 'screen'] as const
 /** 書き出さない設定（読み込み待ちのスペースはそのPCだけのもの） */
 const LOCAL_SETTINGS = ['waiting'] as const
 

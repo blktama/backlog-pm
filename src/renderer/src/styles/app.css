@@ -821,6 +821,9 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .lsw-pop{box-shadow:inset 0 0 0 2px #141414;border-radius:6px}.lsw-pop i:nth-child(1){background:#FFE066}.lsw-pop i:nth-child(2){background:#E8336F}.lsw-pop i:nth-child(3){background:#8FCBFA}
 .lsw-clay{border-radius:12px}.lsw-clay i:nth-child(1){background:#ECE6FA}.lsw-clay i:nth-child(2){background:#7C5CE8}.lsw-clay i:nth-child(3){background:#BCD0FF}
 .lsw-glass{background:radial-gradient(at 20% 20%,#C4B5FD,transparent 60%),radial-gradient(at 90% 10%,#FBCFE8,transparent 55%),radial-gradient(at 70% 100%,#A5F3FC,transparent 60%),#EEF0FF}.lsw-glass i{display:none}
+.lsw-forest i:nth-child(1){background:#EAF0E6}.lsw-forest i:nth-child(2){background:#2E7D4F}.lsw-forest i:nth-child(3){background:#C27C2C}
+.lsw-ocean{background:linear-gradient(160deg,#E8F1FA 0 35%,#0A6CD6 35% 68%,#14A3C7 68%)}.lsw-ocean i{display:none}
+.lsw-silver{background:linear-gradient(135deg,#FDFDFE,#C9CED6 45%,#F2F3F5 60%,#9AA4B1);box-shadow:inset 0 0 0 1px #B4BAC3}.lsw-silver i{display:none}
 /* アクセントカラーのプレビュー */
 .set .accprev{position:relative;width:420px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden;font-size:11.5px}
 .accprev .pv-bar{display:flex;align-items:center;gap:10px;height:32px;box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--line)}
@@ -1007,3 +1010,6 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .set > section:last-of-type{border-bottom:0}
 /* 大線表：2段目のまとめ（小区分など）の開閉の印は名前の左に出し、名前の位置はそろえたまま。中の行は段ごとに一段ずつ下げる（style で指定） */
 .mpr.kid .mpc.mnm > .tog{margin-left:-20px;margin-right:-4px;width:16px;flex:none}
+
+/* 画面全体の倍率を変えたときに少し出す表示 */
+.zoomhud{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:50;padding:8px 16px;border-radius:10px;background:var(--ink);color:var(--on-ink);font-size:15px;font-weight:600;pointer-events:none;opacity:.92}

@@ -62,6 +62,8 @@ export interface Bridge {
   onUpdateProgress(cb: (p: number) => void): () => void
   /** リリースのページなど（httpsのみ）を既定のブラウザで開く */
   openUrl(url: string): Promise<void>
+  /** 画面全体の倍率（1＝100%）。文字・行・バーがまとめて大きく・小さくなる */
+  setZoom(factor: number): void
   /** AI相談（ChatGPTプラン）。トークンはメインプロセスの中だけで扱う */
   ai: AiBridge
 }

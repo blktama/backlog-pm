@@ -1,5 +1,5 @@
 // プリロード：画面側に公開するAPIの窓口（Backlogとの通信はメインプロセスが行い、APIキーは画面に渡さない）
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { Bridge } from '../shared/bridge'
 
 const bridge: Bridge = {
@@ -23,6 +23,7 @@ const bridge: Bridge = {
     return () => { ipcRenderer.removeListener('bpm:updateProgress', h) }
   },
   openUrl: url => ipcRenderer.invoke('bpm:openUrl', url),
+  setZoom: f => webFrame.setZoomFactor(f),
   ai: {
     status: () => ipcRenderer.invoke('bpm:aiStatus'),
     signIn: consent => ipcRenderer.invoke('bpm:aiSignIn', consent === true),

@@ -198,6 +198,161 @@
   [data-look="clay"] .btn:active{transform:translateY(2px) scale(.97)}
 }
 
-/* どのテーマでも、ChatGPTのボタンは黒のまま・押している状態のボタンは色を付けたまま */
+/* ───────── フォレスト（ナチュラル）：森の緑と生成りの紙 ───────── */
+[data-look="forest"]{
+  --bg:#EAF0E6; --panel:#FBFCF8; --sub:#F4F7F0; --pop:#FFFFFF; --field:#FFFFFF;
+  --line:#DCE5D5; --line2:#C9D6C0; --rowline:#EEF2EA;
+  --tx:#1F2A22; --tx2:#55635A; --tx3:#77857B;
+  --hover:#E6EEE0; --sel:#E1EEDB; --accent:#2E7D4F; --drop:#DCEBD3;
+  --grp:#F1F5EC; --rowhov:#F6F9F3;
+  --ink:#2E5E3E; --on-ink:#FFFFFF;
+  --av-bg:#DCEBD3; --av-tx:#2E5E3E; --tag-bg:#E6EEE0; --tag-tx:#33443A;
+  --plan:#B9CFB0; --planLine:#8FAE84; --planRun:#5E9A6E; --planDone:#DEE6D8;
+  --act:#2E5E3E; --act2:#5C8A68; --late:#C8553D; --late2:#DA7A63;
+  --ms:#C27C2C; --fc:#9DB39A; --from:#B9CCB3; --dep:#8A9C8C;
+  --wk:#F1F4EC; --hol:#F7ECE6;
+  --sq0:#E6EEE0; --sq1:#C3D9BA; --sq2:#95BC8A; --sq3:#5E9A6E; --sq4:#2E5E3E; --heat0:#F7F9F4;
+  --mp-plan:#CFE0C7; --mp-prog:#3F7A52; --mp-head:#F4F7F0; --mp-kid:#FAFBF7; --mp-col:#EBF0E5; --mp-late:#B5482E; --zig:#C8553D;
+  --scroll:#D6E0CF; --scroll2:#BCCBB2;
+  --ai-bg:#EEF4EA; --ai-edge:#2E5E3E22; --ai-card:#FFFFFF;
+  --leaf:linear-gradient(135deg,#25693F,#3F8A3A);
+}
+[data-theme="dark"][data-look="forest"]{
+  --bg:#0F1A14; --panel:#15221B; --sub:#1A2A21; --pop:#1E3026; --field:#122019;
+  --line:#24382C; --line2:#2F4A3A; --rowline:#1B2B22;
+  --tx:#E4EFE6; --tx2:#A8BCAD; --tx3:#7F9986;
+  --hover:#1F3328; --sel:#24412F; --accent:#6CC28A; --drop:#24412F;
+  --grp:#18271F; --rowhov:#1A2A21;
+  --ink:#6CC28A; --on-ink:#0F1A14;
+  --av-bg:#24412F; --av-tx:#CDE6D3; --tag-bg:#1F3328; --tag-tx:#D3E6D8;
+  --plan:#4F6E58; --planLine:#6A8C72; --planRun:#6FA97F; --planDone:#24352B;
+  --act:#9CD3AC; --act2:#6A9E78; --late:#E0745C; --late2:#B05A47;
+  --ms:#E3A04A; --fc:#76907D; --from:#5E7865; --dep:#86A08D;
+  --wk:#132019; --hol:#2A1E1C;
+  --sq0:#1B2B22; --sq1:#2E4A38; --sq2:#44704F; --sq3:#62A072; --sq4:#9CD3AC; --heat0:#15221B;
+  --mp-plan:#2C4335; --mp-prog:#8CC89C; --mp-head:#1A2A21; --mp-kid:#17251D; --mp-col:#1B2B22; --mp-late:#E88C72; --zig:#E0745C;
+  --scroll:#2A4032; --scroll2:#3B5745;
+  --ai-bg:#142019; --ai-edge:#000000a0; --ai-card:#1E3026;
+  --leaf:linear-gradient(135deg,#2C7A4B,#3F8A3A);
+}
+[data-look="forest"] .btn{border-radius:9px}
+[data-look="forest"] .btn.pri{background:var(--leaf);border-color:transparent;color:#FFFFFF}
+[data-look="forest"] .btn.pri i{color:#FFFFFF}
+[data-look="forest"] .nav a{border-radius:9px}
+[data-look="forest"] .nav a.on{background:var(--sel);color:var(--ink);box-shadow:none}
+[data-look="forest"] .seg,[data-look="forest"] .chip{border-radius:10px}
+[data-look="forest"] .gbody .b:not(.par):not(.none){border-radius:5px}
+[data-look="forest"] .logo{background:var(--leaf);border-radius:6px 2px 6px 2px}
+
+/* ───────── オーシャン（マリン）：澄んだ青と白、さわやか ───────── */
+[data-look="ocean"]{
+  --bg:#E8F1FA; --panel:#FBFDFF; --sub:#F3F8FD; --pop:#FFFFFF; --field:#FFFFFF;
+  --line:#D6E3F0; --line2:#C2D4E8; --rowline:#EBF2F9;
+  --tx:#0F2740; --tx2:#4A6580; --tx3:#6F88A0;
+  --hover:#E3EEF9; --sel:#DCEBFB; --accent:#0A6CD6; --drop:#D6E7FA;
+  --grp:#EFF5FC; --rowhov:#F5F9FD;
+  --ink:#0A4F9E; --on-ink:#FFFFFF;
+  --av-bg:#D6E7FA; --av-tx:#0A4F9E; --tag-bg:#E3EEF9; --tag-tx:#1D3D5C;
+  --plan:#A9C8E8; --planLine:#7FA9D6; --planRun:#2F86E0; --planDone:#DCE6F1;
+  --act:#0B3D73; --act2:#3A6FA8; --late:#E0544B; --late2:#EA7C74;
+  --ms:#E8A317; --fc:#9BB6D2; --from:#B7CCE2; --dep:#7F97B2;
+  --wk:#EEF4FA; --hol:#FBEDEE;
+  --sq0:#E3EEF9; --sq1:#BBD5F2; --sq2:#84B3E6; --sq3:#3F8BD8; --sq4:#0A4F9E; --heat0:#F7FAFD;
+  --mp-plan:#C9DDF2; --mp-prog:#1F6FC2; --mp-head:#F3F8FD; --mp-kid:#FAFCFE; --mp-col:#E8F0F8; --mp-late:#C9402F; --zig:#E0544B;
+  --scroll:#D2E0EE; --scroll2:#B5CBE2;
+  --ai-bg:#ECF4FC; --ai-edge:#0A4F9E22; --ai-card:#FFFFFF;
+  --wave:linear-gradient(135deg,#0A62C4,#0E86A6);
+  --side-bg:linear-gradient(180deg,#EDF5FC,#DCEAF8);
+}
+[data-theme="dark"][data-look="ocean"]{
+  --bg:#07162A; --panel:#0C1E36; --sub:#10253F; --pop:#132B49; --field:#0A1A30;
+  --line:#1C3556; --line2:#27466F; --rowline:#132945;
+  --tx:#E2EEFB; --tx2:#A3BBD6; --tx3:#7894B3;
+  --hover:#16304F; --sel:#1B3B63; --accent:#4DA3FF; --drop:#1B3B63;
+  --grp:#0F233C; --rowhov:#10253F;
+  --ink:#4DA3FF; --on-ink:#07162A;
+  --av-bg:#1B3B63; --av-tx:#C8DEF7; --tag-bg:#16304F; --tag-tx:#D1E3F7;
+  --plan:#3F6690; --planLine:#5A84B0; --planRun:#4D9BEF; --planDone:#1C2F48;
+  --act:#8EC2FF; --act2:#5B8FCC; --late:#F06A60; --late2:#B9514A;
+  --ms:#F2B635; --fc:#6F8BAA; --from:#536F90; --dep:#7E98B6;
+  --wk:#0A1B31; --hol:#261A2C;
+  --sq0:#132945; --sq1:#1F4370; --sq2:#2E66A6; --sq3:#4D9BEF; --sq4:#8EC2FF; --heat0:#0C1E36;
+  --mp-plan:#1F3A5E; --mp-prog:#6FB0FF; --mp-head:#10253F; --mp-kid:#0E2139; --mp-col:#132945; --mp-late:#F38A7E; --zig:#F06A60;
+  --scroll:#1F3A5E; --scroll2:#2E5380;
+  --ai-bg:#0B1C33; --ai-edge:#000000a0; --ai-card:#132B49;
+  --wave:linear-gradient(135deg,#1F6FC8,#1388AA);
+  --side-bg:linear-gradient(180deg,#0A1B31,#061224);
+}
+[data-look="ocean"] .side{background:var(--side-bg)}
+[data-look="ocean"] .btn.pri{background:var(--wave);border-color:transparent;color:#FFFFFF;box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 30%,transparent)}
+[data-look="ocean"] .btn.pri i{color:#FFFFFF}
+[data-look="ocean"] .nav a.on{background:var(--sel);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+[data-look="ocean"] .gbody .b:not(.par):not(.none){border-radius:4px}
+[data-look="ocean"] .logo{background:var(--wave);border-radius:50% 50% 6px 6px}
+[data-look="ocean"] .top{box-shadow:inset 0 2px 0 var(--accent)}
+
+/* ───────── シルバー（メタリック）：銀の金属の質感（ボタンは削り出しの立体） ───────── */
+[data-look="silver"]{
+  --bg:#E4E6EA; --panel:#F7F8FA; --sub:#EFF1F4; --pop:#FBFBFC; --field:#FFFFFF;
+  --line:#CBD0D7; --line2:#B4BAC3; --rowline:#E8EBEF;
+  --tx:#1E2228; --tx2:#565D68; --tx3:#7C838E;
+  --hover:#E9ECF0; --sel:#DDE3EC; --accent:#4A6A8E; --drop:#DCE3EC;
+  --grp:#EEF0F3; --rowhov:#F3F4F6;
+  --ink:#3B4452; --on-ink:#FFFFFF;
+  --av-bg:#DADEE4; --av-tx:#3B4452; --tag-bg:#E6E9ED; --tag-tx:#3B4452;
+  --plan:#B5C0CE; --planLine:#8D9AAB; --planRun:#5E7A9C; --planDone:#DCE0E6;
+  --act:#3B4452; --act2:#6B7686; --late:#C8524A; --late2:#D9786F;
+  --ms:#B08A3E; --fc:#A3ACB8; --from:#BFC6D0; --dep:#8A93A0;
+  --wk:#ECEEF1; --hol:#F3EAEA;
+  --sq0:#E6E9ED; --sq1:#C9D0DA; --sq2:#9EA9B8; --sq3:#6E7D92; --sq4:#3B4452; --heat0:#F5F6F8;
+  --mp-plan:#CFD6DF; --mp-prog:#4A6A8E; --mp-head:#EFF1F4; --mp-kid:#F8F9FA; --mp-col:#E7EAEE; --mp-late:#B0453D; --zig:#C8524A;
+  --scroll:#CDD2D9; --scroll2:#B0B7C1;
+  --ai-bg:#ECEEF2; --ai-edge:#00000026; --ai-card:#FFFFFF;
+  --metal:linear-gradient(#FDFDFE,#E1E4E8); --metal-on:linear-gradient(#DADDE2,#EEF0F2);
+  --bevel:inset 0 1px 0 #FFFFFF,0 1px 2px #0000001f; --sunk:inset 0 1px 3px #00000026;
+  --pri:linear-gradient(#5C7A9E,#3E5A7C); --pri-edge:#34506F;
+  --side-bg:repeating-linear-gradient(0deg,#FFFFFF1a 0 1px,transparent 1px 3px),linear-gradient(90deg,#DCDFE4,#E9EBEE);
+  --top-bg:linear-gradient(#F9FAFB,#ECEEF1);
+}
+[data-theme="dark"][data-look="silver"]{
+  --bg:#1B1D21; --panel:#23262B; --sub:#282B31; --pop:#2D3137; --field:#1F2226;
+  --line:#353A42; --line2:#434953; --rowline:#2A2E34;
+  --tx:#E6E8EB; --tx2:#A9AFB8; --tx3:#868D98;
+  --hover:#2E3238; --sel:#343C48; --accent:#9DB4D3; --drop:#343C48;
+  --grp:#262A2F; --rowhov:#282B31;
+  --ink:#C9CED6; --on-ink:#1B1D21;
+  --av-bg:#3A3F47; --av-tx:#D6DAE0; --tag-bg:#2E3238; --tag-tx:#D6DAE0;
+  --plan:#59626F; --planLine:#737D8B; --planRun:#7E9BC0; --planDone:#2E3238;
+  --act:#C9CED6; --act2:#8C939E; --late:#E36A60; --late2:#B0524A;
+  --ms:#D6AE5A; --fc:#7A818C; --from:#5F6672; --dep:#8A919C;
+  --wk:#1F2226; --hol:#2C2124;
+  --sq0:#2A2E34; --sq1:#3D444F; --sq2:#56606E; --sq3:#7E8B9E; --sq4:#C9CED6; --heat0:#23262B;
+  --mp-plan:#363C45; --mp-prog:#A9BAD0; --mp-head:#282B31; --mp-kid:#25282D; --mp-col:#2A2E34; --mp-late:#EA8A7E; --zig:#E36A60;
+  --scroll:#3A3F47; --scroll2:#4E555F;
+  --ai-bg:#212428; --ai-edge:#000000a0; --ai-card:#2D3137;
+  --metal:linear-gradient(#3C4047,#2A2D33); --metal-on:linear-gradient(#25282D,#32363C);
+  --bevel:inset 0 1px 0 #FFFFFF1f,0 1px 2px #00000066; --sunk:inset 0 1px 3px #00000080;
+  --pri:linear-gradient(#7590B4,#4A6688); --pri-edge:#3E5878;
+  --side-bg:repeating-linear-gradient(0deg,#FFFFFF08 0 1px,transparent 1px 3px),linear-gradient(90deg,#1A1C20,#23262A);
+  --top-bg:linear-gradient(#2A2D32,#23262B);
+}
+[data-look="silver"] .side{background:var(--side-bg)}
+[data-look="silver"] .top{background:var(--top-bg)}
+[data-look="silver"] .btn{background:var(--metal);border:1px solid var(--line2);box-shadow:var(--bevel)}
+[data-look="silver"] .btn:active,[data-look="silver"] .btn.on{background:var(--metal-on);box-shadow:var(--sunk)}
+[data-look="silver"] .btn.pri{background:var(--pri);border-color:var(--pri-edge);color:#FFFFFF;box-shadow:inset 0 1px 0 #FFFFFF40,0 1px 2px #00000033}
+[data-look="silver"] .btn.pri i{color:#FFFFFF}
+[data-look="silver"] .seg{background:var(--metal-on);box-shadow:var(--sunk)}
+[data-look="silver"] .seg b.on{background:var(--metal);box-shadow:var(--bevel)}
+[data-look="silver"] .chip{background:var(--metal);border:1px solid var(--line2);box-shadow:var(--bevel)}
+[data-look="silver"] .nav a.on{background:var(--metal);box-shadow:var(--bevel),0 0 0 1px var(--line2)}
+[data-look="silver"] .gbody .b.p:not(.par):not(.none){box-shadow:inset 0 1px 0 #FFFFFF80,inset 0 -1px 0 #0000001f}
+/* 保存に失敗した行の赤い輪郭は消さない */
+[data-look="silver"] .gbody .rw.fail .b.p:not(.par):not(.none){box-shadow:0 0 0 1.5px var(--late)}
+[data-look="silver"] .st{box-shadow:inset 0 1px 0 #FFFFFF66,inset 0 -1px 0 #00000026}
+[data-look="silver"] .logo{background:linear-gradient(#A7B0BC,#5B6573);box-shadow:inset 0 1px 0 #FFFFFF80}
+[data-look="silver"] .mini{background:var(--metal-on);box-shadow:var(--sunk)}
+
+/* どのテーマでも、ChatGPTのボタンは黒のまま・押している状態のボタンは色を付けたまま（シルバーは押し込んだ形で示す） */
 [data-look] .btn.chatgpt{background:#000;border-color:#000;color:#fff}
-[data-look] .btn.on{background:var(--hover)}
+[data-look]:not([data-look="silver"]) .btn.on{background:var(--hover)}

@@ -110,6 +110,9 @@ interface UiState {
   nameWidth: number
   /** 左のメニューの幅（ドラッグで変える） */
   sideWidth: number
+  /** 画面全体の倍率（Shift＋ホイール・⌘＋／⌘－／⌘0。各PCに保存） */
+  uiZoom: number
+  setUiZoom: (z: number) => void
   setSideWidth: (w: number) => void
   /** 表をたたんでキーと件名だけにする */
   folded: boolean
@@ -175,12 +178,15 @@ export const LOOKS = [
   { id: 'std', label: '標準', note: 'すっきりした今までの見た目' },
   { id: 'pop', label: 'ポップ', note: 'ネオブルータリズム：太い枠と影、はっきりした色' },
   { id: 'clay', label: 'クレイ', note: 'クレイモーフィズム：ぷっくり丸い、やわらかい色' },
-  { id: 'glass', label: 'グラス', note: 'グラスモーフィズム：オーロラの上のすりガラス' }
+  { id: 'glass', label: 'グラス', note: 'グラスモーフィズム：オーロラの上のすりガラス' },
+  { id: 'forest', label: 'フォレスト', note: 'ナチュラル：森の緑と生成りの紙' },
+  { id: 'ocean', label: 'オーシャン', note: 'マリン：澄んだ青と白、さわやか' },
+  { id: 'silver', label: 'シルバー', note: 'メタリック：銀の金属の質感' }
 ] as const
 export type Look = (typeof LOOKS)[number]['id']
 
 /** 「表示の設定を初期値に戻す」で戻すもの。保存した表示・人（左メニュー）は残す */
-const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan'] as const
+const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'uiZoom', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan'] as const
 const pick = <T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.map(k => [k, o[k]])) as Pick<T, K>
 
 /** 初めて開くプロジェクトの条件：完了以外（未対応・処理中・処理済み） */
@@ -228,6 +234,8 @@ export const useUi = create<UiState>()(
       columns: DEFAULT_COLUMNS,
       nameWidth: NAME_W,
       sideWidth: SIDE_W,
+      uiZoom: 1,
+      setUiZoom: uiZoom => set({ uiZoom }),
       setSideWidth: w => set({ sideWidth: Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w))) }),
       folded: false,
       personView: 'list',
