@@ -5,7 +5,7 @@ import { TopBar, Seg, Btn } from '../components/parts.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Blank, LoadError } from '../components/states.tsx'
 import { SaveViewPop } from '../components/Edit.tsx'
-import { useUi, DEFAULT_PLAN, type PlanPrefs } from '../store/ui.ts'
+import { useUi, DEFAULT_PLAN, PLAN_NAME_MAX, PLAN_NAME_MIN, PLAN_NAME_W, type PlanPrefs } from '../store/ui.ts'
 import { refresh, today, useData, useIssues } from '../store/data.ts'
 import { rollupParents } from '../lib/rollup.ts'
 import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
@@ -149,8 +149,25 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     setWrapW(el.clientWidth)
     return () => ro.disconnect()
   }, [])
-  // 表の左側の幅（名前260＋予定＋完了）。名前が切れにくいよう広めに
-  const LEFT = one ? 420 : 450
+  // 名前の列の幅（見出しの右端をドラッグで変える。ドラッグ中は手元の値で描き、離したら保存）
+  const [dragW, setDragW] = useState<number | null>(null)
+  const nameW = Math.round(Math.min(PLAN_NAME_MAX, Math.max(PLAN_NAME_MIN, dragW ?? prefs.nameW ?? PLAN_NAME_W)))
+  const onNameResize = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const x0 = e.clientX, w0 = nameW
+    let w = w0
+    const move = (ev: PointerEvent) => { w = Math.min(PLAN_NAME_MAX, Math.max(PLAN_NAME_MIN, w0 + ev.clientX - x0)); setDragW(w) }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setDragW(null)
+      if (w !== w0) setPlan({ nameW: Math.round(w) })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  // 表の左側の幅（名前＋完了。全プロジェクトは見込みも出すので予定の列を残す）
+  const LEFT = one ? nameW + 60 : nameW + 190
   // 枠の左右の余白（18px×2）と枠線を除いた幅
   const tw = Math.max(320, wrapW - 36 - LEFT - MEMO_W - 4)
   const ppd = tw / days
@@ -269,7 +286,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
               : <i className="ti ti-chevron-right" style={{ visibility: 'hidden' }} />}
             <b className={p.id == null ? 'none' : ''} title={p.name}>{p.name}</b>
           </div>
-          <div className="mpc mper">{period(p.start, p.end)}</div>
+          {!one && <div className="mpc mper">{period(p.start, p.end)}</div>}
           <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
           <div className="mpt" style={{ width: tw }} title={`${p.name}　${period(p.start, p.end)}${p.forecast ? `　見込み ${fmtMD(p.forecast)}` : ''}`}>
             {band(p.start, p.end, p.progress, p.forecast, '', p.at, p.work)}
@@ -290,7 +307,6 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           {canOpen && <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />}
           <span className="nmk" title={it.key.startsWith('g:') ? it.summary : `${it.key} ${it.summary}`}>{it.summary}</span>{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}
         </div>
-        <div className="mpc mper">{period(it.start, it.end)}</div>
         <div className="mpc mcnt" />
         <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{owned(it.ms)}</div>
         <div className="mpc mmemo" />
@@ -407,10 +423,13 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             {one ? 'Backlogでマイルストーンを作り、課題に設定すると、ここに工程として出ます。' : '左のメニューからプロジェクトを追加すると、ここに並びます。'}
           </Blank>
         ) : (
-          <div className={`mp ${one ? '' : 'all'}`} style={{ ['--mpl' as string]: `${LEFT}px` }}>
+          <div className={`mp ${one ? '' : 'all'}`} style={{ ['--mpl' as string]: `${LEFT}px`, ['--mnw' as string]: `${nameW}px` }}>
             <div className={`mph ${msLabels.length ? 'ms' : ''}`} style={msLabels.length ? { height: 32 + msLanes * 14 } : undefined}>
-              <div className="mpc mnm">{one ? (byMs ? '工程（マイルストーン）' : groupers.map(g => g.label).join(' › ')) : 'プロジェクト'}</div>
-              <div className="mpc mper">予定</div>
+              <div className="mpc mnm">
+                <span className="mnl">{one ? (byMs ? '工程（マイルストーン）' : groupers.map(g => g.label).join(' › ')) : 'プロジェクト'}</span>
+                <div className="mprsz" title="ドラッグで名前の幅を変える（ダブルクリックで元に戻す）" onPointerDown={onNameResize} onDoubleClick={() => setPlan({ nameW: PLAN_NAME_W })} />
+              </div>
+              {!one && <div className="mpc mper">予定</div>}
               <div className="mpc mcnt">完了</div>
               <div className="mpt" style={{ width: tw }}>
                 {marks.filter(m => m.text).map(m => <div key={m.left} className="thd" style={{ left: m.left + 5 }}>{m.text}</div>)}
@@ -429,7 +448,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
                 ? Array.from({ length: 5 }, (_, i) => (
                   <div key={i} className="mpr" style={{ height: RH }}>
                     <div className="mpc mnm"><i className="sk" style={{ width: 90 }} /></div>
-                    <div className="mpc mper" /><div className="mpc mcnt" />
+                    {!one && <div className="mpc mper" />}<div className="mpc mcnt" />
                     <div className="mpt" style={{ width: tw }}><i className="sk" style={{ position: 'absolute', top: 9, left: 40 + i * 60, width: 160, height: 14 }} /></div>
                     <div className="mpc mmemo" />
                   </div>

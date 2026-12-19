@@ -28,8 +28,12 @@ export interface PlanPrefs {
   open: string[]
   /** 全プロジェクトの大線表に出すプロジェクト（null＝全部） */
   projects: string[] | null
+  /** 名前の列の幅（見出しの右端をドラッグで変える） */
+  nameW: number
 }
-export const DEFAULT_PLAN: PlanPrefs = { unit: 'month', zig: true, from: null, to: null, open: [], projects: null }
+/** 大線表の名前の列の幅：既定・最小・最大 */
+export const PLAN_NAME_W = 260, PLAN_NAME_MIN = 160, PLAN_NAME_MAX = 640
+export const DEFAULT_PLAN: PlanPrefs = { unit: 'month', zig: true, from: null, to: null, open: [], projects: null, nameW: PLAN_NAME_W }
 
 /** プロジェクトごとのガント表示（起点・ズームは画面ごとに記憶） */
 export interface GanttPrefs {
