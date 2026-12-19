@@ -154,7 +154,10 @@ const topOf = (list: Issue[]) => {
 
 /** 工程の中を2段目（さらに3段目）で分ける（開いたときの行を、大きな課題の代わりにまとめにする） */
 function subItems(list: Issue[], [g, ...rest]: Grouper[], today: Day): PhaseItem[] {
-  return partition(list, topOf(list), g).flatMap(({ value, items }) => {
+  const parts = partition(list, topOf(list), g)
+  // この段がみな未設定なら（その区分は使っていない）、「未設定」の行を挟まずに次の段（なければ中の大きな課題）を出す
+  if (parts.length === 1 && parts[0].value === null) return rest.length ? subItems(list, rest, today) : makePhase(null, '', list, today)?.items ?? []
+  return parts.flatMap(({ value, items }) => {
     const p = makePhase(null, groupTitle(g, value), items, today)
     return p ? [{ key: `g:${value ?? ''}`, summary: p.name, assignee: null, start: p.start, end: p.end, progress: p.progress, at: p.at, work: p.work, ms: p.ms, kids: rest.length ? subItems(items, rest, today) : p.items }] : []
   })

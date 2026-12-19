@@ -156,10 +156,19 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     return { tops, hs, sub, height: y, at, hOf: new Map(rows.flatMap((r, i) => (r.kind === 'issue' ? [[r.issue.key, hs[i]] as const] : []))) }
   }, [rows])
 
+  // 見せた課題の行をしばらく光らせる（どこに移ったか分かるように）
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 2600)
+    return () => clearTimeout(t)
+  }, [flash])
   useEffect(() => {
     if (!p.reveal || !p.onReveal) return
     const top = layout.at.get(p.reveal.key)
     if (top == null) return
+    setFlash(null)
+    requestAnimationFrame(() => setFlash(p.reveal!.key))
     const is = rows.find(r => r.kind === 'issue' && r.issue.key === p.reveal!.key)
     const sp = is?.kind === 'issue' ? planSpan(is.issue) : null
     p.onReveal(top, sp ? x(sp.start) : null)
@@ -487,7 +496,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       <div
         key={is.key}
         data-key={is.key}
-        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''} ${chain?.has(is.key) && !sel ? 'chain' : ''} ${hlKeys ? (hlKeys.has(is.key) ? 'mshl' : 'msdim') : ''}`}
+        className={`rw ${parent ? 'sumrow' : ''} ${sel ? 'sel' : ''} ${hoverRow === is.key && !sel ? 'hov' : ''} ${r.dim ? 'dim' : ''} ${p.failed?.has(is.key) ? 'fail' : ''} ${p.lifted?.has(is.key) ? 'lift' : ''} ${p.dropOn === is.key ? 'drop' : ''} ${chain?.has(is.key) && !sel ? 'chain' : ''} ${hlKeys ? (hlKeys.has(is.key) ? 'mshl' : 'msdim') : ''} ${flash === is.key ? 'flash' : ''}`}
         style={{ top, width: tableW + tw, height: h }}
         onMouseEnter={() => setHoverRow(is.key)}
         onMouseLeave={() => setHoverRow(null)}

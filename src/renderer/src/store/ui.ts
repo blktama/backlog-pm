@@ -49,7 +49,14 @@ export interface GanttPrefs {
   group?: string[]
 }
 
-export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword' | 'missing'
+/** 属性の条件を1つ外す（残りがなければ条件なし） */
+export function withoutAttr(attrs: Record<string, string[]> | null | undefined, id: string): Record<string, string[]> | null {
+  if (!attrs) return null
+  const rest = Object.fromEntries(Object.entries(attrs).filter(([k, v]) => k !== id && v?.length))
+  return Object.keys(rest).length ? rest : null
+}
+/** 条件の種類。f:<属性ID> はリストの属性（大区分など）の条件 */
+export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword' | 'missing' | `f:${number}`
 
 /** 保存した表示：条件・並べ替え・列・表示の切替・表示単位 */
 export interface SavedView {
@@ -281,6 +288,7 @@ export const useUi = create<UiState>()(
             : id === 'type' ? { ...s.filters, types: null }
             : id === 'keyword' ? { ...s.filters, keyword: null }
             : id === 'missing' ? { ...s.filters, missing: null }
+            : id.startsWith('f:') ? { ...s.filters, attrs: withoutAttr(s.filters.attrs, id.slice(2)) }
             : { ...s.filters, sort: null }
         })),
       setFilters: p => set(s => ({ view: null, filters: { ...s.filters, ...p } })),
@@ -313,7 +321,7 @@ export const useUi = create<UiState>()(
           // まとめ方は保存したプロジェクトでだけ当てる（属性がプロジェクトごとのため）
           const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom, ...(!v.projectKey || v.projectKey === projectKey ? { group: v.group } : {}) } } : s.gantt
           // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す
-          const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null } : {}) }
+          const filters = { ...NO_FILTERS, ...v.filters, ...(v.projectKey && v.projectKey !== projectKey ? { milestones: null, attrs: null } : {}) }
           return { view: name, filters, flat: v.flat, forecast: v.forecast, overlay: v.overlay, columns: v.columns, gantt: projectKey ? { ...gantt, [projectKey]: { ...gantt[projectKey], filters, view: name } } : gantt }
         }),
       removeView: name => set(s => ({ views: s.views.filter(x => x.name !== name), view: s.view === name ? null : s.view })),

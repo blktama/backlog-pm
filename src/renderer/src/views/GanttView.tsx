@@ -1,6 +1,6 @@
 // プロジェクトのガント（ツールバー・条件バー・ミニマップ・時間軸＋課題の行とバー）
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, FoldButtons } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { Minimap } from '../components/Minimap.tsx'
@@ -19,14 +19,14 @@ import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, effectiveFilters, matches, MISSING_LABEL, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey } from '../lib/tree.ts'
+import { buildRows, collapsibleIds, effectiveFilters, matches, MISSING_LABEL, SORT_LABEL, STD_STATUS_ORDER, type Filters, type SortKey, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, colDef, customCol, isCustomCol, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
 import type { Issue, StatusName } from '../lib/types.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useIssueEdit, useShownIssues } from './useIssueEdit.tsx'
-import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
+import { groupOptions, groupersOf, listFields, type ListField } from '../lib/grouping.ts'
 import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { ExcelDialog, ExportMenu, baseName } from '../components/Export.tsx'
 import { sheetRange, sheetRows } from '../lib/report.ts'
@@ -38,7 +38,7 @@ const WEEK = ['日', '月', '火', '水', '木', '金', '土']
 const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
 
 /** 条件チップの表示（担当者は短い名前、状態は「完了以外」などにまとめる） */
-function chips(f: Filters, names: Map<string, string>, msNames: Map<number, string>): { id: FilterId; label: string; value: string }[] {
+function chips(f: Filters, names: Map<string, string>, msNames: Map<number, string>, lists: ListField[] = []): { id: FilterId; label: string; value: string }[] {
   const out: { id: FilterId; label: string; value: string }[] = []
   if (f.assignees) out.push({ id: 'assignee', label: '担当者', value: f.assignees.map(a => names.get(a) ?? a).join(', ') })
   if (f.statuses) {
@@ -48,6 +48,10 @@ function chips(f: Filters, names: Map<string, string>, msNames: Map<number, stri
   }
   if (f.milestones) out.push({ id: 'milestone', label: 'マイルストーン', value: f.milestones.map(id => (id === 0 ? 'なし' : msNames.get(id) ?? '（削除済み）')).join(', ') })
   if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })
+  for (const [id, vs] of Object.entries(f.attrs ?? {})) {
+    if (!vs?.length) continue
+    out.push({ id: `f:${Number(id)}`, label: lists.find(x => String(x.id) === id)?.name ?? '（消えた属性）', value: vs.map(v => v || '未設定').join(', ') })
+  }
   if (f.keyword?.trim()) out.push({ id: 'keyword', label: 'キーワード', value: f.keyword.trim() })
   if (f.missing?.length) out.push({ id: 'missing', label: '入力もれ', value: f.missing.map(m => MISSING_LABEL[m]?.replace(/なし$/, '') ?? m).join(', ') })
   if (f.sort) out.push({ id: 'sort', label: 'ソート', value: `${SORT_LABEL[f.sort.key]} ${f.sort.asc ? '↑' : '↓'}` })
@@ -421,10 +425,28 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const jumpReady = widthReady && !!ld && ld.state !== 'loading'
   useEffect(() => {
     if (!jump || jump.projectKey !== projectKey || !jumpReady) return
+    // たたんだ見出し（マイルストーン・区分・親課題）の中にあれば、その見出しだけ開いてから動かす（行が変わったらもう一度ここに来る）
+    const shownNow = rows.some(r => r.kind === 'issue' && r.issue.key === jump.key)
+    if (!shownNow && collapsed.size) {
+      const build = (c: ReadonlySet<string>) => buildRows(disp, milestones, filters, { flat: ui.flat, collapsed: c, today, me, statusOrder, group: groupers })
+      const has = (rs: Row[]) => rs.some(r => r.kind === 'issue' && r.issue.key === jump.key)
+      const full = build(new Set())
+      const at = full.findIndex(r => r.kind === 'issue' && r.issue.key === jump.key)
+      if (at >= 0) {
+        // 候補は、課題より上にある見出しと親課題だけ（たたんだ数が多くても調べる数を抑える）。
+        // その1つだけをたたむと課題が隠れる＝課題を囲む見出し
+        const above = new Set(full.slice(0, at).flatMap(r => (r.kind === 'issue' ? (r.childCount > 0 ? [r.issue.key] : []) : [r.id])))
+        const around = [...collapsed].filter(id => above.has(id) && !has(build(new Set([id]))))
+        if (around.length) {
+          ui.setGantt(projectKey, { collapsed: [...collapsed].filter(id => !around.includes(id)) })
+          return
+        }
+      }
+    }
     useJump.getState().set(null)
     ai.revealIssue(jump.key)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jump, projectKey, jumpReady, hasRows])
+  }, [jump, projectKey, jumpReady, rows])
   const setToast = ed.setToast
   // マイルストーンの編集（課題と同じく、読み込み中・失敗のあとは変えない。キーの形でプロジェクトを渡す）
   const msEd = useMilestoneEdit({ setToast, ppd, projectName: () => project.name, lockOf: pk => ed.lockOf(`${pk}-0`) })
@@ -475,7 +497,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       sub: 'ガント',
       color: project.color,
       meta: [project.host ?? '', fetchedText(ld?.fetchedAt), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
-      cond: chips(filters, names, msNames).map(c => `${c.label}：${c.value}`),
+      cond: chips(filters, names, msNames, lists).map(c => `${c.label}：${c.value}`),
       note: `表示：${ZOOM_LABEL[zoom]}`
     }, body, view.left)
     onSaved(await window.bpm!.saveFile(fileBase, 'html', html))
@@ -566,7 +588,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <span style={{ width: 1, height: 16, background: 'var(--line)', margin: '0 4px' }} />
           </>
         )}
-        {chips(filters, names, msNames).map(c => (
+        {chips(filters, names, msNames, lists).map(c => (
           <span key={c.id} className={`chip ${cond?.initial === c.id ? 'on' : ''}`} role="button" tabIndex={0} title="条件を変える" onClick={e => pickData && openCond(e.currentTarget, c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
             {c.label} <b>{c.value}</b>
             <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); ui.removeFilter(c.id) }} />
@@ -577,6 +599,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           条件
         </span>
         <div className="sp" />
+        <FoldButtons
+          onOpenAll={() => ui.setGantt(projectKey, { collapsed: [] })}
+          onCloseAll={() => ui.setGantt(projectKey, { collapsed: collapsibleIds(buildRows(disp, milestones, filters, { flat: ui.flat, collapsed: new Set(), today, me, statusOrder, group: groupers })) })} />
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
         <button className={`btn ${groupMenu ? 'on' : ''}`} title="行を何でまとめるか（フラット＝まとめない）" onClick={e => setGroupMenu(groupMenu ? null : e.currentTarget)}>
           <i className={`ti ti-${ui.flat ? 'list' : 'stack-2'}`} />{ui.flat ? 'フラット' : groupLabel(groupKeys, groupOpts)}<i className="ti ti-chevron-down" style={{ color: 'var(--tx3)' }} />
@@ -755,7 +780,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         }} />
       )}
       {cond && pickData && (
-        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={ui.filters} me={me} data={pickData} types={types}
+        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={ui.filters} me={me} data={pickData} types={types} lists={lists} issues={issues}
           onChange={p => ui.setFilters(p)} onClose={closeCond} />
       )}
       {saveV && (

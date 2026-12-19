@@ -1,7 +1,7 @@
 // プロジェクト横断の「人」：その人が抱えている課題（全プロジェクト・完了以外）を、プロジェクトのガントと同じ見た目で出す。
 // プロジェクトごとにまとめ、その中はプロジェクトのガントと同じくマイルストーン→親→子。上に週ごとの負荷
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, FoldButtons } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
@@ -17,7 +17,7 @@ import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
 import { useMilestoneEdit } from './useMilestoneEdit.tsx'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
-import { buildRows, NO_FILTERS, type Row } from '../lib/tree.ts'
+import { buildRows, NO_FILTERS, type Row, collapsibleIds } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { CHECK_W, COL_DEFS, colDef, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
 import { bucket, heat, SQ_COLORS, weekStarts } from '../lib/load.ts'
@@ -62,7 +62,8 @@ export function PersonView({ name }: { name: string }) {
     for (const i of mine) m.set(i.projectKey, [...(m.get(i.projectKey) ?? []), i])
     return [...m.entries()].sort((a, b) => (info.get(a[0])?.order ?? 999) - (info.get(b[0])?.order ?? 999))
   }, [mine, info])
-  const rows = useMemo(() => {
+  // 行の組み立て（「全部閉じる」で、全部開いたときの行も作るので関数にしておく）
+  const buildAll = (collapsed: ReadonlySet<string>): Row[] => {
     const out: Row[] = []
     for (const [k, list] of groups) {
       const pid = `p:${k}`
@@ -76,7 +77,9 @@ export function PersonView({ name }: { name: string }) {
       }
     }
     return out
-  }, [groups, info, collapsed, allMilestones, name])
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => buildAll(collapsed), [groups, info, collapsed, allMilestones, name])
   const toggleCollapse = useCallback((id: string) => setCollapsed(s => {
     const n = new Set(s)
     if (!n.delete(id)) n.add(id)
@@ -268,6 +271,7 @@ export function PersonView({ name }: { name: string }) {
         <span className="lbl">{fmtMD(weeks[0])}〜{fmtMD(weeks[WEEKS - 1] + 6)}</span>
         <span className="sp" />
         <span className="lbl">完了以外 {mine.length}件</span>
+        <FoldButtons onOpenAll={() => setCollapsed(new Set())} onCloseAll={() => setCollapsed(new Set(collapsibleIds(buildAll(new Set()))))} />
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
       </div>
       <div className="gsplit">

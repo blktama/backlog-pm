@@ -22,6 +22,8 @@ export interface Filters {
   keyword?: string | null
   /** 入力もれ（どれかに当たる）：予定日なし・実績開始日なし・実績終了日なし */
   missing?: Missing[] | null
+  /** リストの属性（大区分など）。属性ID→選んだ値（''＝未設定）。属性ごとはAND、値はOR */
+  attrs?: Record<string, string[]> | null
 }
 
 /** 入力もれの条件 */
@@ -31,7 +33,7 @@ export const MISSING_LABEL: Record<Missing, string> = { plan: '予定日なし',
 export const isMissing = (i: Pick<Issue, 'start' | 'due' | 'actualStart' | 'actualEnd'>, m: Missing): boolean =>
   m === 'plan' ? !i.start && !i.due : m === 'actualStart' ? !i.actualStart : !i.actualEnd
 
-export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null, missing: null }
+export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null, missing: null, attrs: null }
 
 export type Row =
   | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
@@ -105,6 +107,11 @@ export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
   if (miss?.length && !miss.some(m => isMissing(i, m))) return false
   const kw = f.keyword?.trim().toLowerCase()
   if (kw && !i.summary.toLowerCase().includes(kw) && !i.key.toLowerCase().includes(kw)) return false
+  if (f.attrs) {
+    for (const [id, vs] of Object.entries(f.attrs)) {
+      if (vs?.length && !vs.includes(i.attrs?.[Number(id)] ?? '')) return false
+    }
+  }
   return true
 }
 
@@ -176,10 +183,14 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
   const g = o.group ?? []
   if (g.length && !(g.length === 1 && g[0].key === 'ms')) {
     const rows: Row[] = []
-    const level = (tops: Issue[], depth: 0 | 1 | 2 | 3, prefix: string) => {
+    // depth：何段目のまとめ方か。shown：上に出した見出しの段数（字下げに使う。段を飛ばしたときは depth より少ない）
+    const level = (tops: Issue[], depth: 0 | 1 | 2 | 3, prefix: string, shown: 0 | 1 | 2 | 3 = depth) => {
       const gr = g[depth]
       if (!gr) { rows.push(...blockOf(tops)); return }
-      for (const { value, items } of partition(tops, i => i, gr)) {
+      const parts = partition(tops, i => i, gr)
+      // 2段目・3段目がみな未設定なら（その区分は使っていない）、「未設定」の見出しを挟まずに次の段へ
+      if (depth > 0 && parts.length === 1 && parts[0].value === null) { level(tops, (depth + 1) as 1 | 2 | 3, prefix, shown); return }
+      for (const { value, items } of parts) {
         const fam = familyOf(items)
         if (!fam.length) continue
         if (depth === 0 && gr.key === 'ms') {
@@ -187,13 +198,13 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
           const id = msRowId(m)
           const collapsed = o.collapsed.has(id)
           rows.push({ kind: 'ms', id, milestone: m, collapsed })
-          if (!collapsed) level(items, 1, id)
+          if (!collapsed) level(items, 1, id, 1)
           continue
         }
         const id = `${prefix}g:${gr.key}=${value ?? ''}`
         const collapsed = o.collapsed.has(id)
-        rows.push({ kind: 'grp', id, label: groupTitle(gr, value), none: value === null, depth: depth as 0 | 1 | 2, count: fam.length, collapsed, issues: fam })
-        if (!collapsed) level(items, (depth + 1) as 1 | 2 | 3, `${id}/`)
+        rows.push({ kind: 'grp', id, label: groupTitle(gr, value), none: value === null, depth: Math.min(shown, 2) as 0 | 1 | 2, count: fam.length, collapsed, issues: fam })
+        if (!collapsed) level(items, (depth + 1) as 1 | 2 | 3, `${id}/`, (shown + 1) as 1 | 2 | 3)
       }
     }
     level(issues.filter(isTop), 0, '')
@@ -220,4 +231,9 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
     if (!collapsed) rows.push(...block)
   }
   return rows
+}
+
+/** 開け閉めできる行のID（マイルストーン・まとめ・プロジェクトの見出しと、子を持つ課題）。「全部閉じる」で使う。全部開いた行から集める */
+export function collapsibleIds(rows: Row[]): string[] {
+  return rows.flatMap(r => (r.kind === 'issue' ? (r.childCount > 0 ? [r.issue.key] : []) : [r.id]))
 }

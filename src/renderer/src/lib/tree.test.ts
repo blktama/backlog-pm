@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { buildRows, comparator, effectiveFilters, matches, NO_FILTERS, type Filters, type Row } from './tree.ts'
+import { buildRows, collapsibleIds, comparator, effectiveFilters, matches, NO_FILTERS, type Filters, type Row } from './tree.ts'
 import { DEMO_FIELDS, DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
 import { groupersOf, listFields } from './grouping.ts'
 
@@ -129,7 +129,8 @@ test('まとめ方：大区分→中区分の見出し、選択肢の順、未�
   assert.deepEqual(r.slice(7, 12), ['> <受注検索 4>', 'KAN-20', '  KAN-21', '  KAN-22', '  KAN-23'])
   assert.equal(r[12], '<在庫管理 6>')
   assert.ok(r.indexOf('<共通基盤 6>') > r.indexOf('<在庫管理 6>'))
-  assert.deepEqual(r.slice(-4), ['<（大区分 未設定） 2>', '> <（中区分 未設定） 2>', 'KAN-24', 'KAN-41'])
+  // 中区分がみな未設定なら「（中区分 未設定）」の見出しは挟まない（その区分を使っていないだけ）
+  assert.deepEqual(r.slice(-3), ['<（大区分 未設定） 2>', 'KAN-24', 'KAN-41'])
 })
 
 // 3段：大区分→中区分→小区分（画面）。小区分は親の値で分かれ、同じ画面はフェーズ（マイルストーン）をまたいで同じ見出しに入る
@@ -150,4 +151,25 @@ test('まとめ方：たたんだ見出しの中は出さない。マイルス�
   const m = keys(buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: groupersOf(['ms', 'f:7'], fs, DEMO_MILESTONES, DEMO_ISSUES) }))
   assert.deepEqual(m.slice(0, 2), ['[要件定義完了]', '> <共通基盤 2>'])
   assert.equal(groupersOf(['f:99', 'f:7'], fs, DEMO_MILESTONES, DEMO_ISSUES).map(x => x.key).join(), 'f:7')
+})
+
+test('区分の条件：選んだ値（未設定は空）のどれかに当たる課題だけ。属性ごとはAND', () => {
+  const t = toDay(DEMO_TODAY)
+  const v = DEMO_ISSUES.find(i => i.attrs?.[7])!.attrs![7]
+  const hit = DEMO_ISSUES.filter(i => matches(i, { ...NO_FILTERS, attrs: { 7: [v] } }, t, '青木'))
+  assert.ok(hit.length > 0 && hit.every(i => i.attrs?.[7] === v))
+  const none = DEMO_ISSUES.filter(i => matches(i, { ...NO_FILTERS, attrs: { 7: [''] } }, t, '青木'))
+  assert.ok(none.every(i => !i.attrs?.[7]))
+  assert.equal(DEMO_ISSUES.filter(i => matches(i, { ...NO_FILTERS, attrs: { 7: [v, ''] } }, t, '青木')).length, hit.length + none.length)
+  // 空の選択は条件なし
+  assert.equal(DEMO_ISSUES.filter(i => matches(i, { ...NO_FILTERS, attrs: { 7: [] } }, t, '青木')).length, DEMO_ISSUES.length)
+})
+
+test('全部閉じる：開け閉めできる行（見出しと子を持つ課題）を集める', () => {
+  const g = groupersOf(['f:7', 'f:8'], listFields(DEMO_FIELDS.KAN), DEMO_MILESTONES, DEMO_ISSUES)
+  const rows = buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: g })
+  const ids = collapsibleIds(rows)
+  assert.ok(ids.includes('KAN-10') && !ids.includes('KAN-11'))
+  const closed = buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: g, collapsed: new Set(ids) })
+  assert.ok(closed.every(r => r.kind === 'grp' && r.depth === 0))
 })

@@ -10,6 +10,7 @@ import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import type { Meta } from '../store/data.ts'
 import type { BCustomField } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
+import type { ListField } from '../lib/grouping.ts'
 import { customDraftForm, missingRequired, type CustomValue } from '../lib/issueform.ts'
 import { CustomFields } from './IssueDialog.tsx'
 import { usePickLoad } from './PersonPanel.tsx'
@@ -534,11 +535,16 @@ export function MilestoneDialog({ projectName, initial, issueCount = 0, onSubmit
 }
 
 /** 条件の項目 */
-export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'missing' | 'sort'
+/** f:<属性ID> はリストの属性（大区分など） */
+export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'missing' | 'sort' | `f:${number}`
 
 /** 「＋条件」のメニュー（モック cond-add）。項目にマウスを乗せると横に選択肢（チェックで複数） */
-export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onChange, onClose }: {
+export function CondMenu({ x, y, anchor, initial, filters, me, data, types, lists = [], issues = [], onChange, onClose }: {
   x: number; y: number; anchor?: HTMLElement; initial?: CondKind; filters: Filters; me: string; data: PickData; types: string[]
+  /** 条件にできるリストの属性（大区分など） */
+  lists?: ListField[]
+  /** 選択肢にない値（消した選択肢など）も選べるよう、今の課題 */
+  issues?: Issue[]
   onChange: (p: Partial<Filters>) => void; onClose: () => void
 }) {
   const [sub, setSub] = useState<{ kind: CondKind; y: number } | null>(initial ? { kind: initial, y: 0 } : null)
@@ -576,7 +582,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
       case 'type': return !!filters.types
       case 'keyword': return !!filters.keyword?.trim()
       case 'missing': return !!filters.missing?.length
-      default: return false
+      default: return kind.startsWith('f:') && !!filters.attrs?.[kind.slice(2)]?.length
     }
   }
   const item = (kind: CondKind, icon: string, label: string, note?: string) => (
@@ -634,6 +640,27 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
           <div className="note">状態の条件と組み合わせると、入れ忘れを探せます（例：処理中 ＋ 実績開始日なし）</div>
         </>
       )
+    } else if (k.startsWith('f:')) {
+      const id = k.slice(2), f = lists.find(x => String(x.id) === id)
+      const cur = filters.attrs?.[id] ?? []
+      // 選択肢の順。選択肢にない値（消した選択肢など）は後ろに
+      const extra = [...new Set(issues.flatMap(i => { const v = i.attrs?.[Number(id)]; return v && !f?.items.includes(v) ? [v] : [] }))].sort((a, b) => a.localeCompare(b, 'ja'))
+      const vals = [...(f?.items ?? []), ...extra]
+      const pick = (v: string) => {
+        const next = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v]
+        const rest = { ...(filters.attrs ?? {}) }
+        if (next.length) rest[id] = next
+        else delete rest[id]
+        onChange({ attrs: Object.keys(rest).length ? rest : null })
+      }
+      panel = (
+        <>
+          <div className="t">{f?.name ?? '属性'}（どれかに当たる）</div>
+          {search(vals.length, f?.name ?? '値')}
+          {vals.filter(hit).map(v => ck(cur.includes(v), v, () => pick(v), v))}
+          {ck(cur.includes(''), <span className="dim">未設定</span>, () => pick(''), '')}
+        </>
+      )
     } else if (k === 'keyword') {
       panel = (
         <>
@@ -670,6 +697,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, onCh
         {item('status', 'circle-dashed', '状態')}
         {item('milestone', 'flag', 'マイルストーン')}
         {item('type', 'tag', '種別')}
+        {lists.map(f => item(`f:${f.id}`, 'list-details', f.name))}
         {item('keyword', 'search', 'キーワード')}
         {item('missing', 'calendar-off', '入力もれ')}
         <div className="sep" />
