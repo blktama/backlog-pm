@@ -1,7 +1,7 @@
 // メンバー画面（プロジェクト横断）：最初は負荷ヒートマップ（人×週の正方形のマス、1年分）だけ。
 // 人（名前かマス）を押すと、ヒートマップをその人だけにして、下の広い場所にその人のガントを出す（「← 全員」で戻る）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { TopBar, Seg, Btn } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, TSep } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { useUi, type MembersPrefs } from '../store/ui.ts'
@@ -305,14 +305,19 @@ export function MembersView() {
             onChange={e => setOrigin(e.target.value)}
           />
         </label>
+        <TSep />
         <Btn icon={`refresh ${busy ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full')} />
         <button
-          className={`btn ${outMenu ? 'on' : ''}`}
+          className={`btn menub ${outMenu ? 'on' : ''}`}
+          title="出力"
+          aria-label="出力"
+          aria-haspopup="menu"
+          aria-expanded={!!outMenu}
           disabled={loading}
           onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}
         >
           <i className="ti ti-download" />
-          出力
+          <i className="ti ti-chevron-down" />
         </button>
       </TopBar>
 

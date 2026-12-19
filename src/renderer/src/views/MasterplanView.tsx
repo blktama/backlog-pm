@@ -1,7 +1,7 @@
 // 大線表（モック masterplan / masterplan-all）。報告用に、工程（マイルストーン）単位で全体の予定を1画面に収める。
 // projectKey あり：そのプロジェクトの工程を1行ずつ。なし：全プロジェクトを1行ずつ（▸で工程を開く）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { TopBar, Seg, Btn, FoldButtons } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, FoldButtons, TSep } from '../components/parts.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Blank, LoadError } from '../components/states.tsx'
 import { CondMenu, condChips, SaveViewPop, type CondKind, type PickData } from '../components/Edit.tsx'
@@ -445,6 +445,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const toolbar = (
     <>
       {one && <Seg items={[['gantt', 'ガント'], ['plan', '大線表']] as ['gantt' | 'plan', string][]} value="plan" onChange={v => v === 'gantt' && setScreen({ kind: 'gantt', projectKey: one.key })} />}
+      {one && <TSep />}
       <Seg items={[['month', '月'], ['quarter', '四半期']] as ['month' | 'quarter', string][]} value={prefs.unit} onChange={unit => setPlan({ unit })} />
       {one && (
         <button type="button" className={`btn ${groupMenu ? 'on' : ''}`} title="行を何でまとめるか（ガントと同じ設定）" onClick={e => setGroupMenu(groupMenu ? null : e.currentTarget)}>
@@ -471,8 +472,11 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <i className="ti ti-pin" />表示を保存
         </button>
       )}
+      <TSep />
       <Btn icon="refresh" title="Backlogから再取得" onClick={() => void refresh('full')} />
-      <button type="button" className="btn" disabled={busy} onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}><i className={`ti ti-${busy ? 'loader-2 spin' : 'download'}`} />{busy ? '作成中…' : '出力'}</button>
+      <button type="button" className={`btn menub ${outMenu ? 'on' : ''}`} title="出力（HTML・PDF・画像・Excel）" aria-label={busy ? '出力を作成中' : '出力'} aria-haspopup="menu" aria-expanded={!!outMenu} disabled={busy} onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}>
+        <i className={`ti ti-${busy ? 'loader-2 spin' : 'download'}`} />{busy ? '作成中…' : <i className="ti ti-chevron-down" />}
+      </button>
     </>
   )
 

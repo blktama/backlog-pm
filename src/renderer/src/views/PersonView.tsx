@@ -1,7 +1,7 @@
 // プロジェクト横断の「人」：その人が抱えている課題（全プロジェクト・完了以外）を、プロジェクトのガントと同じ見た目で出す。
 // プロジェクトごとにまとめ、その中はプロジェクトのガントと同じくマイルストーン→親→子。上に週ごとの負荷
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { TopBar, Seg, Btn, FoldButtons } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, FoldButtons, TSep } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
@@ -255,9 +255,10 @@ export function PersonView({ name }: { name: string }) {
     <main className="main" style={{ ['--rpanel' as string]: `${ai.open ? ai.width : 0}px` }}>
       <TopBar title="全プロジェクト" sub={name === me ? `${name}（自分）` : name}>
         <Seg items={ZOOMS.map(z => [z, ZOOM_LABEL[z]] as [Zoom, string])} value={zoom} onChange={changeZoom} />
-        <Btn icon="arrow-bar-to-left" title="完了していない一番古い課題が見える位置へ" onClick={toFirst}>先頭へ</Btn>
-        <button className="btn" onClick={toToday}><i className="ti ti-focus-2" />今日へ</button>
-        <button className={`btn aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} onClick={ai.toggle}><i className="ti ti-message-chatbot" />AI</button>
+        <Btn icon="arrow-bar-to-left" title="先頭へ（完了していない一番古い課題が見える位置）" onClick={toFirst} />
+        <Btn icon="focus-2" title="今日へ（今日が見える位置）" onClick={toToday} />
+        <TSep />
+        <button className={`btn icon aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} aria-label="AIに相談" aria-pressed={ai.open} onClick={ai.toggle}><i className="ti ti-message-chatbot" /></button>
         <Btn icon={`refresh ${busy ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full')} />
       </TopBar>
       <div className="bar2 pload">

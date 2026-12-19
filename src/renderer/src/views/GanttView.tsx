@@ -1,6 +1,6 @@
 // プロジェクトのガント（ツールバー・条件バー・ミニマップ・時間軸＋課題の行とバー）
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { TopBar, Seg, Btn, FoldButtons } from '../components/parts.tsx'
+import { TopBar, Seg, Btn, FoldButtons, TSep } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader } from '../components/TimeHeader.tsx'
 import { Minimap } from '../components/Minimap.tsx'
@@ -530,38 +530,48 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     <main className="main" style={{ ['--rpanel' as string]: `${rightW}px` }}>
       <TopBar title={project.name} sub="ガント">
         <Seg items={[['gantt', 'ガント'], ['plan', '大線表']] as ['gantt' | 'plan', string][]} value="gantt" onChange={v => v === 'plan' && useUi.getState().setScreen({ kind: 'plan', projectKey })} />
+        <TSep />
         <Seg items={ZOOMS.map(z => [z, ZOOM_LABEL[z]] as [Zoom, string])} value={zoom} onChange={z => changeZoom(z)} />
-        <Seg items={[['2', '2段'], ['o', '重ね']]} value={ui.overlay ? 'o' : '2'} onChange={v => ui.setOverlay(v === 'o')} />
-        <Btn icon="arrow-bar-to-left" title="表示条件に合う一番古い課題が見える位置へ" onClick={() => toDayLeft(origin)}>先頭へ</Btn>
-        <Btn icon="focus-2" title="今日が見える位置へ" onClick={goToday}>今日へ</Btn>
+        <Btn icon="arrow-bar-to-left" title="先頭へ（表示条件に合う一番古い課題が見える位置）" onClick={() => toDayLeft(origin)} />
+        <Btn icon="focus-2" title="今日へ（今日が見える位置）" onClick={goToday} />
         <button
-          className={`btn ${menu?.kind === 'range' ? 'on' : ''}`}
+          className={`btn menub ${menu?.kind === 'range' ? 'on' : ''}`}
+          aria-label="範囲を選んで表示"
+          aria-haspopup="menu"
+          aria-expanded={menu?.kind === 'range'}
           title="範囲を選んで表示"
           onClick={e => {
             const r = e.currentTarget.getBoundingClientRect()
             setMenu(menu?.kind === 'range' ? null : { kind: 'range', x: r.left, y: r.bottom + 6, anchor: e.currentTarget })
           }}
         >
-          範囲
+          <i className="ti ti-calendar" />
           <i className="ti ti-chevron-down" />
         </button>
-        <button className={`btn aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} onClick={ai.toggle}>
-          <i className="ti ti-message-chatbot" />
-          AI
+        <button className={`btn icon ${ui.overlay ? 'on' : ''}`} aria-pressed={ui.overlay} title="予定と実績を1本に重ねて表示（もう一度押すと2段に戻す）" aria-label="予定と実績を1本に重ねて表示" onClick={() => ui.setOverlay(!ui.overlay)}>
+          <i className="ti ti-layers-intersect" />
         </button>
-        <button className={`btn ${person ? 'on' : ''}`} title="人が抱えている課題（全プロジェクト）を右に出す" disabled={!meta} onClick={togglePerson}>
+        <TSep />
+        <button className={`btn icon aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} aria-label="AIに相談" aria-pressed={ai.open} onClick={ai.toggle}>
+          <i className="ti ti-message-chatbot" />
+        </button>
+        <button className={`btn icon ${person ? 'on' : ''}`} title="人が抱えている課題（全プロジェクト）を右に出す" aria-label="人が抱えている課題を右に出す" aria-pressed={!!person} disabled={!meta} onClick={togglePerson}>
           <i className="ti ti-user-search" />
-          人
         </button>
         <Btn icon={`refresh ${ld?.busy || ld?.state === 'loading' ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full', projectKey)} />
         <button
-          className={`btn ${outMenu ? 'on' : ''}`}
+          className={`btn menub ${outMenu ? 'on' : ''}`}
+          title="出力（HTML・Excel）"
+          aria-label="出力"
+          aria-haspopup="menu"
+          aria-expanded={!!outMenu}
           disabled={loading}
           onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}
         >
           <i className="ti ti-download" />
-          出力
+          <i className="ti ti-chevron-down" />
         </button>
+        <TSep />
         <span className="splitb">
           <button className="btn pri" disabled={!canEdit} title={canEdit ? undefined : '読み込みが終わると追加できます'} onClick={() => ed.openAdd(projectKey)}>
             <i className="ti ti-plus" />

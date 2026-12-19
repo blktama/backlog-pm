@@ -25,9 +25,12 @@ export function Seg<T extends string>({ items, value, onChange }: { items: [T, s
   )
 }
 
+/** 上の帯の仕切り（役割の切れ目） */
+export const TSep = () => <span className="tsep" aria-hidden="true" />
+
 export function Btn({ icon, children, pri, title, onClick }: { icon: string; children?: ReactNode; pri?: boolean; title?: string; onClick?: () => void }) {
   return (
-    <button className={`btn ${pri ? 'pri' : ''} ${children ? '' : 'icon'}`} title={title} onClick={onClick}>
+    <button className={`btn ${pri ? 'pri' : ''} ${children ? '' : 'icon'}`} title={title} aria-label={children ? undefined : title} onClick={onClick}>
       <i className={`ti ti-${icon}`} />
       {children}
     </button>
