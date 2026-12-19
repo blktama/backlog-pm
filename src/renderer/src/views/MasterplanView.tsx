@@ -170,10 +170,17 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const lines = buildLines(id => open.has(id))
   /** 開け閉めできる行（全部開いたとき） */
   const openableIds = () => buildLines(() => true).flatMap(l => (l.kind === 'item' ? (l.it.kids?.length ? [l.id] : []) : l.kind === 'phase' ? (one && l.p.items.length ? [l.id] : []) : [l.id]))
+  /** k段目まで出す（1＝全部閉じる）。この画面の行だけを変え、ほかの大線表の開け閉めは残す */
+  const foldLevel = (k: number) => {
+    const all = buildLines(() => true)
+    const ids = new Set(openableIds())
+    const lvl = (l: Line) => (l.kind === 'item' ? l.level + 1 : l.kind === 'phase' && l.indent ? 1 : 0)
+    setPlan({ open: [...prefs.open.filter(x => !ids.has(x)), ...all.filter(l => ids.has(l.id) && lvl(l) < k - 1).map(l => l.id)] })
+  }
   const foldButtons = (
-    <FoldButtons
+    <FoldButtons levels={one ? (byMs ? ['マイルストーン', ...groupers.slice(1).map(g => g.label)] : groupers.map(g => g.label)) : ['プロジェクト']} onLevel={foldLevel}
       onOpenAll={() => setPlan({ open: [...new Set([...prefs.open, ...openableIds()])] })}
-      onCloseAll={() => { const ids = new Set(openableIds()); setPlan({ open: prefs.open.filter(x => !ids.has(x)) }) }} />
+      onCloseAll={() => foldLevel(1)} />
   )
   const hOf = (l: Line) => (l.kind === 'project' ? PH : l.kind === 'item' ? KH : RH)
 
@@ -480,7 +487,6 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <span className="chip">プロジェクト <b>{projects.length}件</b></span>
           <div className="sp" />
           <span className="hint2">▸ で工程を開く ／ 名前を押すとそのプロジェクトの大線表へ</span>
-          {foldButtons}
         </div>
       ) : (
         <div className="bar2">
@@ -494,8 +500,6 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             <i className="ti ti-plus" />
             条件
           </span>
-          <div className="sp" />
-          {foldButtons}
         </div>
       )}
       {cond && pickData && (
@@ -526,6 +530,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             <div className={`mph ${msLabels.length ? 'ms' : ''}`} style={msLabels.length ? { height: 32 + msLanes * 14 } : undefined}>
               <div className="mpc mnm">
                 <span className="mnl">{one ? (byMs ? '工程（マイルストーン）' : groupers.map(g => g.label).join(' › ')) : 'プロジェクト'}</span>
+                {foldButtons}
                 <div className="mprsz" title="ドラッグで名前の幅を変える（ダブルクリックで元に戻す）" onPointerDown={onNameResize} onDoubleClick={() => setPlan({ nameW: PLAN_NAME_W })} />
               </div>
               {!one && <div className="mpc mper">予定</div>}

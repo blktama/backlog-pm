@@ -109,7 +109,7 @@ function makePhase(id: number | string | null, name: string, list: Issue[], toda
     done: list.filter(isDone).length, all: list.length,
     progress,
     work: spans.length ? Math.max(...spans.map(s => s.end)) : null,
-    at: s0 > today || progress >= 1 ? today + 0.5 : earnedDay(list) ?? zigDay(s0, end, progress, today),
+    at: s0 > today || progress >= 1 ? today + 0.5 : earnedDay(list, today) ?? zigDay(s0, end, progress, today),
     forecast: fc != null && fc > end ? fc : null,
     memo: m?.description ?? '',
     items,
@@ -186,10 +186,12 @@ export function buildGroupPhases(issues: Issue[], milestones: Milestone[], g: Gr
 /**
  * 課題の予定でいうと、どの日の分まで済んだか（アーンドスケジュール）。
  * 済んだ量（予定時間の重み）が、予定を日割りで積み上げた量に追いつく日。
+ * today を渡すと：今日の終わりまでの予定の量だけ済んでいれば今日（予定どおり）。遅れていれば、予定の量が済んだ量に
+ * 届いている期間の最後（予定のない期間を遅れに数えない）。進んでいれば、済んだ量に予定が届く最初の日。
  * 工程の帯（マイルストーンの期日まで伸びる）ではなく課題の予定で測るので、まだ課題になっていない期間に引っ張られない。
  * 親（子を持つ課題）は子と二重に数えないよう除く。予定日のない課題は数えない。数える課題がなければ null
  */
-export function earnedDay(list: Issue[]): number | null {
+export function earnedDay(list: Issue[], today?: Day): number | null {
   const parents = new Set(list.flatMap(i => (i.parentKey ? [i.parentKey] : [])))
   const leaves = list.flatMap(i => { const s = planSpan(i); return s && !parents.has(i.key) ? [{ i, s }] : [] })
   if (!leaves.length) return null
@@ -200,15 +202,38 @@ export function earnedDay(list: Issue[]): number | null {
   const earned = leaves.filter(x => isDone(x.i)).reduce((a, x) => a + w(x.i), 0)
   // 位置 x（その日の始まり＝日、終わり＝日＋1）までに予定していた量
   const planned = (x: number) => leaves.reduce((a, { i, s }) => a + w(i) * Math.min(1, Math.max(0, (x - s.start) / (s.end - s.start + 1))), 0)
-  let lo = Math.min(...leaves.map(x => x.s.start)), hi = Math.max(...leaves.map(x => x.s.end)) + 1
-  if (earned <= 0) return lo
-  if (earned >= total) return hi
+  const first = Math.min(...leaves.map(x => x.s.start)), last = Math.max(...leaves.map(x => x.s.end)) + 1
+  const eps = total * 1e-6
+  // 今日の終わりまでに予定していた量だけ済んでいれば、予定どおり＝今日。
+  // （済んだ課題と、まだ始まらない課題のあいだに予定のない期間があっても、遅れには見せない）
+  if (today != null) {
+    const due = planned(today + 1)
+    if (Math.abs(due - earned) <= eps) return today + 0.5
+    // 遅れ：予定の量が済んだ量に届いている間（予定のない期間）の最後まで。進み：済んだ量に届く最初の日
+    if (due > earned) return lastAtOrBelow(planned, earned + eps, first, today + 1)
+  }
+  if (earned <= 0) return first
+  if (earned >= total) return last
+  let lo = first, hi = last
   for (let k = 0; k < 40; k++) {
     const mid = (lo + hi) / 2
     if (planned(mid) < earned) lo = mid
     else hi = mid
   }
   return hi
+}
+
+/** planned(x) ≤ v となる最後の x（lo〜hi の範囲。planned は増える一方） */
+function lastAtOrBelow(planned: (x: number) => number, v: number, lo: number, hi: number): number {
+  if (planned(lo) > v) return lo
+  for (let k = 0; k < 40; k++) {
+    const mid = (lo + hi) / 2
+    if (planned(mid) <= v) lo = mid
+    else hi = mid
+  }
+  // 日の境目のごく近くなら境目にそろえる（計算の誤差）
+  const r = Math.round(lo)
+  return Math.abs(lo - r) < 1e-3 ? r : lo
 }
 
 /** イナズマ線の折れる先：始まっていて終わっていない工程は「開始＋期間×進み」、それ以外は今日（その日の終わりまでを1日と数える） */

@@ -19,7 +19,7 @@ import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, collapsibleIds, effectiveFilters, matches, SORT_LABEL, STD_STATUS_ORDER, type SortKey, type Row } from '../lib/tree.ts'
+import { buildRows, effectiveFilters, matches, SORT_LABEL, STD_STATUS_ORDER, type SortKey, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, colDef, customCol, isCustomCol, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
@@ -400,6 +400,30 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       }
     }
   })
+  // 段ごとの開け閉め：k段目の見出しまで出す（それより深い見出しと親課題はたたむ）。1＝全部閉じる。
+  // 段は画面に出ている見出しの段（みな未設定で飛ばした区分は数えない）
+  const allRows = useMemo(
+    () => buildRows(disp, milestones, filters, { flat: ui.flat, collapsed: new Set(), today, me, statusOrder, group: groupers }),
+    [disp, milestones, filters, ui.flat, me, statusOrder, groupers]
+  )
+  const levelOf = (r: Row) => (r.kind === 'grp' ? r.depth : 0)
+  const foldLevel = (k: number) => {
+    ui.setGantt(projectKey, {
+      collapsed: allRows.flatMap(r => (r.kind === 'issue' ? (r.childCount > 0 ? [r.issue.key] : []) : levelOf(r) >= k - 1 ? [r.id] : []))
+    })
+  }
+  // 見出しの段の名前（段ごとに、そこに出ているまとめ方の名前。混ざれば「中区分・小区分」）
+  const foldLabels = useMemo(() => {
+    const byLevel: string[][] = []
+    for (const r of allRows) {
+      if (r.kind === 'issue') continue
+      // 見出しのID（…g:<まとめ方>=<値>）の最後のまとめ方
+      const name = r.kind === 'ms' ? 'マイルストーン' : groupers.map(g => ({ g, at: r.id.lastIndexOf(`g:${g.key}=`) })).filter(x => x.at >= 0).sort((x, y) => y.at - x.at)[0]?.g.label ?? ''
+      const l = (byLevel[levelOf(r)] ??= [])
+      if (name && !l.includes(name)) l.push(name)
+    }
+    return byLevel.map(l => l.join('・') || '見出し')
+  }, [allRows, groupers])
   // 大線表から課題を押して来たとき：課題が読み込めて初期位置を合わせたあとに、その課題を選んで見える位置へ
   const jump = useJump(s => s.to)
   // （今の条件・たたみ方で出ていなければ、そう知らせる）
@@ -580,9 +604,6 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           条件
         </span>
         <div className="sp" />
-        <FoldButtons
-          onOpenAll={() => ui.setGantt(projectKey, { collapsed: [] })}
-          onCloseAll={() => ui.setGantt(projectKey, { collapsed: collapsibleIds(buildRows(disp, milestones, filters, { flat: ui.flat, collapsed: new Set(), today, me, statusOrder, group: groupers })) })} />
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
         <button className={`btn ${groupMenu ? 'on' : ''}`} title="行を何でまとめるか（フラット＝まとめない）" onClick={e => setGroupMenu(groupMenu ? null : e.currentTarget)}>
           <i className={`ti ti-${ui.flat ? 'list' : 'stack-2'}`} />{ui.flat ? 'フラット' : groupLabel(groupKeys, groupOpts)}<i className="ti ti-chevron-down" style={{ color: 'var(--tx3)' }} />
@@ -641,6 +662,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
                     />
                   ) : c.label}
                   {COL_SORT[c.id] && ui.filters.sort?.key === COL_SORT[c.id] && <i className={`ti ti-arrow-${ui.filters.sort?.asc ? 'up' : 'down'} sarr`} />}
+                  {c.id === 'name' && !ui.folded && <FoldButtons levels={foldLabels} onLevel={foldLevel} onOpenAll={() => ui.setGantt(projectKey, { collapsed: [] })} onCloseAll={() => foldLevel(1)} selCount={selected.size} onClearSel={() => setSelected(new Set())} />}
                   {/* 件名の右端：ドラッグで件名の幅を変える（ダブルクリックで元に戻す） */}
                   {c.id === 'name' && (
                     <span className={`csz ${dragging ? 'on' : ''}`} title="ドラッグで件名の幅を変える（ダブルクリックで元に戻す）"

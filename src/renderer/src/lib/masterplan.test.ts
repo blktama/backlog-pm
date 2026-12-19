@@ -113,10 +113,20 @@ test('イナズマ線：期日が先でも、課題の予定でいうと済ん�
     is('c', { milestoneId: 1, start: '2026-11-30', due: '2026-12-04', estimatedHours: 10 })
   ]
   const [p] = buildPhases(list, [m], T)
-  // 帯×進み（2/3）なら翌年3月あたりまで前に折れていたが、課題の予定では b の終わり（11/13の終わり）
-  assert.ok(Math.abs(p.at - toDay('2026-11-14')) < 0.01)
+  // 帯×進み（2/3）なら翌年3月あたりまで前に折れていたが、課題の予定では c が始まるはずだった日（11/30）。
+  // b の終わり（11/13）から c の始まりまでは予定のない期間なので、遅れには数えない
+  assert.ok(Math.abs(p.at - toDay('2026-11-30')) < 0.01)
   assert.ok(p.at < T)
   // 課題の予定の最後（c の期限）から期日までは「課題がまだない期間」
   assert.equal(p.work, toDay('2026-12-04'))
   assert.equal(p.end, toDay('2027-07-30'))
+})
+
+test('イナズマ線：済んだ課題と、まだ始まらない課題だけなら、予定どおり（今日）', () => {
+  const m: Milestone = { id: 1, projectKey: 'K', name: 'P', due: '2027-08-31', start: null }
+  const [p] = buildPhases([
+    is('a', { milestoneId: 1, status: '完了', start: '2026-08-03', due: '2026-09-25', estimatedHours: 40 }),
+    is('b', { milestoneId: 1, start: '2027-01-11', due: '2027-03-31', estimatedHours: 40 })
+  ], [m], T)
+  assert.equal(p.at, T + 0.5)
 })

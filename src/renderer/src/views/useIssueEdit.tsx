@@ -440,6 +440,19 @@ export function useIssueEdit(o: EditOpts) {
     if (Object.keys(edit).length > 1) editIssues([edit], `${is.key} の工数を変えました`)
   }
   const endEdit = useCallback(() => setEditing(null), [])
+  // Esc で選択を解除（入力中・メニューやダイアログ・ドラッグ中は、そちらを優先）
+  useEffect(() => {
+    if (!selected.size) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[role="menu"], [role="dialog"], .dlg, .pop')) return
+      o.setSelected(new Set())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected, o.setSelected])
   // 選択中の課題（変えられるものだけ、表示の順）。操作バーは同じプロジェクトの課題だけのときに出す
   const selKeys = useMemo(() => shown.filter(i => selected.has(i.key) && !lockOf(i.key)).map(i => i.key),
     // eslint-disable-next-line react-hooks/exhaustive-deps
