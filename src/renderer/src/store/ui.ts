@@ -1,6 +1,7 @@
 // 表示設定の状態。各自のPCに保存し、次回起動時に復元する（共有データはBacklog側に置く）
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { NEAR_WEEKS, clampWeeks } from '../lib/gaps.ts'
 import type { Zoom } from '../lib/timeline.ts'
 import { NO_FILTERS, type Filters } from '../lib/tree.ts'
 import type { LoadFilters, Metric } from '../lib/load.ts'
@@ -119,6 +120,9 @@ interface UiState {
   resetDisplay: () => void
   /** 予実の表示モード（上下2段／重ね表示） */
   overlay: boolean
+  /** スケジュールの気づき：期日が今日から何週以内のマイルストーンを「近い」とするか（予定なし・担当なしを知らせる範囲） */
+  nearWeeks: number
+  setNearWeeks: (w: number) => void
   /** 見込みバーを表示する */
   forecast: boolean
   /** ツリー維持／フラット表示 */
@@ -210,7 +214,7 @@ export const LOOKS = [
 export type Look = (typeof LOOKS)[number]['id']
 
 /** 「表示の設定を初期値に戻す」で戻すもの。保存した表示・人（左メニュー）は残す */
-const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'uiZoom', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan'] as const
+const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'uiZoom', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan', 'nearWeeks'] as const
 const pick = <T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.map(k => [k, o[k]])) as Pick<T, K>
 
 /** 初めて開くプロジェクトの条件：完了以外（未対応・処理中・処理済み） */
@@ -249,6 +253,8 @@ export const useUi = create<UiState>()(
       setLook: look => set({ look }),
       resetDisplay: () => set(s => ({ ...pick(api.getInitialState(), RESET_KEYS), screen: s.screen, filters: DEMO ? DEMO_FILTERS : FIRST_FILTERS, view: null })),
       overlay: false,
+      nearWeeks: NEAR_WEEKS,
+      setNearWeeks: w => set({ nearWeeks: clampWeeks(w) }),
       // 既定は「予定と実績のみ」（見込みは必要なときに出す）
       forecast: false,
       flat: false,

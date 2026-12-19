@@ -11,6 +11,8 @@ import { shortNames } from '../lib/names.ts'
 import { refresh, today, useData, useIssues } from '../store/data.ts'
 import { rollupParents } from '../lib/rollup.ts'
 import { addMonths, firstOfMonth, fmtMD, toDate, toDay, toIso, type Day } from '../lib/date.ts'
+import { scheduleGaps, clampWeeks } from '../lib/gaps.ts'
+import { planSpan } from '../lib/bars.ts'
 import { buildGroupPhases, buildPhases, projectLine, zigDay, type Phase, type PhaseItem, type ProjectLine } from '../lib/masterplan.ts'
 import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
@@ -129,14 +131,41 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const hlCls = (ids: number[], self?: number | string | null) => (hl == null ? '' : ids.includes(hl) || self === hl ? 'hl' : 'dim')
 
   // プロジェクトごとの工程と全体
+  const nearWeeks = clampWeeks(useUi(s => s.nearWeeks))
+  const issueByKey = useMemo(() => new Map(issues.map(i => [i.key, i])), [issues])
+  const childKeys = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const i of issues) if (i.parentKey) m.set(i.parentKey, [...(m.get(i.parentKey) ?? []), i.key])
+    return m
+  }, [issues])
   const data = useMemo(() => projects.map(pj => {
     const list = issues.filter(i => i.projectKey === pj.key), ms = milestones.filter(m => m.projectKey === pj.key)
     // 条件で絞っているときは、課題のないマイルストーンの工程は出さない
     const kept = one ? keepMatched(list) : list
     const phases = one ? buildGroupPhases(kept, filtering ? ms.filter(m => kept.some(i => i.milestoneId === m.id)) : ms, groupers, today) : buildPhases(list, ms, today)
-    return { pj, phases, line: projectLine(phases, today) }
+    // スケジュールの気づき（プロジェクトの大線表だけ）：出している課題で数える
+    // 親子の判定が崩れないよう全課題で調べ、件数は出している課題だけで数える
+    const gaps = one ? scheduleGaps(list, ms, today, nearWeeks, new Set(kept.map(i => i.key))) : null
+    return { pj, phases, line: projectLine(phases, today), gaps, kept }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [projects, issues, milestones, one, groupers, filters, filtering, me])
+  }), [projects, issues, milestones, one, groupers, filters, filtering, me, nearWeeks])
+  const gaps = one ? data[0]?.gaps ?? null : null
+  /** 期日を越えた課題の、予定の最後の日（工程・課題の行で、◆より右を色で見せる） */
+  const overEnd = (keys: string[]) => {
+    const out: { from: Day; to: Day }[] = []
+    for (const k of keys) {
+      const d = gaps?.over.get(k), i = issueByKey.get(k)
+      const ps = i ? planSpan(i) : null
+      if (d === undefined || !ps || ps.end <= d) continue
+      const from = Math.max(d, ps.start - 1)
+      // 同じ範囲を重ねて描かない
+      if (!out.some(o => o.from <= from && o.to >= ps.end)) out.push({ from, to: ps.end })
+    }
+    return out
+  }
+  const overBar = (os: { from: Day; to: Day }[], cls = '') => os.map(o => (
+    <div key={`${o.from}-${o.to}`} className={`mpover ${cls}`} style={{ left: x(o.from + 1), width: x(o.to + 1) - x(o.from + 1) }} title="マイルストーンの期日を越えて予定が引かれています" />
+  ))
 
   const open = new Set(prefs.open)
   const toggle = (id: string) => setPlan({ open: open.has(id) ? prefs.open.filter(x => x !== id) : [...prefs.open, id] })
@@ -356,11 +385,19 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
           <div className="mpt" style={{ width: tw }} title={`${p.name}　${period(p.start, p.end)}${p.forecast ? `　見込み ${fmtMD(p.forecast)}` : ''}`}>
             {band(p.start, p.end, p.progress, p.forecast, '', p.at, p.work)}
+            {pm && gaps && overBar(overEnd(data[0].kept.filter(i => i.milestoneId === pm.id || (i.milestoneId == null && i.parentKey && issueByKey.get(i.parentKey)?.milestoneId === pm.id)).map(i => i.key)))}
             {p.due != null && dia(p.due, RH / 2 - 5)}
             {/* マイルストーンごとの工程は、自分の◆があるので出さない */}
             {one && typeof p.id !== 'number' && owned(p.ms)}
           </div>
-          <div className="mpc mmemo" title={p.memo || undefined}><span>{p.memo}</span></div>
+          <div className="mpc mmemo" title={p.memo || undefined}>
+            {pm && (() => {
+              // 近いマイルストーンで予定・担当のない課題の件数（事実だけ）
+              const c = gaps?.byMs.get(pm.id)
+              return c && <b className="msgap" title="マイルストーンの期日が近いのに、予定（開始日・期限日）や担当者がない課題">{[c.noPlan && `予定なし ${c.noPlan}件`, c.noAssignee && `担当なし ${c.noAssignee}件`].filter(Boolean).join('・')}</b>
+            })()}
+            <span>{p.memo}</span>
+          </div>
         </div>
       )
     }
@@ -377,7 +414,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
             : <span className="nmk lnk" title={`${it.key} ${it.summary}\nガントでこの課題を表示`} onClick={() => { useJump.getState().set({ projectKey: one.key, key: it.key }); setScreen({ kind: 'gantt', projectKey: one.key }) }}>{it.summary}</span>}{it.assignee && <span className="who">{it.assignee.split(/\s/)[0]}</span>}
         </div>
         <div className="mpc mcnt" />
-        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{owned(it.ms)}</div>
+        <div className="mpt" style={{ width: tw }}>{band(it.start, it.end, it.progress, null, 'k', it.at, it.work)}{!it.key.startsWith('g:') && gaps && overBar(overEnd([it.key, ...(childKeys.get(it.key) ?? [])]), 'k')}{owned(it.ms)}</div>
         <div className="mpc mmemo" />
       </div>
     )

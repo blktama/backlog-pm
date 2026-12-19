@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { TopBar, Seg, Btn, FoldButtons, TSep } from '../components/parts.tsx'
 import { usePan } from '../components/usePan.ts'
 import { TimeHeader, msLayout } from '../components/TimeHeader.tsx'
+import { scheduleGaps, clampWeeks } from '../lib/gaps.ts'
 import { Minimap } from '../components/Minimap.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { GanttBody, type Col } from '../components/GanttBody.tsx'
@@ -88,6 +89,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const allMilestones = useData(s => s.milestones)
   const milestones = useMemo(() => allMilestones.filter(m => m.projectKey === projectKey), [allMilestones, projectKey])
+  // スケジュールの気づき（期日越え・近いマイルストーンの予定なし・担当なし）
+  const nearWeeks = clampWeeks(useUi(s => s.nearWeeks))
+  const gaps = useMemo(() => scheduleGaps(disp, milestones, today, nearWeeks), [disp, milestones, today, nearWeeks])
   // このプロジェクトの状態（Backlogの並び順。読めなければ標準の4つと課題に出てくる状態）
   const metaStatuses = useData(s => s.meta[projectKey]?.statuses)
   const statusOrder = useMemo(
@@ -718,6 +722,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             overlay={ui.overlay}
             showForecast={ui.forecast}
             names={names}
+            gaps={gaps}
             msNames={msNames}
             selected={selected}
             reveal={ai.reveal}

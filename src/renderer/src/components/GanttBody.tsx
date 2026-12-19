@@ -5,6 +5,7 @@ import { shortKey } from '../lib/names.ts'
 import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
 import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
 import type { Row } from '../lib/tree.ts'
+import type { Gaps } from '../lib/gaps.ts'
 import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import { diffCell, isCustomCol, type ColId } from '../lib/columns.ts'
 import { kidsOf } from '../lib/rollup.ts'
@@ -54,6 +55,8 @@ interface Props {
   rows: Row[]
   /** マイルストーンの期日（縦線）。省くとマイルストーンの行から */
   msDays?: Day[]
+  /** スケジュールの気づき（期日越えの部分・予定なし・未割当） */
+  gaps?: Gaps
   /** 強調中のマイルストーンの期日（その縦線を太くする） */
   msHl?: Day | null
   /** 強調するマイルストーン（見出しの◆をクリック）。その課題の行を強調し、ほかを薄く */
@@ -366,6 +369,17 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       // 予定の色は状態の色（Backlogと同じ）
       const cls = parent ? 'b p par' : p.overlay ? 'b po' : 'b p'
       bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end), ...planStyle(is) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+      // マイルストーンの期日を越えた部分は色を変える（期日の翌日〜期限）
+      const od = parent ? undefined : p.gaps?.over.get(is.key)
+      if (od !== undefined && od < ps.end) {
+        const s0 = Math.max(od + 1, ps.start)
+        bars.push(<div key="ov" className={`${cls} over`} style={{ left: x(s0), width: w(s0, ps.end), ...(s0 === ps.start ? { borderRadius: 4 } : {}) }} />)
+      }
+    }
+    // 近いマイルストーンの課題で予定がない：◆の手前に札
+    const np = !ps && !parent ? p.gaps?.noPlan.get(is.key) : undefined
+    if (np !== undefined && np >= axis.start && np <= axis.end) {
+      bars.push(<span key="np" className="nopl" style={{ left: x(np) - 4 }} title={`マイルストーンの期日（${fmtMD(np)}）が近いのに、開始日・期限日がありません`}>予定なし</span>)
     }
     if (ac && !parent) {
       const cls = `b ${ov ? 'ao' : 'a'} ${ac.late ? 'late' : ''} ${ac.running ? 'run' : ''}`
@@ -469,7 +483,8 @@ export const GanttBody = memo(function GanttBody(p: Props) {
             )}
           </>
         )
-        case 'assignee': return is.assignee ? <span className="nm" title={is.assignee}>{p.names.get(is.assignee)}</span> : null
+        case 'assignee': return is.assignee ? <span className="nm" title={is.assignee}>{p.names.get(is.assignee)}</span>
+          : p.gaps?.noAssignee.has(is.key) && !parent ? <span className="unas" title="マイルストーンの期日が近いのに、担当者がいません">未割当</span> : null
         case 'status': return <span className="st" style={statusStyle(is)}>{is.status}</span>
         case 'hours':
           if (editingHere('hours') && p.onHoursCommit) return <HoursEdit issue={is} part={p.editing!.part ?? 'est'} onCommit={p.onHoursCommit} onCancel={p.onEditEnd!} />

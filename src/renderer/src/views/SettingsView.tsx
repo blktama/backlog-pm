@@ -409,6 +409,7 @@ function AiSection() {
 function LookSection() {
   const ui = useUi()
   const [peek, setPeek] = useState<Accent | null>(null)
+  const [weeksText, setWeeksText] = useState<string | null>(null)
   // 表示の設定を初期値に戻す（確かめてから）
   const resetDisplay = () => {
     if (!confirm('表示の設定を初期値に戻しますか？\n\nテーマ・明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などが初期値に戻ります。\n左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。')) return
@@ -460,6 +461,17 @@ function LookSection() {
           <span className="s">テーマの色を使います（標準のテーマで選べます）</span>
         </div>
       )}
+      <div className="look">
+        <span className="lk">近いマイルストーン</span>
+        <div>
+          <span style={{ whiteSpace: 'nowrap' }}>期日が今日から
+            <input className="dd" style={{ width: 64, minWidth: 0, margin: '0 6px' }} type="number" min={1} max={52} aria-label="週" value={weeksText ?? ui.nearWeeks}
+              onChange={e => { setWeeksText(e.target.value); if (e.target.value !== '') ui.setNearWeeks(Number(e.target.value)) }}
+              onBlur={() => setWeeksText(null)} />
+            週以内</span>
+          <p className="s" style={{ margin: '4px 0 0' }}>この範囲のマイルストーンの課題に予定（開始日・期限日）や担当者がなければ、ガント・大線表に出します。先のマイルストーンは出しません（課題だけ先に起こして予定を未定にしておくのはよくあるため）</p>
+        </div>
+      </div>
       <div className="look">
         <span className="lk">初期値に戻す</span>
         <button type="button" className="btn" onClick={resetDisplay}><i className="ti ti-restore" />表示の設定を初期値に戻す</button>

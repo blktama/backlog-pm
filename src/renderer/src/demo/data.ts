@@ -31,7 +31,7 @@ export const DEMO_MILESTONES: Milestone[] = [
   { id: 22, projectKey: 'MOB', name: 'β版', due: '2027-02-26' }
 ]
 
-type Row = [key: string, summary: string, assignee: string | null, status: Issue['status'], ms: number | null, start: string, due: string,
+type Row = [key: string, summary: string, assignee: string | null, status: Issue['status'], ms: number | null, start: string | null, due: string | null,
   opt?: Partial<Pick<Issue, 'parentKey' | 'actualStart' | 'actualEnd' | 'estimatedHours' | 'actualHours' | 'predecessors'>>]
 
 const ROWS: Row[] = [
@@ -47,6 +47,8 @@ const ROWS: Row[] = [
   ['KAN-22', '受注API設計', '高橋 由衣', '未対応', 3, '2026-12-14', '2026-12-21', { parentKey: 'KAN-20', estimatedHours: 20 }],
   ['KAN-23', '在庫API設計', '鈴木 美咲', '未対応', 3, '2026-12-17', '2026-12-25', { parentKey: 'KAN-20', estimatedHours: 20 }],
   ['KAN-24', '結合テスト計画', '佐藤 健', '未対応', 3, '2026-12-21', '2027-01-08', { estimatedHours: 24 }],
+  // スケジュールの気づきの見本：期日が近いマイルストーンなのに予定・担当がない
+  ['KAN-25', '帳票出力の設計', null, '未対応', 3, null, null],
   ['KAN-30', '画面実装', '佐藤 健', '未対応', 4, '2027-01-06', '2027-01-22', { estimatedHours: 80 }],
   ['KAN-32', '一覧画面実装', '佐藤 健', '未対応', 4, '2027-01-06', '2027-01-13', { parentKey: 'KAN-30', estimatedHours: 20 }],
   ['KAN-33', '詳細画面実装', '田中 翔', '未対応', 4, '2027-01-12', '2027-01-19', { parentKey: 'KAN-30', estimatedHours: 24 }],
