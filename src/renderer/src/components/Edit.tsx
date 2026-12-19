@@ -432,31 +432,48 @@ export function AddIssueDialog({ projectName, projectKey, data, initial, onSubmi
   )
 }
 
-/** マイルストーンを追加（名前は必須、日付と説明は任意）。Backlogにすぐ反映 */
-export function MilestoneDialog({ projectName, onSubmit, onCancel }: {
+/**
+ * マイルストーンの追加・編集。initial があれば編集（名前・日付・説明を直す。完了＝アーカイブ・削除もここから）
+ * 返り値はうまくいかなかったときの理由（うまくいけば null。閉じるのは呼ぶ側）
+ */
+export function MilestoneDialog({ projectName, initial, issueCount = 0, onSubmit, onArchive, onDelete, onCancel }: {
   projectName: string
+  initial?: { name: string; start: string; due: string; description: string }
+  /** このマイルストーンが付いている課題の数（削除の確認に出す） */
+  issueCount?: number
   onSubmit: (d: { name: string; start: string; due: string; description: string }) => Promise<string | null>
+  onArchive?: () => Promise<string | null>
+  onDelete?: () => Promise<string | null>
   onCancel: () => void
 }) {
-  const [d, setD] = useState({ name: '', start: '', due: '', description: '' })
-  const [busy, setBusy] = useState(false)
+  const editing = !!initial
+  const [d, setD] = useState(initial ?? { name: '', start: '', due: '', description: '' })
+  const [busy, setBusy] = useState<false | 'save' | 'archive' | 'delete'>(false)
   const [err, setErr] = useState<string | null>(null)
+  /** 削除の確認中 */
+  const [confirmDel, setConfirmDel] = useState(false)
   const bad = !d.name.trim() ? '名前を入れてください' : d.start && d.due && d.due < d.start ? '期日が開始日より前です' : null
-  const submit = async () => {
-    if (bad || busy) return
-    setBusy(true)
+  const changed = !initial || d.name !== initial.name || d.start !== initial.start || d.due !== initial.due || d.description !== initial.description
+  const run = async (kind: 'save' | 'archive' | 'delete', f: () => Promise<string | null>) => {
+    if (busy) return
+    setBusy(kind)
     setErr(null)
-    const e = await onSubmit(d)
+    const e = await f()
     setBusy(false)
     if (e) setErr(e)
   }
+  const submit = async () => {
+    if (bad || !changed) return
+    await run('save', () => onSubmit(d))
+  }
   const set = (p: Partial<typeof d>) => setD(x => ({ ...x, ...p }))
+  const title = editing ? 'マイルストーンを編集' : 'マイルストーンを追加'
   return (
-    <Dialog className="add ms" label="マイルストーンを追加" onCancel={onCancel} hold={busy ? 'busy' : d.name || d.description ? 'dirty' : undefined}>
+    <Dialog className="add ms" label={title} onCancel={onCancel} hold={busy ? 'busy' : (editing ? changed : !!(d.name || d.description)) ? 'dirty' : undefined}>
       <form onSubmit={e => { e.preventDefault(); void submit() }}>
-        <h3>マイルストーンを追加</h3>
-        <p className="s">{projectName}に追加します。Backlogにすぐ反映されます。</p>
-        <fieldset className="plain" disabled={busy}>
+        <h3>{title}</h3>
+        <p className="s">{editing ? `${projectName}のマイルストーンです。Backlogにすぐ反映されます。` : `${projectName}に追加します。Backlogにすぐ反映されます。`}</p>
+        <fieldset className="plain" disabled={!!busy || confirmDel}>
           <div className="row">
             <label htmlFor="ms-name">名前<span className="req">*</span></label>
             <input id="ms-name" className="dd" autoFocus maxLength={255} value={d.name} onChange={e => set({ name: e.target.value })} />
@@ -480,13 +497,37 @@ export function MilestoneDialog({ projectName, onSubmit, onCancel }: {
           <div style={{ height: 8 }} />
           {(err || (bad && d.name)) && <div className="formerr" role="alert">{err ?? bad}</div>}
         </fieldset>
-        <div className="ft">
-          <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
-          <button type="submit" className="btn pri" disabled={!!bad || busy}>
-            {busy && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
-            {busy ? '追加しています…' : '追加する'}
-          </button>
-        </div>
+        {confirmDel ? (
+          // 削除は元に戻せないので、もう一度確かめる
+          <div className="ft">
+            <span className="chg bad" role="alert">削除すると元に戻せません。{issueCount ? `付いている課題${issueCount}件からも外れます。` : ''}</span>
+            <button type="button" className="btn" disabled={!!busy} autoFocus onClick={() => setConfirmDel(false)}>やめる</button>
+            <button type="button" className="btn danger" disabled={!!busy} onClick={() => onDelete && void run('delete', onDelete)}>
+              {busy === 'delete' && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+              {busy === 'delete' ? '削除しています…' : '削除する'}
+            </button>
+          </div>
+        ) : (
+          <div className="ft">
+            {editing && (onArchive || onDelete) && (
+              <span className="left">
+                {onArchive && (
+                  <button type="button" className="btn" disabled={!!busy || changed}
+                    title={changed ? '直した内容を保存するか元に戻してから完了にしてください' : 'Backlogでアーカイブにします（Backlogで戻せます）。ガント・大線表には出なくなります'}
+                    onClick={() => void run('archive', onArchive)}>
+                    {busy === 'archive' ? <span className="spin-c sm" style={{ marginLeft: 0 }} /> : <i className="ti ti-archive" />}完了にする
+                  </button>
+                )}
+                {onDelete && <button type="button" className="btn ghost-danger" disabled={!!busy} onClick={() => setConfirmDel(true)}><i className="ti ti-trash" />削除…</button>}
+              </span>
+            )}
+            <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
+            <button type="submit" className="btn pri" disabled={!!bad || !!busy || !changed}>
+              {busy === 'save' && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+              {editing ? (busy === 'save' ? '保存しています…' : '保存する') : (busy === 'save' ? '追加しています…' : '追加する')}
+            </button>
+          </div>
+        )}
       </form>
     </Dialog>
   )

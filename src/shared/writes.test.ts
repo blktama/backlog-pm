@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { encodeForm, patchAllowed, postAllowed, versionPostAllowed } from './writes.ts'
+import { encodeForm, patchAllowed, postAllowed, versionDeleteAllowed, versionPatchAllowed, versionPostAllowed } from './writes.ts'
 
 const ISSUE = '/api/v2/issues/PRJ-12'
 
@@ -110,4 +110,30 @@ test('送る形：配列は同じ名前で並べ、空の配列は名前だけ�
   assert.equal(encodeForm({ assigneeId: '' }), 'assigneeId=')
   assert.equal(encodeForm({ summary: 'a&b=c 日本' }), `summary=${new URLSearchParams({ summary: 'a&b=c 日本' }).toString().slice(8)}`)
   assert.deepEqual(new URLSearchParams(encodeForm({ summary: 'a&b=c', comment: '改行\nあり' })).get('summary'), 'a&b=c')
+})
+
+const VER = '/api/v2/projects/12/versions/34'
+test('マイルストーンの更新：名前があり、許可した項目だけなら通す', () => {
+  assert.equal(versionPatchAllowed(VER, { name: '結合テスト' }), true)
+  assert.equal(versionPatchAllowed(VER, { name: '結合', startDate: '', releaseDueDate: '2027-01-20', description: '説明' }), true)
+  assert.equal(versionPatchAllowed(VER, { name: '結合', archived: 'true' }), true)
+})
+test('マイルストーンの更新：名前なし・不正な値・許可外の項目やパスは通さない', () => {
+  assert.equal(versionPatchAllowed(VER, { releaseDueDate: '2027-01-20' }), false)
+  assert.equal(versionPatchAllowed(VER, { name: '' }), false)
+  assert.equal(versionPatchAllowed(VER, { name: 'a\nb' }), false)
+  assert.equal(versionPatchAllowed(VER, { name: 'a', archived: 'yes' }), false)
+  assert.equal(versionPatchAllowed(VER, { name: 'a', releaseDueDate: '2027/01/20' }), false)
+  assert.equal(versionPatchAllowed(VER, { name: 'a', projectId: '1' }), false)
+  assert.equal(versionPatchAllowed('/api/v2/projects/12/versions', { name: 'a' }), false)
+  assert.equal(versionPatchAllowed('/api/v2/issues/A-1', { name: 'a' }), false)
+  assert.equal(versionPatchAllowed(VER, JSON.parse('{"name":"a","__proto__":{"x":"1"}}')), false)
+})
+test('マイルストーンの削除：1つのマイルストーンのパスで、送る項目がないときだけ通す', () => {
+  assert.equal(versionDeleteAllowed(VER, undefined), true)
+  assert.equal(versionDeleteAllowed(VER, {}), true)
+  assert.equal(versionDeleteAllowed(VER, { name: 'a' }), false)
+  assert.equal(versionDeleteAllowed('/api/v2/projects/12/versions', undefined), false)
+  assert.equal(versionDeleteAllowed('/api/v2/issues/A-1', undefined), false)
+  assert.equal(versionDeleteAllowed('/api/v2/projects/12/versions/34/x', undefined), false)
 })

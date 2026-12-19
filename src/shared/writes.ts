@@ -88,6 +88,23 @@ export function versionPostAllowed(path: string, form: unknown): form is Form {
   return Object.hasOwn(form, 'name') && Object.keys(form).every(k => rule(VERSION, k)?.(form[k]) ?? false)
 }
 
+/** 1つのマイルストーンのパス（/api/v2/projects/ID/versions/ID） */
+const VERSION_ONE = /^\/api\/v2\/projects\/\d{1,12}\/versions\/\d{1,12}$/
+const VERSION_PATCH: Record<string, (v: string | string[]) => boolean> = {
+  ...VERSION,
+  /** 完了（アーカイブ） */
+  archived: v => v === 'true' || v === 'false'
+}
+/** マイルストーンの更新（PATCH /api/v2/projects/ID/versions/ID）として送ってよいか。Backlogの決まりで名前は毎回必須 */
+export function versionPatchAllowed(path: string, form: unknown): form is Form {
+  if (!VERSION_ONE.test(path) || !plain(form)) return false
+  return Object.hasOwn(form, 'name') && Object.keys(form).every(k => rule(VERSION_PATCH, k)?.(form[k]) ?? false)
+}
+/** マイルストーンの削除（DELETE /api/v2/projects/ID/versions/ID）として送ってよいか。送る項目はない */
+export function versionDeleteAllowed(path: string, form: unknown): boolean {
+  return VERSION_ONE.test(path) && (form == null || (plain(form) && Object.keys(form).length === 0))
+}
+
 /** 送る形（application/x-www-form-urlencoded）にする。空の配列は「空にする」として名前だけ送る */
 export function encodeForm(form: Form): string {
   const p = new URLSearchParams()

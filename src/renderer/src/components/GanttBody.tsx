@@ -5,7 +5,7 @@ import { shortKey } from '../lib/names.ts'
 import { offCols, PPD, type Range, type Zoom } from '../lib/timeline.ts'
 import { actualSpan, bizDays, forecast, planSpan, slip } from '../lib/bars.ts'
 import type { Row } from '../lib/tree.ts'
-import type { Issue, Priority } from '../lib/types.ts'
+import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import { diffCell, isCustomCol, type ColId } from '../lib/columns.ts'
 import { kidsOf } from '../lib/rollup.ts'
 import type { Edge, Kind } from '../lib/shift.ts'
@@ -110,6 +110,12 @@ interface Props {
   onOpenIssue?: (issue: Issue) => void
   /** 課題の編集画面を開く（キー・件名・バーのダブルクリック） */
   onEdit?: (issue: Issue) => void
+  /** マイルストーンの編集画面を開く（見出しのダブルクリック・右クリック・鉛筆） */
+  onEditMs?: (m: Milestone) => void
+  /** マイルストーンの見出しの◆を押した（ドラッグで期日を動かす） */
+  onMsDown?: (e: React.PointerEvent, m: Milestone) => void
+  /** ◆をドラッグ中：そのマイルストーンと、動かした先の期日 */
+  msDrag?: { projectKey: string; id: number; day: Day } | null
 }
 
 /** その場で編集できる列 */
@@ -268,14 +274,22 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     }
     if (top + h < y0 || top > y1) return
     if (r.kind === 'ms') {
-      const due = r.milestone?.due ? toDay(r.milestone.due) : null
+      const m = r.milestone
+      const dragging = m && p.msDrag && p.msDrag.id === m.id && p.msDrag.projectKey === m.projectKey ? p.msDrag : null
+      const due = dragging ? dragging.day : m?.due ? toDay(m.due) : null
       rowEls.push(
         <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw, height: h }}>
           <div className="cols">
             <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
               <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
             </div>
-            <div className="c name" style={{ width: cols.slice(1).reduce((a, c) => a + c.width, 0) }}>
+            <div className="c name" style={{ width: cols.slice(1).reduce((a, c) => a + c.width, 0) }}
+              onDoubleClick={m && p.onEditMs ? () => p.onEditMs!(m) : undefined}
+              onContextMenu={m && p.onEditMs ? e => { e.preventDefault(); p.onEditMs!(m) } : undefined}>
+              {m && p.onEditMs && (
+                <i className="ti ti-pencil opn msed" role="button" tabIndex={0} title="マイルストーンを編集（名前・日付・説明・完了・削除）"
+                  onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); p.onEditMs!(m) }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p.onEditMs!(m) } }} />
+              )}
               {r.milestone ? (
                 <>
                   <span style={{ color: 'var(--ms)' }}>◆</span>&nbsp; {r.milestone.name}
@@ -289,7 +303,13 @@ export const GanttBody = memo(function GanttBody(p: Props) {
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
-            {due !== null && <div className="dia" style={{ left: x(due) + ppd / 2 - 5, top: h / 2 - 5 }} />}
+            {due !== null && (
+              <div className={`dia ${p.onMsDown ? 'grab' : ''} ${dragging ? 'on' : ''}`} style={{ left: x(due) + ppd / 2 - 5, top: h / 2 - 5 }}
+                title={p.onMsDown ? 'ドラッグで期日を動かす（ダブルクリックで編集）' : undefined}
+                onPointerDown={m && p.onMsDown ? e => p.onMsDown!(e, m) : undefined}
+                onDoubleClick={m && p.onEditMs ? () => p.onEditMs!(m) : undefined} />
+            )}
+            {dragging && <div className="msdate" style={{ left: x(dragging.day) + ppd / 2 + 10, top: h / 2 - 9 }}>期日 {fmtMD(dragging.day)}</div>}
           </div>
         </div>
       )

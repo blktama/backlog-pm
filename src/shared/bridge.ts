@@ -16,7 +16,7 @@ export type ApiErrorKind = 'net' | 'auth' | 'perm' | 'notfound' | 'limit' | 'inp
 export interface ApiError { kind: ApiErrorKind; status?: number; message: string }
 export type ApiResult<T = unknown> = { ok: true; data: T } | { ok: false; error: ApiError }
 
-export type Method = 'GET' | 'PATCH' | 'POST'
+export type Method = 'GET' | 'PATCH' | 'POST' | 'DELETE'
 export type Query = Record<string, string | number | (string | number)[]>
 
 /** GitHubのリリースにある新しい版 */

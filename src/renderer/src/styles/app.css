@@ -1020,3 +1020,18 @@ html.link-drag,html.link-drag *{cursor:crosshair!important}
 .mprsz{position:absolute;top:0;bottom:0;right:-4px;width:8px;cursor:col-resize;z-index:3}
 .mprsz:hover,.mprsz:active{background:linear-gradient(90deg,transparent 3px,var(--accent) 3px 5px,transparent 5px)}
 .mpr.kid .nmk.lnk{cursor:pointer}.mpr.kid .nmk.lnk:hover{color:var(--accent);text-decoration:underline}
+.dlg .ft .left{margin-right:auto;display:flex;gap:8px}
+.btn.danger{background:var(--err);border-color:var(--err);color:#fff}
+.btn.danger:hover{filter:brightness(1.05)}
+.btn.ghost-danger{color:var(--err)}
+.btn.ghost-danger:hover{background:color-mix(in srgb,var(--err) 10%,transparent);border-color:color-mix(in srgb,var(--err) 40%,var(--line))}
+/* ガントのマイルストーンの見出し：鉛筆はマウスを乗せたときだけ。◆はドラッグで期日を動かす */
+.rw.ms .c.name{position:relative}
+.rw.ms:not(:hover) .msed{display:none}
+.rw.ms .msed{--rb:var(--ms-bg,var(--panel))}
+.rw.ms .dia.grab{cursor:ew-resize;z-index:2}
+.rw.ms .dia.grab:hover,.rw.ms .dia.on{box-shadow:0 0 0 3px color-mix(in srgb,var(--ms) 30%,transparent)}
+.msdate{position:absolute;font-size:11px;line-height:18px;padding:0 6px;border-radius:4px;background:var(--ink,#222);color:#fff;white-space:nowrap;pointer-events:none;z-index:3}
+.mpc.mnm .mped{margin-left:auto;cursor:pointer;border-radius:4px;padding:2px}
+.mpr:not(:hover) .mped{visibility:hidden}
+.mpc.mnm .mped:hover{color:var(--tx);background:var(--hover)}

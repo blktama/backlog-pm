@@ -25,7 +25,8 @@ function shiftByProject(issues: Issue[], keys: string[], edge: Edge, n: number, 
     planShift(issues.filter(i => i.projectKey === pk), keys.filter(k => pkOf(k) === pk), edge, n, unit, alone))
 }
 
-export type Toast = { id: number; text: string; undo?: Edit[]; file?: string; err?: boolean }
+/** undoFn：課題の日付以外（マイルストーンなど）を戻すとき */
+export type Toast = { id: number; text: string; undo?: Edit[]; undoFn?: () => void; file?: string; err?: boolean }
 
 export interface EditOpts {
   /** 編集の対象になるプロジェクト（ずらすときの子・後続もこの中で探す） */
@@ -110,7 +111,7 @@ export function useIssueEdit(o: EditOpts) {
   useEffect(() => {
     // 保存中は数えない（保存が終わってから取り消しを押せるように）
     if (!toast || toastHold || save?.running) return
-    const t = setTimeout(() => setToast(null), toast.undo || toast.file ? 8000 : 3000)
+    const t = setTimeout(() => setToast(null), toast.undo || toast.undoFn || toast.file ? 8000 : 3000)
     return () => clearTimeout(t)
   }, [toast, toastHold, save?.running])
   const deny = (key: string) => {
@@ -147,6 +148,10 @@ export function useIssueEdit(o: EditOpts) {
     setToast(null)
   }, [failedCount])
   const undo = () => {
+    if (toast?.undoFn) {
+      toast.undoFn()
+      return
+    }
     if (!toast?.undo) return
     useData.getState().writeEdits(toast.undo)
     nudgeRef.current = null
@@ -807,7 +812,7 @@ export function useIssueEdit(o: EditOpts) {
         <div key={toast.id} className={`toast ${save || showBar ? 'up' : ''}`} role="status" onMouseEnter={() => setToastHold(true)} onMouseLeave={() => setToastHold(false)}>
           {toast.err ? <span className="ngc"><i className="ti ti-exclamation-mark" /></span> : <span className="okc"><i className="ti ti-check" /></span>}
           {toast.text}
-          {toast.undo && <button type="button" onClick={undo}>取り消し</button>}
+          {(toast.undo || toast.undoFn) && <button type="button" onClick={undo}>取り消し</button>}
           {toast.file && (
             <>
               <button type="button" onClick={() => void window.bpm?.openFile(toast.file!)}>開く</button>

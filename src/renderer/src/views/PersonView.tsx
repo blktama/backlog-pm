@@ -15,6 +15,7 @@ import { MAC, keyLabel } from '../store/mode.ts'
 import { useUi } from '../store/ui.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
+import { useMilestoneEdit } from './useMilestoneEdit.tsx'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
 import { buildRows, NO_FILTERS, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
@@ -225,6 +226,9 @@ export function PersonView({ name }: { name: string }) {
     menuOpen: false, urlOf,
     addedNote: i => (i.assignee !== name ? `（${i.assignee ? '担当がほかの人' : '担当が未設定'}なので、ここには出ません）` : i.parentKey ? '（親の課題はこの画面では子で見るので、親の行は出なくなります）' : '')
   })
+  // マイルストーンの編集（課題と同じく、読み込み中・失敗のあとは変えない。キーの形でプロジェクトを渡す）
+  const msEd = useMilestoneEdit({ setToast: ed.setToast, ppd, projectName: pk => info.get(pk)?.name ?? pk, lockOf: pk => ed.lockOf(`${pk}-0`) })
+
 
   // AI相談：この人が担当している課題（全プロジェクト）を対象に。会話は人ごとに分ける
   const ai = useAiSide({
@@ -294,6 +298,9 @@ export function PersonView({ name }: { name: string }) {
               onReveal={ai.onReveal}
               onToggleSelect={toggleSelect}
               onToggleCollapse={toggleCollapse}
+              onEditMs={msEd.onEditMs}
+              onMsDown={msEd.onMsDown}
+              msDrag={msEd.msDrag}
               {...ed.body}
             />}
           </div>
@@ -302,6 +309,7 @@ export function PersonView({ name }: { name: string }) {
         {ai.panel}
       </div>
       {ed.layers}
+      {msEd.layer}
     </main>
   )
 }

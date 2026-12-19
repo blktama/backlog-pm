@@ -10,6 +10,7 @@ import { PersonPanel } from '../components/PersonPanel.tsx'
 import { useAiPrefs } from '../store/ai.ts'
 import { useAiSide } from './useAiSide.tsx'
 import { useJump } from '../store/jump.ts'
+import { useMilestoneEdit } from './useMilestoneEdit.tsx'
 import { CondMenu, MilestoneDialog, SaveViewPop, type CondKind } from '../components/Edit.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { useUi, DEFAULT_GANTT, type FilterId } from '../store/ui.ts'
@@ -425,6 +426,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jump, projectKey, jumpReady, hasRows])
   const setToast = ed.setToast
+  // マイルストーンの編集（課題と同じく、読み込み中・失敗のあとは変えない。キーの形でプロジェクトを渡す）
+  const msEd = useMilestoneEdit({ setToast, ppd, projectName: () => project.name, lockOf: pk => ed.lockOf(`${pk}-0`) })
   const pickData = ed.dataOf(projectKey)
   const canEdit = !readOnly && !!pickData
   const stable = useMemo(() => ({
@@ -673,6 +676,9 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             onReveal={ai.onReveal}
             onToggleSelect={stable.toggleSelect}
             onToggleCollapse={stable.toggleCollapse}
+            onEditMs={msEd.onEditMs}
+            onMsDown={msEd.onMsDown}
+            msDrag={msEd.msDrag}
             {...ed.body}
           />}
         </div>
@@ -738,6 +744,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       )}
 
       {ed.layers}
+      {msEd.layer}
       {addingMs && (
         <MilestoneDialog projectName={project.name} onCancel={() => setAddingMs(false)} onSubmit={async d => {
           const r = await createMilestone(projectKey, d)

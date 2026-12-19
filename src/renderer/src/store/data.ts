@@ -954,6 +954,60 @@ export async function createMilestone(projectKey: string, d: { name: string; sta
   return { ok: true }
 }
 
+/** マイルストーンの変更：名前・日付・説明の更新、完了（アーカイブ）、削除 */
+export type MilestoneChange =
+  | { kind: 'edit'; name: string; start: string; due: string; description: string }
+  | { kind: 'archive' }
+  | { kind: 'delete' }
+
+/**
+ * マイルストーンを変えてBacklogにすぐ反映する（登録外のプロジェクトのものも）。
+ * 完了・削除したものは一覧から外す。削除したものは課題からも外す（Backlogも課題から外す）
+ */
+export async function changeMilestone(m: Milestone, c: MilestoneChange): Promise<{ ok: true } | { ok: false; error: ApiError }> {
+  const st = get()
+  const p = st.projects.find(x => x.key === m.projectKey) ?? st.ext.projects.find(x => x.key === m.projectKey)
+  if (!p) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
+  let next: Milestone | null = m
+  if (c.kind === 'edit') {
+    const name = c.name.trim()
+    if (!name || /[\r\n]/.test(name) || name.length > 255) return { ok: false, error: { kind: 'input', message: '名前を1行で入れてください' } }
+    if (c.start && c.due && c.start > c.due) return { ok: false, error: { kind: 'input', message: '期日が開始日より前です' } }
+    next = { ...m, name, start: c.start || null, due: c.due || null, description: c.description.trim() }
+  } else next = null
+  if (!DEMO) {
+    const origin = st.spaces.find(s => s.host === p.host)?.origin ?? ''
+    if (p.id == null || !origin) return { ok: false, error: { kind: 'other', message: 'プロジェクトの情報を読み込めていません' } }
+    const path = `/api/v2/projects/${p.id}/versions/${m.id}`
+    try {
+      if (c.kind === 'delete') await call(origin, path, undefined, undefined, 'DELETE')
+      else {
+        // 完了（アーカイブ）でも日付・説明を今の値のまま送る（省いた項目の扱いに頼らない）。空の日付・説明は「消す」として送る
+        const n = next ?? m
+        const form: Form = { name: n.name, startDate: n.start ?? '', releaseDueDate: n.due ?? '', description: n.description ?? '' }
+        if (c.kind === 'archive') form.archived = 'true'
+        const raw = await call<BVersion>(origin, path, undefined, form, 'PATCH')
+        // 画面にはBacklogが返した値を出す（送った値どおりに変わらなかったときも食い違わないように）。アーカイブ済みなら一覧から外れる
+        next = toMilestones([raw], m.projectKey)[0] ?? null
+      }
+    } catch (e) {
+      const error = asError(e)
+      if (error.kind === 'net') return { ok: false, error: { ...error, message: '通信が切れました。反映されている場合があるので、再取得して確かめてください' } }
+      return { ok: false, error }
+    }
+  }
+  // 次の差分の再取得で古いマイルストーンに戻らないよう、使い回しを捨てる
+  metaCache.delete(m.projectKey)
+  const swap = (list: Milestone[]) => list.flatMap(x => (x.id !== m.id || x.projectKey !== m.projectKey ? [x] : next ? [next] : []))
+  const unlink = (list: Issue[]) => (c.kind === 'delete' ? list.map(i => (i.projectKey === m.projectKey && i.milestoneId === m.id ? { ...i, milestoneId: null } : i)) : list)
+  set(s => ({
+    milestones: swap(s.milestones),
+    issues: unlink(s.issues),
+    ext: { ...s.ext, milestones: s.ext.milestones ? swap(s.ext.milestones) : s.ext.milestones, issues: unlink(s.ext.issues) }
+  }))
+  return { ok: true }
+}
+
 // ───── 課題の編集（編集画面。開くたびにBacklogから読み直し、変えた項目だけを送る） ─────
 
 export interface Choice { id: number; name: string }

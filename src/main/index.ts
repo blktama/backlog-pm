@@ -3,7 +3,7 @@ import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { addSpace, api, listSpaces, removeSpace } from './backlog'
 import { fontData, openFile, renderFile, saveFile, showFile } from './files'
-import { patchAllowed, postAllowed, versionPostAllowed } from '../shared/writes'
+import { patchAllowed, postAllowed, versionDeleteAllowed, versionPatchAllowed, versionPostAllowed } from '../shared/writes'
 import { applyUpdate, checkUpdate, cleanupUpdate, prepareUpdate } from './update'
 import { aiCancel, aiCheck, aiRespond, aiSetModel, aiSignIn, aiSignInCancel, aiSignOut, aiStatus, aiWelcomed } from './ai'
 import { USAGE_URL } from '../shared/ai'
@@ -92,11 +92,17 @@ ipcMain.handle('bpm:showFile', (_e, path: string) => showFile(String(path)))
 ipcMain.handle('bpm:fontData', (_e, urls: unknown) =>
   fontData(Array.isArray(urls) ? urls.map(String) : [], join(__dirname, '../renderer'), DEV_URL))
 ipcMain.handle('bpm:api', (_e, origin: string, method, path: string, query, form) => {
-  // 画面から書き込めるのは課題の更新・追加と、マイルストーンの追加だけ。項目と値の形は writes.ts で確かめる
+  // 画面から書き込めるのは課題の更新・追加と、マイルストーンの追加・更新・削除だけ。項目と値の形は writes.ts で確かめる
   // （画面側に不具合があっても他を書き換えないように）
   const q = query && typeof query === 'object' ? query : {}
+  if (method === 'DELETE') {
+    if (!versionDeleteAllowed(String(path), form)) return { ok: false, error: { kind: 'input', message: '書き込めない内容です' } }
+    return api(String(origin), 'DELETE', String(path), {})
+  }
   if (method === 'PATCH' || method === 'POST') {
-    const ok = method === 'PATCH' ? patchAllowed(String(path), form) : postAllowed(String(path), form) || versionPostAllowed(String(path), form)
+    const ok = method === 'PATCH'
+      ? patchAllowed(String(path), form) || versionPatchAllowed(String(path), form)
+      : postAllowed(String(path), form) || versionPostAllowed(String(path), form)
     if (!ok) return { ok: false, error: { kind: 'input', message: '書き込めない内容です' } }
     return api(String(origin), method, String(path), {}, form)
   }

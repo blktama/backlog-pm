@@ -17,6 +17,8 @@ import type { Project } from '../lib/types.ts'
 import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
 import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { useJump } from '../store/jump.ts'
+import { useMilestoneEdit } from './useMilestoneEdit.tsx'
+import type { Toast } from './useIssueEdit.tsx'
 
 /** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行（一覧しやすいよう詰める） */
 const RH = 32, KH = 24, PH = 64
@@ -279,13 +281,19 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       const { p } = l
       const isOpen = open.has(l.id)
       const canOpen = one && p.items.length > 0
+      // この行のマイルストーン（編集できる）
+      const pm = msOf(p.id)
       return (
         <div key={l.id} className={`mpr ${l.indent ? 'sub' : ''} ${one ? hlCls(p.ms, p.id) : ''}`} style={{ height: RH }}>
           <div className="mpc mnm">
             {canOpen
               ? <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />
               : <i className="ti ti-chevron-right" style={{ visibility: 'hidden' }} />}
-            <b className={p.id == null ? 'none' : ''} title={p.name}>{p.name}</b>
+            <b className={p.id == null ? 'none' : ''} title={p.name} onDoubleClick={pm ? () => msEd.onEditMs(pm) : undefined}>{p.name}</b>
+            {pm && (
+              <i className="ti ti-pencil mped" role="button" tabIndex={0} title="マイルストーンを編集（名前・日付・説明・完了・削除）"
+                onClick={() => msEd.onEditMs(pm)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); msEd.onEditMs(pm) } }} />
+            )}
           </div>
           {!one && <div className="mpc mper">{period(p.start, p.end)}</div>}
           <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
@@ -322,6 +330,22 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const mainRef = useRef<HTMLElement>(null)
   const [outMenu, setOutMenu] = useState<HTMLElement | null>(null)
   const [done, setDone] = useState<{ id: number; path: string | null } | null>(null)
+  // マイルストーンの編集（工程の行の鉛筆・名前のダブルクリック）。結果はトーストで知らせる
+  const [msToast, setMsToast] = useState<Toast | null>(null)
+  useEffect(() => {
+    if (!msToast) return
+    const t = setTimeout(() => setMsToast(null), 4000)
+    return () => clearTimeout(t)
+  }, [msToast])
+  const msEd = useMilestoneEdit({
+    setToast: setMsToast, ppd: 1,
+    projectName: pk => projects.find(p => p.key === pk)?.name ?? pk,
+    lockOf: pk => {
+      const l = useData.getState().load[pk]
+      return l?.error ? 'Backlogから読み込めなかったので、今は変更できません。右上の再取得を押してください' : l?.state !== 'ok' ? '読み込みが終わるまで変更できません' : null
+    }
+  })
+  const msOf = (id: Phase['id']) => (one && typeof id === 'number' ? milestones.find(m => m.projectKey === one.key && m.id === id) ?? null : null)
   /** 出力中（PDF・画像は作るのに少しかかる。二重に押されないように） */
   const [busy, setBusy] = useState(false)
   const title = one ? one.name : '全プロジェクト'
@@ -487,6 +511,13 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       {saveV && (
         <SaveViewPop x={saveV.x} y={saveV.y} anchor={saveV.anchor} current={curView} note="出すプロジェクト・期間・区切り・イナズマ線を"
           onClose={() => setSaveV(null)} onSave={name => { savePlanView(name); setSaveV(null) }} />
+      )}
+      {msEd.layer}
+      {msToast && !done && (
+        <div key={msToast.id} className="toast" role="status">
+          {msToast.err ? <span className="ngc"><i className="ti ti-exclamation-mark" /></span> : <span className="okc"><i className="ti ti-check" /></span>}
+          {msToast.text}
+        </div>
       )}
       {done && (
         <div key={done.id} className="toast" role="status">
