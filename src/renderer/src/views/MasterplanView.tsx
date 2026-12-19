@@ -338,12 +338,15 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       // この行のマイルストーン（編集できる）
       const pm = msOf(p.id)
       return (
-        <div key={l.id} className={`mpr ${l.indent ? 'sub' : ''} ${one ? hlCls(p.ms, p.id) : ''}`} style={{ height: RH }}>
+        <div key={l.id} className={`mpr ${l.indent ? 'sub' : ''} ${pm ? 'msr' : ''} ${one ? hlCls(p.ms, p.id) : ''}`} style={{ height: RH }}>
           <div className="mpc mnm">
             {canOpen
               ? <i className={`ti ti-chevron-${isOpen ? 'down' : 'right'} tog`} role="button" aria-label={isOpen ? '課題をたたむ' : '課題を開く'} onClick={() => toggle(l.id)} />
               : <i className="ti ti-chevron-right" style={{ visibility: 'hidden' }} />}
+            {/* マイルストーンの行はガントの見出しと同じく「◆ 名前　期日 M/D」 */}
+            {pm && <span className="msd" aria-hidden="true">◆</span>}
             <b className={p.id == null ? 'none' : ''} title={p.name} onDoubleClick={pm ? () => msEd.onEditMs(pm) : undefined}>{p.name}</b>
+            {pm && <span className="msdue">{p.due != null ? `期日 ${fmtMD(p.due)}` : '期日なし'}</span>}
             {pm && (
               <i className="ti ti-pencil mped" role="button" tabIndex={0} title="マイルストーンを編集（名前・日付・説明・完了・削除）"
                 onClick={() => msEd.onEditMs(pm)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); msEd.onEditMs(pm) } }} />

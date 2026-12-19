@@ -129,7 +129,7 @@ function byMilestone(issues: Issue[], milestones: Milestone[]): Map<number | nul
   return byMs
 }
 
-/** 工程の一覧（期日の早い順、マイルストーンなしは最後）。課題がひとつもない工程は期日だけで出す */
+/** 工程の一覧（ガントと同じく期日の早い順。期日のない工程はその後ろ、マイルストーンなしは最後）。課題がひとつもない工程は期日だけで出す */
 export function buildPhases(issues: Issue[], milestones: Milestone[], today: Day): Phase[] {
   const byMs = byMilestone(issues, milestones)
   const out: Phase[] = []
@@ -137,7 +137,8 @@ export function buildPhases(issues: Issue[], milestones: Milestone[], today: Day
     const p = makePhase(m.id, m.name, byMs.get(m.id) ?? [], today, m)
     if (p) out.push(p)
   }
-  out.sort((a, b) => a.end - b.end || a.start - b.start)
+  // 期日で並べる（課題の予定が期日を越えていても順番は変えない。2026-12-19）。期日がなければ終わりの早い順
+  out.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || a.end - b.end || a.start - b.start)
   const loose = byMs.get(null)
   if (loose?.length) {
     const p = makePhase(null, 'マイルストーンなし', loose, today)

@@ -130,3 +130,18 @@ test('イナズマ線：済んだ課題と、まだ始まらない課題だけ�
   ], [m], T)
   assert.equal(p.at, T + 0.5)
 })
+
+test('工程の並び：期日の早い順（課題の予定が期日を越えても順番は変えない）', () => {
+  const ms: Milestone[] = [
+    { id: 1, projectKey: 'K', name: 'A', due: '2027-05-31' },
+    { id: 2, projectKey: 'K', name: 'B', due: '2027-03-31' },
+    { id: 3, projectKey: 'K', name: 'C', due: null }
+  ]
+  const ph = buildPhases([
+    is('K-1', { milestoneId: 1, start: '2027-01-04', due: '2027-05-20' }),
+    // B の課題は期日を越えて6月まで
+    is('K-2', { milestoneId: 2, start: '2026-08-03', due: '2027-06-30' }),
+    is('K-3', { milestoneId: 3, start: '2027-01-04', due: '2027-01-29' })
+  ], ms, T)
+  assert.deepEqual(ph.map(p => p.name), ['B', 'A', 'C'])
+})
