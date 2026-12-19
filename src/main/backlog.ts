@@ -145,7 +145,8 @@ export async function addSpace(url: string, apiKey: string): Promise<ApiResult<S
   const origin = normalizeOrigin(url)
   if (!origin) return fail('input', 'スペースのURLを確認してください（例：example.backlog.jp）')
   const key = apiKey.trim()
-  if (!/^[A-Za-z0-9]{20,}$/.test(key)) return fail('input', 'APIキーの形式が正しくありません')
+  // 英数字のほか、新しい形式（backlog_pak_… のように _ や - を含む）も通す。本物かどうかは直後の問い合わせで確かめる
+  if (!/^[A-Za-z0-9_.-]{20,}$/.test(key)) return fail('input', 'APIキーの形式が正しくありません')
   if (!(await safeStorage.isAsyncEncryptionAvailable())) return fail('other', 'このPCではAPIキーを暗号化して保存できません')
   const me = await request<{ id: number; name: string }>(origin, key, 'GET', '/api/v2/users/myself')
   if (!me.ok) return me
