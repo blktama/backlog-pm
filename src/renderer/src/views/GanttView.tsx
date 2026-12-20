@@ -429,7 +429,10 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       const l = (byLevel[levelOf(r)] ??= [])
       if (name && !l.includes(name)) l.push(name)
     }
-    return byLevel.map(l => l.join('・') || '見出し')
+    const out = byLevel.map(l => l.join('・') || '見出し')
+    // 子を持つ課題があれば、最後の段に「親課題」（見出しは全部開いて、親課題は閉じたまま）。区分がないプロジェクトでも親子で開け閉めできるように
+    if (allRows.some(r => r.kind === 'issue' && r.childCount > 0)) out.push('親課題')
+    return out
   }, [allRows, groupers])
   // 大線表から課題を押して来たとき：課題が読み込めて初期位置を合わせたあとに、その課題を選んで見える位置へ
   const jump = useJump(s => s.to)
