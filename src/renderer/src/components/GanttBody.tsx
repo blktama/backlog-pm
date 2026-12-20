@@ -268,6 +268,28 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     else lateMarks.set(a.succ, { x: a.mx, y: a.my, preds: [a.pred] })
   }
 
+  /** 閉じているまとめ（区分・親課題）の帯：大線表と同じ。予定の範囲・済んだ分・マイルストーンの期日を越えた分 */
+  const sumBand = (list: Issue[], sp: { start: Day; end: Day }, label: string) => {
+    // 閉じているときは大線表と同じまとめの帯：予定の範囲・済んだ分・マイルストーンの期日を越えた分
+    const pr = progressOf(list)
+    const at = pr >= 1 ? sp.end + 1 : sp.start > today ? sp.start : earnedDay(list, today) ?? zigDay(sp.start, sp.end, pr, today)
+    const fill = Math.max(0, Math.min(x(at), x(sp.end + 1)) - x(sp.start))
+    const ovs: { from: Day; to: Day }[] = []
+    for (const i of list) {
+      const d = p.gaps?.over.get(i.key), ps = planSpan(i)
+      if (d !== undefined && ps && ps.end > d) ovs.push({ from: Math.max(d + 1, ps.start), to: ps.end })
+    }
+    ovs.sort((a, b) => a.from - b.from)
+    const mg: { from: Day; to: Day }[] = []
+    for (const o of ovs) { const l = mg.at(-1); if (l && o.from <= l.to + 1) l.to = Math.max(l.to, o.to); else mg.push({ ...o }) }
+    return (
+      <>
+        <div className="gsum" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}　済み ${Math.round(pr * 100)}%`} />
+        {fill > 0 && <div className="gsum pg" style={{ left: x(sp.start), width: fill, borderRadius: pr >= 1 ? 4 : undefined }} />}
+        {mg.map(o => <div key={o.from} className="gsum ov" style={{ left: x(o.from), width: w(o.from, o.to) }} title="マイルストーンの期日を越えて予定が引かれています" />)}
+      </>
+    )
+  }
   const rowEls: ReactNode[] = []
   rows.forEach((r, i) => {
     const top = layout.tops[i], h = layout.hs[i]
@@ -352,27 +374,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
           </div>
           <div className="tl" style={{ width: tw }}>
             {sp && !r.collapsed && <div className="b p par gb" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${r.label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}`} />}
-            {sp && r.collapsed && (() => {
-              // 閉じているときは大線表と同じまとめの帯：予定の範囲・済んだ分・マイルストーンの期日を越えた分
-              const pr = progressOf(r.issues)
-              const at = pr >= 1 ? sp.end + 1 : sp.start > today ? sp.start : earnedDay(r.issues, today) ?? zigDay(sp.start, sp.end, pr, today)
-              const fill = Math.max(0, Math.min(x(at), x(sp.end + 1)) - x(sp.start))
-              const ovs: { from: Day; to: Day }[] = []
-              for (const i of r.issues) {
-                const d = p.gaps?.over.get(i.key), ps = planSpan(i)
-                if (d !== undefined && ps && ps.end > d) ovs.push({ from: Math.max(d + 1, ps.start), to: ps.end })
-              }
-              ovs.sort((a, b) => a.from - b.from)
-              const mg: { from: Day; to: Day }[] = []
-              for (const o of ovs) { const l = mg.at(-1); if (l && o.from <= l.to + 1) l.to = Math.max(l.to, o.to); else mg.push({ ...o }) }
-              return (
-                <>
-                  <div className="gsum" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${r.label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}　済み ${Math.round(pr * 100)}%`} />
-                  {fill > 0 && <div className="gsum pg" style={{ left: x(sp.start), width: fill, borderRadius: pr >= 1 ? 4 : undefined }} />}
-                  {mg.map(o => <div key={o.from} className="gsum ov" style={{ left: x(o.from), width: w(o.from, o.to) }} title="マイルストーンの期日を越えて予定が引かれています" />)}
-                </>
-              )
-            })()}
+            {sp && r.collapsed && sumBand(r.issues, sp, r.label)}
           </div>
         </div>
       )
@@ -392,7 +394,9 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     if (ps) {
       // 予定の色は状態の色（Backlogと同じ）
       const cls = parent ? 'b p par' : p.overlay ? 'b po' : 'b p'
-      bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end), ...planStyle(is) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
+      const kl = parent && r.collapsed ? r.kids : undefined
+      if (kl?.length) bars.push(<span key="p" onMouseEnter={onBar} onMouseLeave={() => setTip(null)}>{sumBand(kl, ps, is.summary)}</span>)
+      else bars.push(<div key="p" className={cls} style={{ left: x(ps.start), width: w(ps.start, ps.end), ...planStyle(is) }} onMouseEnter={onBar} onMouseLeave={() => setTip(null)} />)
       // マイルストーンの期日を越えた部分は色を変える（期日の翌日〜期限）
       const od = parent ? undefined : p.gaps?.over.get(is.key)
       if (od !== undefined && od < ps.end) {

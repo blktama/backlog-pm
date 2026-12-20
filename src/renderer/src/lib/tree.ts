@@ -55,6 +55,8 @@ export type Row =
       est: number | null
       act: number | null
       sum: boolean
+      /** 親なら、表示対象の子（閉じたときのまとめの帯に使う） */
+      kids?: Issue[]
     }
 
 export interface BuildOptions {
@@ -168,7 +170,7 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
       const kids = (children.get(p.key) ?? []).filter(ok).sort(cmp)
       if (!ok(p) && kids.length === 0) continue
       const collapsed = o.collapsed.has(p.key)
-      block.push({ kind: 'issue', issue: p, depth: 0, childCount: kids.length, collapsed, dim: !ok(p), ...hours(p) })
+      block.push({ kind: 'issue', issue: p, depth: 0, childCount: kids.length, collapsed, dim: !ok(p), ...hours(p), ...(kids.length ? { kids } : {}) })
       if (!collapsed) for (const k of kids) block.push({ kind: 'issue', issue: k, depth: 1, childCount: 0, collapsed: false, dim: false, ...hours(k) })
     }
     return block
