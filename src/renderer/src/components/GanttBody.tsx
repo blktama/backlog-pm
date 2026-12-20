@@ -9,6 +9,7 @@ import type { Gaps } from '../lib/gaps.ts'
 import type { Issue, Milestone, Priority } from '../lib/types.ts'
 import { diffCell, isCustomCol, type ColId } from '../lib/columns.ts'
 import { kidsOf } from '../lib/rollup.ts'
+import { earnedDay, progressOf, zigDay } from '../lib/masterplan.ts'
 import type { Edge, Kind } from '../lib/shift.ts'
 
 /** 行の高さ（モックと同じ） */
@@ -198,6 +199,8 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     }
     return out
   }, [rows, p.hlMs])
+  // まとめの行（マイルストーン・区分）にも強調を付ける（閉じていてもどこが当たるか分かるように）
+  const hlCls = (hit: boolean) => (p.hlMs == null ? '' : hit ? 'mshl' : 'msdim')
   const [tip, setTip] = useState<{ issue: Issue; x: number; y: number } | null>(null)
   // 選んだ課題からたどれる先行・後続（たどった先も。表示中の課題の中で）。選んだ課題自身も含む。つながりがなければ null
   const links = useMemo(() => {
@@ -292,7 +295,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       const dragging = m && p.msDrag && p.msDrag.id === m.id && p.msDrag.projectKey === m.projectKey ? p.msDrag : null
       const due = dragging ? dragging.day : m?.due ? toDay(m.due) : null
       rowEls.push(
-        <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''}`} data-ms={r.id} style={{ top, width: tableW + tw, height: h }}>
+        <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''} ${hlCls(r.milestone?.id === p.hlMs)}`} data-ms={r.id} style={{ top, width: tableW + tw, height: h }}>
           <div className="cols">
             <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
               <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />
@@ -334,7 +337,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       const sps = r.issues.map(planSpan).filter(x => x != null)
       const sp = sps.length ? { start: Math.min(...sps.map(x => x.start)), end: Math.max(...sps.map(x => x.end)) } : null
       rowEls.push(
-        <div key={r.id} className={`rw grp ${r.depth ? 'grp2' : ''}`} style={{ top, width: tableW + tw }}>
+        <div key={r.id} className={`rw grp ${r.depth ? 'grp2' : ''} ${hlCls(r.issues.some(i => i.milestoneId === p.hlMs))}`} style={{ top, width: tableW + tw }}>
           <div className="cols">
             <div className="c" style={{ width: cols[0].width, textAlign: 'center' }}>
               {!r.depth && <i className={`ti ti-chevron-${r.collapsed ? 'right' : 'down'} tog`} style={{ color: 'var(--tx3)' }} onClick={() => p.onToggleCollapse(r.id)} />}
@@ -348,7 +351,28 @@ export const GanttBody = memo(function GanttBody(p: Props) {
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
-            {sp && <div className="b p par gb" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${r.label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}`} />}
+            {sp && !r.collapsed && <div className="b p par gb" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${r.label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}`} />}
+            {sp && r.collapsed && (() => {
+              // 閉じているときは大線表と同じまとめの帯：予定の範囲・済んだ分・マイルストーンの期日を越えた分
+              const pr = progressOf(r.issues)
+              const at = pr >= 1 ? sp.end + 1 : sp.start > today ? sp.start : earnedDay(r.issues, today) ?? zigDay(sp.start, sp.end, pr, today)
+              const fill = Math.max(0, Math.min(x(at), x(sp.end + 1)) - x(sp.start))
+              const ovs: { from: Day; to: Day }[] = []
+              for (const i of r.issues) {
+                const d = p.gaps?.over.get(i.key), ps = planSpan(i)
+                if (d !== undefined && ps && ps.end > d) ovs.push({ from: Math.max(d + 1, ps.start), to: ps.end })
+              }
+              ovs.sort((a, b) => a.from - b.from)
+              const mg: { from: Day; to: Day }[] = []
+              for (const o of ovs) { const l = mg.at(-1); if (l && o.from <= l.to + 1) l.to = Math.max(l.to, o.to); else mg.push({ ...o }) }
+              return (
+                <>
+                  <div className="gsum" style={{ left: x(sp.start), width: w(sp.start, sp.end) }} title={`${r.label}　${fmtMD(sp.start)}〜${fmtMD(sp.end)}　済み ${Math.round(pr * 100)}%`} />
+                  {fill > 0 && <div className="gsum pg" style={{ left: x(sp.start), width: fill, borderRadius: pr >= 1 ? 4 : undefined }} />}
+                  {mg.map(o => <div key={o.from} className="gsum ov" style={{ left: x(o.from), width: w(o.from, o.to) }} title="マイルストーンの期日を越えて予定が引かれています" />)}
+                </>
+              )
+            })()}
           </div>
         </div>
       )

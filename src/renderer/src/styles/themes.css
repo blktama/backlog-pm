@@ -286,7 +286,7 @@
 [data-look="ocean"] .side{background:var(--side-bg)}
 [data-look="ocean"] .btn.pri{background:var(--wave);border-color:transparent;color:#FFFFFF;box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 30%,transparent)}
 [data-look="ocean"] .btn.pri i{color:#FFFFFF}
-[data-look="ocean"] .nav a.on{background:var(--sel);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+[data-look="ocean"] .nav a.on{background:var(--sel);color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 22%,transparent)}
 [data-look="ocean"] .gbody .b:not(.par):not(.none){border-radius:4px}
 [data-look="ocean"] .logo{background:var(--wave);border-radius:50% 50% 6px 6px}
 [data-look="ocean"] .top{box-shadow:inset 0 2px 0 var(--accent)}
