@@ -730,6 +730,20 @@ export function useIssueEdit(o: EditOpts) {
     editIssues([{ key: succ, predecessors: t.predecessors.filter(k => k !== pred) }], `${pred} → ${succ} の矢印を外しました`)
   }
 
+  /** 右クリック「先行課題を外す」。predKey が null ならすべて外す */
+  const unlinkPreds = (targets: Issue[], predKey: string | null) => {
+    const edits = targets.flatMap((t): Edit[] => {
+      const i = rawByKey.get(t.key)
+      if (!i) return []
+      const next = predKey === null ? [] : i.predecessors.filter(k => k !== predKey)
+      return next.length === i.predecessors.length ? [] : [{ key: i.key, predecessors: next }]
+    })
+    if (!edits.length) return setToast({ id: Date.now(), text: '変わる課題はありませんでした' })
+    editIssues(edits, predKey !== null
+      ? `${predKey} → ${edits[0].key} の先行課題を外しました`
+      : `${edits.length === 1 ? `${edits[0].key} ` : `${edits.length}件`}の先行課題をすべて外しました`)
+  }
+
   // ←→キーで選択中を1営業日ずつ（Shift＋←→で1週間＝5営業日）。Alt なら選択した課題だけ
   const anyOpen = o.menuOpen || !!(pick || rowMenu || adding || comments || editFor || depMenu)
   const nudgeKey = useRef({ selected, shown, apply, anyOpen })
@@ -885,6 +899,7 @@ export function useIssueEdit(o: EditOpts) {
           canOpen={rowMenu.keys.length === 1 && !!urlOf(rowMenu.keys[0])}
           onOpen={() => { const u = urlOf(rowMenu.keys[0]); if (u) window.open(u); closeRowMenu() }}
           onPick={(k, v) => { applyPick(k, rowMenu.keys, v); closeRowMenu() }}
+          onUnlinkPred={hasPredField(projectOf(rowMenu.keys[0])) ? (ts, k) => { unlinkPreds(ts, k); closeRowMenu() } : undefined}
           onEdit={() => { setEditFor(rowMenu.keys[0]); closeRowMenu() }}
           onPerson={o.onPerson ? name => { o.onPerson!(name); closeRowMenu() } : undefined}
           onComments={is => { setComments({ x: rowMenu.x, y: rowMenu.y, key: is.key }); closeRowMenu() }}

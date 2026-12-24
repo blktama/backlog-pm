@@ -467,6 +467,7 @@ body.snap .app{grid-template-columns:1fr}
 .pop .o.off{color:var(--tx3)}
 .pop .scroll{max-height:300px;overflow:auto}
 .pop .empty{padding:6px 7px;color:var(--tx3)}
+.pop .sep{height:1px;background:var(--line);margin:5px 2px}
 .colmenu .o{position:relative}
 .colmenu .subp{position:absolute;top:-6px;left:calc(100% + 2px)}
 .colmenu .kw{width:100%;height:28px;border:1px solid var(--line2);border-radius:6px;padding:0 8px;font:inherit;outline:0;margin:2px 0 4px}

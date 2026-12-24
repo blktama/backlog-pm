@@ -1,6 +1,6 @@
 // 課題の編集に使う部品（モック edit-cell / bulk-pick / row-menu / add-issue / cond-add / save-view / preds）
 // 選択肢・行の右クリックメニュー・選択中の操作バー・課題の追加・先行課題・条件・表示の保存
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Menu, MenuItem } from './Menu.tsx'
 import { statusStyle } from './GanttBody.tsx'
 import { canParent, cfValue, isListField, parseHours, PRIORITY_ID, type Draft } from '../lib/edit.ts'
@@ -19,8 +19,10 @@ import { SQ_COLORS } from '../lib/load.ts'
 
 /** 選んで変える項目。'cf:<属性ID>' はリストの属性（大区分など） */
 export type PickKind = 'assignee' | 'status' | 'milestone' | 'parent' | `cf:${number}`
+/** 横に開く選択肢。'unpred' は右クリックの「先行課題を外す」（値は先行課題キー、null＝すべて） */
+type SubKind = PickKind | 'unpred'
 /** リストの属性の選択肢なら、その属性ID */
-export const cfIdOf = (k: PickKind): number | null => (k.startsWith('cf:') ? Number(k.slice(3)) : null)
+export const cfIdOf = (k: SubKind): number | null => (k.startsWith('cf:') ? Number(k.slice(3)) : null)
 /** 選んだ値：担当者名（null＝未割当）・状態名・マイルストーンID（null＝なし）・親課題キー（null＝親なし） */
 export type PickValue = string | number | null
 
@@ -50,10 +52,10 @@ export interface PickData {
  * targets：変える課題（選択中なら複数）
  */
 /** 選択肢の幅（右クリックメニューで横に開くとき、右端で左へ回すのに使う） */
-export const pickWidth = (kind: PickKind) => (kind === 'status' ? 150 : kind === 'parent' ? 260 : kind === 'milestone' ? 206 : cfIdOf(kind) != null ? 220 : 280)
+export const pickWidth = (kind: SubKind) => (kind === 'status' ? 150 : kind === 'parent' || kind === 'unpred' ? 260 : kind === 'milestone' ? 206 : cfIdOf(kind) != null ? 220 : 280)
 
 export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, data, onPick, onClose }: {
-  kind: PickKind; x: number; y: number; anchor?: HTMLElement; above?: boolean
+  kind: SubKind; x: number; y: number; anchor?: HTMLElement; above?: boolean
   /** 検索欄にすぐ入力できるようにする（マウスを乗せて開いたときは奪わない） */
   focus?: boolean
   targets: Issue[]; data: PickData; onPick: (v: PickValue) => void; onClose: () => void
@@ -67,7 +69,7 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
   const check = <i className="ti ti-check" style={{ marginLeft: 'auto' }} />
   const n = targets.length > 1 ? `（${targets.length}件）` : ''
   const hit = (s: string) => !q.trim() || s.toLowerCase().includes(q.trim().toLowerCase())
-  type Item = { id: string; value: PickValue; on: boolean; body: ReactNode; dim?: boolean }
+  type Item = { id: string; value: PickValue; on: boolean; body: ReactNode; dim?: boolean; sep?: boolean }
   let items: Item[] = []
   let search: string | null = null
   if (kind === 'assignee') {
@@ -101,6 +103,12 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
       body: <><span className="ms">◆</span>{m.name}<em>{m.due ? md(m.due) : '期日なし'}</em>{cur === m.id && <i className="ti ti-check" />}</>
     }))
     items.push({ id: '-', value: null, on: cur === null, dim: true, body: <><span style={{ color: 'var(--line2)' }}>◇</span>マイルストーンなし{cur === null && check}</> })
+  } else if (kind === 'unpred') {
+    items = (targets[0]?.predecessors ?? []).map(k => ({
+      id: k, value: k, on: false,
+      body: <><span className="key">{k}</span><span className="pn">{data.issues.find(i => i.key === k)?.summary}</span></>
+    }))
+    items.push({ id: '-', value: null, on: false, sep: true, body: <><i className="ti ti-unlink" />すべて外す</> })
   } else if (cfIdOf(kind) != null) {
     // リストの属性：選択肢をBacklogの並びで。対象の課題がほかのリストの属性でそろっていれば（大区分が同じなど）、
     // その値の課題で使われている選択肢を先に出す（小区分のように、ほかの属性ごとに使う値が決まっているとき選びやすいように）
@@ -154,9 +162,12 @@ export function ValuePicker({ kind, x, y, anchor, above, focus = true, targets, 
       )}
       <div className="scroll">
         {items.map((it, i) => (
-          <div key={it.id} className={`o ${it.on ? 'on' : ''} ${i === cur ? 'kb' : ''}`} role="menuitem" style={it.dim ? { color: 'var(--tx3)' } : undefined} onClick={() => pick(it.value)}>
-            {it.body}
-          </div>
+          <Fragment key={it.id}>
+            {it.sep && <div className="sep" />}
+            <div className={`o ${it.on ? 'on' : ''} ${i === cur ? 'kb' : ''}`} role="menuitem" style={it.dim ? { color: 'var(--tx3)' } : undefined} onClick={() => pick(it.value)}>
+              {it.body}
+            </div>
+          </Fragment>
         ))}
         {!items.length && <div className="empty">{kind === 'parent' ? '親にできる課題がありません' : '見つかりません'}</div>}
       </div>
@@ -173,7 +184,7 @@ export function childSpan(parentKey: string, issues: Issue[]): { start: string; 
   return starts.length && dues.length ? { start: starts[0], due: dues[dues.length - 1] } : null
 }
 
-export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onAddChild, onDuplicate, onFit, onComments, onClose }: {
+export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onUnlinkPred, onAddChild, onDuplicate, onFit, onComments, onClose }: {
   x: number; y: number; targets: Issue[]; data: PickData
   /** Backlogで開ける（1件で、スペースが分かる） */
   canOpen: boolean
@@ -184,6 +195,8 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   /** ○○さんの抱えている課題（無ければ出さない） */
   onPerson?: (name: string) => void
   onPick: (kind: PickKind, v: PickValue) => void
+  /** 先行課題を外す（predKey が null ならすべて）。属性を対応付けていなければ渡さない */
+  onUnlinkPred?: (targets: Issue[], predKey: string | null) => void
   /** 子課題を追加（親課題とマイルストーンを入れて追加画面を開く） */
   onAddChild?: (parent: Issue) => void
   /** この課題を複製して追加画面を開く */
@@ -194,7 +207,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   onComments?: (issue: Issue) => void
   onClose: () => void
 }) {
-  const [sub, setSub] = useState<{ kind: PickKind; x: number; y: number; focus: boolean } | null>(null)
+  const [sub, setSub] = useState<{ kind: SubKind; x: number; y: number; focus: boolean } | null>(null)
   const one = targets.length === 1 ? targets[0] : null
   // 子を持てるのは、親を持たない課題（Backlogは1階層まで）。合わせる先は子の予定の範囲
   const canHaveChild = !!one && !one.parentKey
@@ -203,7 +216,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   // マウスを乗せて開くのは少し待つ（通りすぎるだけで開いてちらつかないように）
   const hover = useRef(0)
   useEffect(() => () => clearTimeout(hover.current), [])
-  const openSub = (kind: PickKind, el: HTMLElement, focus: boolean) => {
+  const openSub = (kind: SubKind, el: HTMLElement, focus: boolean) => {
     const r = el.getBoundingClientRect(), m = el.parentElement!.getBoundingClientRect(), w = pickWidth(kind)
     // 右に場所がなければ左に開く
     setSub({ kind, x: m.right - 2 + w + 8 > innerWidth ? m.left - w + 2 : m.right - 2, y: r.top - 6, focus })
@@ -212,7 +225,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
     clearTimeout(hover.current)
     setSub(null)
   }
-  const subItem = (kind: PickKind, icon: string, label: string) => (
+  const subItem = (kind: SubKind, icon: string, label: string) => (
     <div
       className={`o ${sub?.kind === kind ? 'on' : ''}`}
       role="menuitem"
@@ -264,9 +277,21 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
         <div className="sep" />
         <MenuItem icon="arrow-bar-up" disabled={!targets.some(t => t.parentKey)} onClick={plain(() => onPick('parent', null))}>親から外す</MenuItem>
       </div>
+      {/* 先行課題が2件以上の1件だけは、どれを外すか横で選ぶ */}
+      {onUnlinkPred && (one && one.predecessors.length >= 2 ? subItem('unpred', 'unlink', '先行課題を外す') : (
+        <div onMouseEnter={leave}>
+          <MenuItem icon="unlink" disabled={!targets.some(t => t.predecessors.length)} onClick={plain(() => onUnlinkPred(targets, one ? one.predecessors[0] : null))}>
+            {one ? (one.predecessors.length ? `先行課題を外す（${one.predecessors[0]}）` : '先行課題を外す') : '先行課題をすべて外す'}
+          </MenuItem>
+        </div>
+      ))}
       {sub && (
         <ValuePicker key={sub.kind} kind={sub.kind} x={sub.x} y={sub.y} focus={sub.focus} targets={targets} data={data}
-          onPick={v => { onClose(); onPick(sub.kind, v) }} onClose={() => setSub(null)} />
+          onPick={v => {
+            onClose()
+            if (sub.kind === 'unpred') onUnlinkPred?.(targets, v as string | null)
+            else onPick(sub.kind, v)
+          }} onClose={() => setSub(null)} />
       )}
     </Menu>
   )
