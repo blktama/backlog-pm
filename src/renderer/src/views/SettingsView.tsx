@@ -249,7 +249,7 @@ export function SettingsView() {
           <h4>表示するプロジェクト</h4>
           <div className="inp pjq">
             <i className="ti ti-search" />
-            <input value={pq} placeholder="プロジェクト名・キーで検索（例：病院、山形%病院）" aria-label="プロジェクトを検索" onChange={e => setPq(e.target.value)} />
+            <input value={pq} placeholder="プロジェクト名・キーで検索（例：基幹、刷新%2026）" aria-label="プロジェクトを検索" onChange={e => setPq(e.target.value)} />
             {pq && <i className="ti ti-x" role="button" tabIndex={0} aria-label="検索を消す" onClick={() => setPq('')} onKeyDown={e => e.key === 'Enter' && setPq('')} />}
           </div>
           <p className="s">チェックしたプロジェクトだけを読み込み、左のメニューとメンバー画面に出します（左のメニューの「＋ プロジェクトを追加」からも足せます）。多く選ぶと読み込みに時間がかかり、Backlogのアクセス制限にかかることがあります。</p>
@@ -391,12 +391,7 @@ function AiSection() {
         </>
       )}
       {msg && <p className="s" style={{ color: 'var(--err)' }}>{msg}</p>}
-      <div className="look">
-        <span className="lk">週の稼働時間</span>
-        <input className="dd" style={{ width: 80 }} type="number" min={1} max={168} placeholder="未設定" value={prefs.capacity ?? ''}
-          onChange={e => prefs.setCapacity(e.target.value === '' ? null : Number(e.target.value))} />
-        <span className="s" style={{ marginLeft: 8 }}>1人あたり（時間）。未設定のときや工数が未入力の課題があるときは、余裕を「不明」とします</span>
-      </div>
+      <CapacitySection />
       <div className="look">
         <span className="lk">AIに送る内容</span>
         <label><input type="checkbox" checked={prefs.sendSummary} onChange={e => prefs.setSendSummary(e.target.checked)} /> 課題の件名も送る</label>
@@ -406,10 +401,73 @@ function AiSection() {
   )
 }
 
+/** 週の稼働時間（共通＋メンバー別）。メンバー画面の負荷段階と AI 相談の両方で使う */
+function CapacitySection() {
+  const prefs = useAiPrefs()
+  const meta = useData(s => s.meta)
+  const [capText, setCapText] = useState<string | null>(null)
+  const [pickName, setPickName] = useState('')
+  const [pickHours, setPickHours] = useState('20')
+  const allMembers = [...new Set(Object.values(meta).flatMap(m => m.users.map(u => u.name)))].sort((a, b) => a.localeCompare(b, 'ja'))
+  const entries = Object.entries(prefs.memberCapacity ?? {})
+  const avail = allMembers.filter(n => !(n in (prefs.memberCapacity ?? {})))
+  const addMemberCap = () => {
+    const h = Number(pickHours)
+    if (!pickName || !Number.isFinite(h) || h <= 0) return
+    prefs.setMemberCapacity(pickName, h)
+    setPickName('')
+  }
+  return (
+    <>
+      <div className="look">
+        <span className="lk">週の稼働時間</span>
+        <div>
+          <input className="dd" style={{ width: 80 }} type="number" min={1} max={168} placeholder="未設定"
+            value={capText ?? (prefs.capacity ?? '')}
+            onChange={e => {
+              setCapText(e.target.value)
+              if (e.target.value === '') prefs.setCapacity(null)
+              else { const n = Number(e.target.value); if (Number.isFinite(n) && n > 0) prefs.setCapacity(n) }
+            }}
+            onBlur={() => setCapText(null)} />
+          <span className="s" style={{ marginLeft: 8 }}>1人あたり（時間）。メンバー画面の負荷段階と AI 相談の余裕計算に使います（未設定のとき AI は余裕を「不明」とします）</span>
+        </div>
+      </div>
+      <div className="look">
+        <span className="lk">メンバー別稼働</span>
+        <div>
+          <p className="s" style={{ margin: '0 0 6px' }}>兼務や時短などで週の稼働時間が異なるメンバーだけ個別に設定できます。</p>
+          {entries.map(([name, h]) => (
+            <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <span style={{ minWidth: 120, fontSize: 12 }}>{name}</span>
+              <input className="dd" style={{ width: 72, minWidth: 0 }} type="number" min={1} max={168} value={h}
+                onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n) && n > 0) prefs.setMemberCapacity(name, n) }} />
+              <span className="s">時間/週</span>
+              <button type="button" className="btn" onClick={() => prefs.setMemberCapacity(name, null)} title="個別設定を外す"><i className="ti ti-x" /></button>
+            </div>
+          ))}
+          {avail.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <select className="dd" value={pickName} onChange={e => setPickName(e.target.value)}>
+                <option value="">メンバーを選ぶ…</option>
+                {avail.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+              <input className="dd" style={{ width: 72, minWidth: 0 }} type="number" min={1} max={168} value={pickHours} onChange={e => setPickHours(e.target.value)} />
+              <span className="s">h/週</span>
+              <button type="button" className="btn" disabled={!pickName} onClick={addMemberCap}><i className="ti ti-plus" />追加</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
+
 function LookSection() {
   const ui = useUi()
   const [peek, setPeek] = useState<Accent | null>(null)
   const [weeksText, setWeeksText] = useState<string | null>(null)
+  const [stallText, setStallText] = useState<string | null>(null)
   // 表示の設定を初期値に戻す（確かめてから）
   const resetDisplay = () => {
     if (!confirm('表示の設定を初期値に戻しますか？\n\nテーマ・明るさ・アクセントカラー・列・見込み・条件・まとめ方・幅などが初期値に戻ります。\n左メニューのプロジェクト・区切り・人・保存した表示、スペースとAPIキーはそのままです。')) return
@@ -470,6 +528,24 @@ function LookSection() {
               onBlur={() => setWeeksText(null)} />
             週以内</span>
           <p className="s" style={{ margin: '4px 0 0' }}>この範囲のマイルストーンの課題に予定（開始日・期限日）や担当者がなければ、ガント・大線表に出します。先のマイルストーンは出しません（課題だけ先に起こして予定を未定にしておくのはよくあるため）</p>
+        </div>
+      </div>
+      <div className="look">
+        <span className="lk">滞留の基準</span>
+        <div>
+          <span style={{ whiteSpace: 'nowrap' }}>期限の翌日から
+            <input className="dd" style={{ width: 64, minWidth: 0, margin: '0 6px' }} type="number" min={1} max={30} aria-label="営業日" value={stallText ?? ui.stallDays}
+              onChange={e => { setStallText(e.target.value); if (e.target.value !== '') ui.setStallDays(Number(e.target.value)) }}
+              onBlur={() => setStallText(null)} />
+            営業日以上</span>
+          <p className="s" style={{ margin: '4px 0 0' }}>処理済み・完了になっていない課題がこの営業日数を過ぎると、左メニューでプロジェクト名を赤くします</p>
+        </div>
+      </div>
+      <div className="look">
+        <span className="lk">先行・後続の連動</span>
+        <div>
+          <Seg items={[['all', 'すべて連動'], ['push', '衝突のみ押し出し']] as ['all' | 'push', string][]} value={ui.cascadeMode} onChange={m => ui.setCascadeMode(m)} />
+          <p className="s" style={{ margin: '4px 0 0' }}>先行課題を動かしたときの後続課題の動き方です。「衝突のみ押し出し」は余裕がある後続は動かさず、重なる後続だけ玉突きで後ろへずらします</p>
         </div>
       </div>
       <div className="look">

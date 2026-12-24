@@ -75,7 +75,7 @@ interface Props {
   /** マイルストーンIDから名前 */
   msNames: Map<number, string>
   selected: ReadonlySet<string>
-  onToggleSelect: (key: string) => void
+  onToggleSelect: (key: string, shift?: boolean) => void
   onToggleCollapse: (id: string) => void
   /** ドラッグ中なら移動先 */
   drag: DragPreview | null
@@ -311,11 +311,12 @@ export const GanttBody = memo(function GanttBody(p: Props) {
       )
       return
     }
-    if (top + h < y0 || top > y1) return
     if (r.kind === 'ms') {
       const m = r.milestone
       const dragging = m && p.msDrag && p.msDrag.id === m.id && p.msDrag.projectKey === m.projectKey ? p.msDrag : null
       const due = dragging ? dragging.day : m?.due ? toDay(m.due) : null
+      const sps = r.collapsed ? r.issues.map(planSpan).filter(x => x != null) : []
+      const sp = sps.length ? { start: Math.min(...sps.map(x => x.start)), end: Math.max(...sps.map(x => x.end)) } : null
       rowEls.push(
         <div key={r.id} className={`rw grp ms ${p.dropOn === r.id ? 'drop' : ''} ${hlCls(r.milestone?.id === p.hlMs)}`} data-ms={r.id} style={{ top, width: tableW + tw, height: h }}>
           <div className="cols">
@@ -332,16 +333,18 @@ export const GanttBody = memo(function GanttBody(p: Props) {
               {r.milestone ? (
                 <>
                   <span style={{ color: 'var(--ms)' }}>◆</span>&nbsp; {r.milestone.name}
-                  <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; {due === null ? '期日なし' : `期日 ${fmtMD(due)}`}</span>
+                  <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; {due === null ? '期日なし' : `期日 ${fmtMD(due)}`} · {r.count}件</span>
                 </>
               ) : (
                 <>
                   <span style={{ color: 'var(--line2)' }}>◇</span>&nbsp; <span style={{ color: 'var(--tx2)' }}>マイルストーンなし</span>
+                  <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>&nbsp; · {r.count}件</span>
                 </>
               )}
             </div>
           </div>
           <div className="tl" style={{ width: tw }}>
+            {sp && r.collapsed && sumBand(r.issues, sp, r.milestone?.name ?? 'マイルストーンなし')}
             {due !== null && (
               <div className={`dia ${p.onMsDown ? 'grab' : ''} ${dragging ? 'on' : ''}`} style={{ left: x(due) + ppd / 2 - 5, top: h / 2 - 5 }}
                 title={p.onMsDown ? 'ドラッグで期日を動かす（ダブルクリックで編集）' : undefined}
@@ -502,7 +505,7 @@ export const GanttBody = memo(function GanttBody(p: Props) {
     const editingHere = (c: EditCol) => p.editing?.key === is.key && p.editing.col === c
     const cell = (id: Col['id']): ReactNode => {
       switch (id) {
-        case 'check': return <span className="ck" onClick={() => p.onToggleSelect(is.key)} />
+        case 'check': return <span className="ck" onClick={e => p.onToggleSelect(is.key, e.shiftKey)} />
         case 'key': return <span className="key" title={is.key}>{shortKey(is.key)}</span>
         case 'name': return (
           <>

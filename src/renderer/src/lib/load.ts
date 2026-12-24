@@ -1,9 +1,9 @@
 // メンバー画面の負荷：人×週のヒートマップ（課題数・予定時間）の集計
 import { type Day, bizDiff, isoWeek, toDate } from './date.ts'
-import { planSpan } from './bars.ts'
+import { isDone, planSpan } from './bars.ts'
 import type { Issue, StatusName } from './types.ts'
 
-export type Metric = 'count' | 'hours'
+export type Metric = 'count' | 'hours' | 'remain'
 
 export interface LoadFilters {
   /** プロジェクトキー。null＝すべて */
@@ -22,6 +22,25 @@ export function loadIssues(all: Issue[], f: LoadFilters): Issue[] {
     (!f.projects || f.projects.includes(i.projectKey)) &&
     (!f.statuses || f.statuses.includes(i.status)) &&
     !!i.assignee && validSpan(i) && !parents.has(i.key))
+}
+
+/** 条件に合い担当者がいるが予定日未設定の子なし課題の件数（メンバー別） */
+export function noPlanByMember(all: Issue[], f: LoadFilters): Map<string, number> {
+  const parents = new Set(all.flatMap(i => (i.parentKey ? [i.parentKey] : [])))
+  const out = new Map<string, number>()
+  for (const i of all) {
+    if (f.projects && !f.projects.includes(i.projectKey)) continue
+    if (f.statuses && !f.statuses.includes(i.status)) continue
+    if (!i.assignee || parents.has(i.key) || validSpan(i)) continue
+    out.set(i.assignee, (out.get(i.assignee) ?? 0) + 1)
+  }
+  return out
+}
+
+/** 課題の残工数（完了・処理済みは0、予定未入力は0、予定−実績の0以上） */
+export function remainingHours(i: Pick<Issue, 'status' | 'estimatedHours' | 'actualHours'>): number {
+  if (isDone(i) || i.estimatedHours == null) return 0
+  return Math.max(0, i.estimatedHours - (i.actualHours ?? 0))
 }
 
 /** 予定日があり、日付として読める（形式の崩れた日付で集計や時間軸が壊れないように） */
@@ -48,15 +67,16 @@ export function overlaps(i: Issue, s: Day, e: Day): boolean {
 }
 
 /**
- * 予定時間のうち [s, e] に入る分。予定工数を予定期間の営業日に均等に割り振る
+ * 予定時間（または残工数）のうち [s, e] に入る分。工数を予定期間の営業日に均等に割り振る
  * （期間がすべて休日なら暦日で割る）
  */
-export function hoursIn(i: Issue, s: Day, e: Day, p = planSpan(i), total = p ? bizDiff(p.start - 1, p.end) : 0): number {
-  if (!p || !i.estimatedHours) return 0
+export function hoursIn(i: Issue, s: Day, e: Day, p = planSpan(i), total = p ? bizDiff(p.start - 1, p.end) : 0, useRemain = false): number {
+  const base = useRemain ? remainingHours(i) : i.estimatedHours
+  if (!p || !base) return 0
   const a = Math.max(p.start, s), b = Math.min(p.end, e)
   if (a > b) return 0
-  if (total === 0) return (i.estimatedHours * (b - a + 1)) / (p.end - p.start + 1)
-  return (i.estimatedHours * bizDiff(a - 1, b)) / total
+  if (total === 0) return (base * (b - a + 1)) / (p.end - p.start + 1)
+  return (base * bizDiff(a - 1, b)) / total
 }
 
 export interface HeatCell {
@@ -64,6 +84,8 @@ export interface HeatCell {
   issues: Issue[]
   /** 予定時間（h） */
   hours: number
+  /** 残工数（h） */
+  remainHours: number
   /** プロジェクトごとの件数（出てくる順） */
   byProject: [string, number][]
   /** 予定工数が入っていない課題の数（予定時間に数えられない分） */
@@ -84,16 +106,19 @@ export function heat(issues: Issue[], members: string[], weeks: Day[]): Map<stri
       const hit = mine.filter(i => pre.get(i)!.p.start <= w + 6 && pre.get(i)!.p.end >= w)
       const by = new Map<string, number>()
       for (const i of hit) by.set(i.projectKey, (by.get(i.projectKey) ?? 0) + 1)
-      const hours = hit.reduce((h, i) => h + hoursIn(i, w, w + 6, pre.get(i)!.p, pre.get(i)!.total), 0)
-      return { issues: hit, hours, byProject: [...by], noHours: hit.filter(i => !i.estimatedHours).length }
+      const hours = hit.reduce((h, i) => h + hoursIn(i, w, w + 6, pre.get(i)!.p, pre.get(i)!.total, false), 0)
+      const remainHours = hit.reduce((h, i) => h + hoursIn(i, w, w + 6, pre.get(i)!.p, pre.get(i)!.total, true), 0)
+      return { issues: hit, hours, remainHours, byProject: [...by], noHours: hit.filter(i => i.estimatedHours == null).length }
     }))
   }
   return out
 }
 
-/** 色の濃さの段階。課題数はそのまま、予定時間は8hで1段（40h＝5段で、文字が白になる濃さ） */
-export function level(c: HeatCell, metric: Metric): number {
-  return metric === 'count' ? c.issues.length : c.hours / 8
+/** 色の濃さの段階。課題数はそのまま、予定時間・残工数は週稼働時間÷5（既定40hなら8h）で1段 */
+export function level(c: HeatCell, metric: Metric, capacity?: number | null): number {
+  if (metric === 'count') return c.issues.length
+  const unit = (capacity && capacity > 0 ? capacity : 40) / 5
+  return (metric === 'remain' ? c.remainHours : c.hours) / unit
 }
 
 /** セルの色（モックと同じ式：0は地の色、それ以外は段階ごとに濃く） */

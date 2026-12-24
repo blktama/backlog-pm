@@ -567,7 +567,7 @@ export async function loadExternal(people: string[], replace = false): Promise<v
   if (!who.length) return
   who.forEach(p => extPending.add(p))
   extBusy++
-  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined, people: replace ? [] : s.ext.people } }))
+  set(s => ({ ext: { ...s.ext, state: 'loading', error: undefined } }))
   try {
     const r = await fetchExternal(who)
     if (gen !== extGen) return
@@ -575,7 +575,8 @@ export async function loadExternal(people: string[], replace = false): Promise<v
       const projects = replace ? [] : [...s.ext.projects]
       for (const p of r.projects) if (!projects.some(x => x.key === p.key)) projects.push(p)
       const issues = replace ? [] : s.ext.issues.filter(i => !who.includes(i.assignee ?? ''))
-      return { ext: { ...s.ext, issues: [...issues, ...r.issues], projects, people: [...new Set([...(s.ext.people ?? []), ...who])] } }
+      const nextPeople = replace ? [...who] : [...new Set([...(s.ext.people ?? []), ...who])]
+      return { ext: { ...s.ext, issues: [...issues, ...r.issues], projects, people: nextPeople } }
     })
   } catch (e) {
     if (gen === extGen) set(s => ({ ext: { ...s.ext, error: asError(e) } }))
@@ -954,14 +955,16 @@ export async function createMilestone(projectKey: string, d: { name: string; sta
   return { ok: true }
 }
 
-/** マイルストーンの変更：名前・日付・説明の更新、完了（アーカイブ）、削除 */
+/** マイルストーンの変更：名前・日付・説明の更新、期日だけの更新、完了（アーカイブ）、削除 */
 export type MilestoneChange =
-  | { kind: 'edit'; name: string; start: string; due: string; description: string }
+  | { kind: 'edit'; name: string; start: string; due: string; description: string; before?: { name: string; start: string; due: string; description: string } }
+  | { kind: 'due'; due: string }
   | { kind: 'archive' }
   | { kind: 'delete' }
 
 /**
  * マイルストーンを変えてBacklogにすぐ反映する（登録外のプロジェクトのものも）。
+ * 書き込む前にBacklogから最新を読み直し、変えていない項目（他の人の変更）を上書きしない。
  * 完了・削除したものは一覧から外す。削除したものは課題からも外す（Backlogも課題から外す）
  */
 export async function changeMilestone(m: Milestone, c: MilestoneChange): Promise<{ ok: true } | { ok: false; error: ApiError }> {
@@ -973,7 +976,11 @@ export async function changeMilestone(m: Milestone, c: MilestoneChange): Promise
     const name = c.name.trim()
     if (!name || /[\r\n]/.test(name) || name.length > 255) return { ok: false, error: { kind: 'input', message: '名前を1行で入れてください' } }
     if (c.start && c.due && c.start > c.due) return { ok: false, error: { kind: 'input', message: '期日が開始日より前です' } }
-    next = { ...m, name, start: c.start || null, due: c.due || null, description: c.description.trim() }
+    const description = c.description === (c.before?.description ?? m.description ?? '') ? m.description : c.description.trim()
+    next = { ...m, name, start: c.start || null, due: c.due || null, description }
+  } else if (c.kind === 'due') {
+    if (m.start && c.due && m.start > c.due) return { ok: false, error: { kind: 'input', message: '期日が開始日より前です' } }
+    next = { ...m, due: c.due || null }
   } else next = null
   if (!DEMO) {
     const origin = st.spaces.find(s => s.host === p.host)?.origin ?? ''
@@ -982,9 +989,34 @@ export async function changeMilestone(m: Milestone, c: MilestoneChange): Promise
     try {
       if (c.kind === 'delete') await call(origin, path, undefined, undefined, 'DELETE')
       else {
-        // 完了（アーカイブ）でも日付・説明を今の値のまま送る（省いた項目の扱いに頼らない）。空の日付・説明は「消す」として送る
-        const n = next ?? m
-        const form: Form = { name: n.name, startDate: n.start ?? '', releaseDueDate: n.due ?? '', description: n.description ?? '' }
+        // 保存直前にBacklogから最新を読み直し、他の人が変えた項目を上書きしないようにする
+        const latestList = await call<BVersion[]>(origin, `/api/v2/projects/${p.id}/versions`)
+        const latestRaw = latestList.find(v => v.id === m.id)
+        if (!latestRaw) {
+          metaCache.delete(m.projectKey)
+          return { ok: false, error: { kind: 'other', message: 'このマイルストーンはBacklog上で削除されています。再取得して確かめてください' } }
+        }
+        if (latestRaw.archived) {
+          metaCache.delete(m.projectKey)
+          return { ok: false, error: { kind: 'other', message: 'このマイルストーンはBacklog上ですでにアーカイブされています。再取得して確かめてください' } }
+        }
+        const latest = { ...toMilestones([latestRaw], m.projectKey)[0], description: latestRaw.description ?? '' }
+        let merged = latest
+        if (c.kind === 'due') {
+          if (latest.start && c.due && latest.start > c.due) {
+            return { ok: false, error: { kind: 'input', message: `Backlog上の開始日（${latest.start}）より前にはできません` } }
+          }
+          merged = { ...latest, due: c.due || null }
+        } else if (c.kind === 'edit') {
+          const b = c.before
+          const name = (!b || c.name !== b.name) ? c.name.trim() : latest.name
+          const start = (!b || c.start !== b.start) ? (c.start || null) : latest.start
+          const due = (!b || c.due !== b.due) ? (c.due || null) : latest.due
+          const description = c.description === (b?.description ?? m.description ?? '') ? latest.description : c.description.trim()
+          if (start && due && start > due) return { ok: false, error: { kind: 'input', message: '期日が開始日より前です' } }
+          merged = { ...latest, name, start, due, description }
+        }
+        const form: Form = { name: merged.name, startDate: merged.start ?? '', releaseDueDate: merged.due ?? '', description: merged.description ?? '' }
         if (c.kind === 'archive') form.archived = 'true'
         const raw = await call<BVersion>(origin, path, undefined, form, 'PATCH')
         // 画面にはBacklogが返した値を出す（送った値どおりに変わらなかったときも食い違わないように）。アーカイブ済みなら一覧から外れる

@@ -11,7 +11,11 @@ import { errorText } from '../lib/backlog.ts'
 import { type Day, fmtMD, fmtYMD, isValidDay, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { offCols, type Range } from '../lib/timeline.ts'
 import { actualSpan, planSpan } from '../lib/bars.ts'
-import { bucket, heat, level, loadIssues, memberOrder, SQ_COLORS, weekStarts, type Metric } from '../lib/load.ts'
+import { bucket, heat, level, loadIssues, memberOrder, noPlanByMember, SQ_COLORS, weekStarts, type Metric } from '../lib/load.ts'
+import { capacityOf, useAiPrefs } from '../store/ai.ts'
+import { useAiSide } from './useAiSide.tsx'
+import { useJump } from '../store/jump.ts'
+import { keyLabel } from '../store/mode.ts'
 import { shortKey, shortNames } from '../lib/names.ts'
 import type { StatusName } from '../lib/types.ts'
 import { planStyle } from '../components/GanttBody.tsx'
@@ -49,22 +53,40 @@ export function MembersView() {
   // 登録外の課題を見る人：登録したプロジェクト（条件で選んだもの）で課題を担当している人だけ。
   // プロジェクトに参加しているだけの人は出さない（Backlogでは関係の薄い人も参加していることが多い）
   const managed = useMemo(
-    () => [...new Set(loadIssues(all, { projects: prefs.projects, statuses: null }).map(i => i.assignee!))].sort(),
+    () => [...new Set([
+      ...loadIssues(all, { projects: prefs.projects, statuses: null }).map(i => i.assignee!),
+      // 予定日のない課題だけを持つ人も
+      ...noPlanByMember(all, { projects: prefs.projects, statuses: null }).keys()
+    ])].sort(),
     [all, prefs.projects]
   )
   // 登録していないプロジェクトの課題（いつも数える）。画面に並ぶメンバーの分だけ、人から調べる。
   // 再取得したときの読み直しは data.ts の再取得でまとめて行う
   const ext = useData(s => s.ext)
-  useExternalFor(managed)
+  const useExt = prefs.external !== false
+  useExternalFor(useExt ? managed : [])
+  const aiPrefs = useAiPrefs()
   // 負荷に数える課題と、それを持つ人（ヒートマップとガントで同じ基準）
   const issues = useMemo(() => {
     const mine = loadIssues(all, { projects: prefs.projects, statuses: prefs.statuses })
+    if (!useExt) return mine
     // 登録外：メンバーが担当している課題。Backlogで足した状態は、未完了の状態を選んでいれば数える
     const st = prefs.statuses
     const others = loadIssues(ext.issues, { projects: null, statuses: null }).filter(i =>
       managed.includes(i.assignee!) && (!st || st.includes(i.status) || (!ALL_STATUS.includes(i.status) && st.some(x => x !== '完了'))))
     return [...mine, ...others]
-  }, [all, prefs.projects, prefs.statuses, ext.issues, managed])
+  }, [all, prefs.projects, prefs.statuses, ext.issues, managed, useExt])
+  // 予定日未設定の課題件数（メンバー別。負荷から抜けている事実を示すため）
+  const noPlanMap = useMemo(() => {
+    const reg = noPlanByMember(all, { projects: prefs.projects, statuses: prefs.statuses })
+    if (!useExt) return reg
+    const st = prefs.statuses
+    const extSrc = ext.issues.filter(i => managed.includes(i.assignee ?? '') && (!st || st.includes(i.status) || (!ALL_STATUS.includes(i.status) && st.some(x => x !== '完了'))))
+    const extMap = noPlanByMember(extSrc, { projects: null, statuses: null })
+    const m = new Map(reg)
+    for (const [k, v] of extMap) m.set(k, (m.get(k) ?? 0) + v)
+    return m
+  }, [all, prefs.projects, prefs.statuses, ext.issues, managed, useExt])
   // プロジェクトはコードでなく名前で出す。登録外のプロジェクトは灰色の点
   const registered = useData(s => s.projects)
   const pjList = useMemo(
@@ -72,7 +94,11 @@ export function MembersView() {
     [registered, ext.projects]
   )
   const pjName = useMemo(() => new Map(pjList.map(p => [p.key, p.name])), [pjList])
-  const members = useMemo(() => memberOrder(spaceMembers, issues), [spaceMembers, issues])
+  // 予定日未設定の課題だけを持つ人も並べる（マスは空でも、件数を確かめられるように）
+  const members = useMemo(
+    () => memberOrder(spaceMembers, [...issues, ...[...noPlanMap.keys()].map(assignee => ({ assignee }) as (typeof issues)[number])]),
+    [spaceMembers, issues, noPlanMap]
+  )
   const cells = useMemo(() => heat(issues, members, weeks), [issues, members, weeks])
   const names = useMemo(() => shortNames(members), [members])
 
@@ -261,7 +287,7 @@ export function MembersView() {
     if (!window.bpm) return
     const root = mainRef.current!.cloneNode(true) as HTMLElement
     const cond = [...root.querySelectorAll('.bar2 .chip:not(.add)')].map(c => (c as HTMLElement).innerText.trim().replace(/\s+/, '：'))
-    root.querySelectorAll('.top, .bar2, .tip, .toast, .pop, .h2 > .sp ~ span, .h2 .chip .ti-x').forEach(e => e.remove())
+    root.querySelectorAll('.top, .bar2, .tip, .toast, .pop, .aipanel, .h2 > .sp ~ *, .h2 .chip .ti-x').forEach(e => e.remove())
     // ヒートマップは全員分を見せる（画面では高さを抑えてスクロール）
     root.querySelectorAll<HTMLElement>('.sq').forEach(e => { e.style.maxHeight = 'none' })
     const at = Math.max(0, ...projects.map(p => load[p.key]?.fetchedAt ?? 0))
@@ -270,11 +296,37 @@ export function MembersView() {
       sub: 'メンバー',
       meta: [[...new Set(projects.map(p => p.host))].filter(Boolean).join('・'), fetchedText(at || undefined), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
       cond,
-      note: `表示：${prefs.metric === 'count' ? '課題数' : '予定時間'}`
+      note: `表示：${prefs.metric === 'count' ? '課題数' : prefs.metric === 'remain' ? '残工数' : '予定時間'}`
     }, root.innerHTML, scroller.current?.scrollLeft ?? 0)
     const path = await window.bpm!.saveFile(`メンバー_${toIso(today).replaceAll('-', '')}`, 'html', html)
     if (path) setDone({ id: Date.now(), path })
   }
+
+  // AI相談（全プロジェクト横断の負荷・アサイン相談）
+  const ai = useAiSide({
+    threadKey: '@members',
+    onIssue: k => {
+      const pk = k.slice(0, k.lastIndexOf('-'))
+      if (registered.some(p => p.key === pk)) { useJump.getState().set({ projectKey: pk, key: k }); setScreen({ kind: 'gantt', projectKey: pk }) }
+    },
+    world: () => {
+      const ap = useAiPrefs.getState()
+      const st = useData.getState()
+      return {
+        today, projectKey: '@members', projectName: '全プロジェクト（メンバー負荷）',
+        issues, cross: [...st.issues, ...st.ext.issues], milestones: [...st.milestones, ...(st.ext.milestones ?? [])],
+        members,
+        membersOf: k => st.meta[k]?.users.map(u => u.name) ?? [],
+        statusesOf: k => st.meta[k]?.statuses.map(s => s.name) ?? [],
+        capacity: ap.capacity, memberCapacity: ap.memberCapacity, sendSummary: ap.sendSummary,
+        projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
+        lockOf: k => {
+          const pk = k.slice(0, k.lastIndexOf('-')), l = st.load[pk]
+          return l?.error ? '再取得に失敗しているため変更できません' : l?.state !== 'ok' ? '読み込みが終わるまで変更できません' : null
+        }
+      }
+    }
+  })
 
   // APIキーが使えないなど、どのプロジェクトも読めないときは案内だけ
   if (projects.length && broken.length === projects.length) {
@@ -288,9 +340,9 @@ export function MembersView() {
   }
 
   return (
-    <main className="main" ref={mainRef}>
+    <main className="main" ref={mainRef} style={{ ['--rpanel' as string]: `${ai.open ? ai.width : 0}px` }}>
       <TopBar title="全プロジェクト" sub="メンバー">
-        <Seg items={[['count', '課題数'], ['hours', '予定時間']] as [Metric, string][]} value={prefs.metric} onChange={v => setMembers({ metric: v })} />
+        <Seg items={[['count', '課題数'], ['hours', '予定時間'], ['remain', '残工数']] as [Metric, string][]} value={prefs.metric} onChange={v => setMembers({ metric: v })} />
         <label className="field" title="起点（ヒートマップの最初の週）。次回もここから表示">
           <i className="ti ti-calendar" />
           起点 <b>{fmtYMD(origin)}</b>
@@ -306,6 +358,7 @@ export function MembersView() {
           />
         </label>
         <TSep />
+        <button className={`btn icon aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} aria-label="AIに相談" aria-pressed={ai.open} onClick={ai.toggle}><i className="ti ti-message-chatbot" /></button>
         <Btn icon={`refresh ${busy ? 'spin' : ''}`} title="Backlogから再取得" onClick={() => void refresh('full')} />
         <button
           className={`btn menub ${outMenu ? 'on' : ''}`}
@@ -325,8 +378,13 @@ export function MembersView() {
         {/* 条件：押すと選び直せる */}
         <span className={`chip btnchip ${cond?.kind === 'project' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'project' ? null : { kind: 'project', el: e.currentTarget })}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCond({ kind: 'project', el: e.currentTarget }) } }}>
-          プロジェクト <b>{!prefs.projects ? 'すべて' : projectsText || 'なし'}＋登録外</b>
+          プロジェクト <b>{!prefs.projects ? 'すべて' : projectsText || 'なし'}</b>
           {prefs.projects && <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); setMembers({ projects: null }) }} />}
+        </span>
+        <span className={`chip btnchip ${useExt ? 'on' : ''}`} role="button" tabIndex={0} title="左メニューに登録していないプロジェクトの課題も含めるか切り替え"
+          onClick={() => setMembers({ external: !useExt })}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMembers({ external: !useExt }) } }}>
+          ＋登録外 <b>{useExt ? '含む' : '除く'}</b>
         </span>
         <span className={`chip btnchip ${cond?.kind === 'status' ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => setCond(cond?.kind === 'status' ? null : { kind: 'status', el: e.currentTarget })}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCond({ kind: 'status', el: e.currentTarget }) } }}>
@@ -386,6 +444,8 @@ export function MembersView() {
             : <button type="button" className="btn" onClick={() => setScreen({ kind: 'settings' })}><i className="ti ti-settings" />設定を開く</button>}
         </div>
       )}
+      <div className="gsplit">
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <div className="h2" title={prefs.metric === 'hours' ? '予定工数を、予定期間の営業日に均等に割り振って週ごとに足したもの' : undefined}>
         {person && (
           <button type="button" className="back" onClick={backToAll}>
@@ -417,7 +477,7 @@ export function MembersView() {
           ) : (
             shownMembers.map(m => (
               <div key={m} className={`sqr ${person ? 'on' : ''}`}>
-                <span className="who" role="button" tabIndex={0} title={person ? m : `${m} の課題をガントで表示`}
+                <span className="who" role="button" tabIndex={0} title={`${person ? m : `${m} の課題をガントで表示`}${noPlanMap.get(m) ? `（予定日未設定 ${noPlanMap.get(m)}件）` : ''}`}
                   onClick={e => (person ? undefined : choose(e, m, null))}
                   onKeyDown={e => { if (!person && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(e, m, null) } }}>
                   <span className="nm">{names.get(m)}</span>
@@ -426,11 +486,12 @@ export function MembersView() {
                 <div className="cells">
                   {cells.get(m)!.map((c, wi) => {
                     const on = person === m && week === weeks[wi]
+                    const cap = capacityOf(aiPrefs, m)
                     return (
                       <i
                         key={wi}
                         className={on ? 'sel' : undefined}
-                        style={{ background: SQ_COLORS[bucket(level(c, prefs.metric))] }}
+                        style={{ background: SQ_COLORS[bucket(level(c, prefs.metric, cap))] }}
                         onClick={e => choose(e, m, c.issues.length ? weeks[wi] : null)}
                         onMouseEnter={c.issues.length ? e => {
                           const r = e.currentTarget.getBoundingClientRect(), h = heatRef.current!.getBoundingClientRect()
@@ -448,7 +509,7 @@ export function MembersView() {
             <div className="sqlg">
               少 {SQ_COLORS.map(c => <i key={c} style={{ background: c }} />)} 多
               <span className="sep" />
-              {prefs.metric === 'count' ? '週ごとに期間が重なる課題の数' : '週ごとの予定時間（8hで1段）'}
+              {prefs.metric === 'count' ? '週ごとに期間が重なる課題の数' : prefs.metric === 'remain' ? `週ごとの残工数（${Math.round(((aiPrefs.capacity ?? 40) / 5) * 10) / 10}hで1段・個別稼働を反映）` : `週ごとの予定時間（${Math.round(((aiPrefs.capacity ?? 40) / 5) * 10) / 10}hで1段・個別稼働を反映）`}
             </div>
           )}
         </div>
@@ -458,8 +519,9 @@ export function MembersView() {
             <br />
             <span className="k">{tipCell.issues.length}件</span>&nbsp; {tipCell.byProject.map(([k, n]) => `${pjName.get(k) ?? k} ${n}`).join(' · ')}
             <br />
-            <span className="k">予定時間</span>&nbsp; {Math.round(tipCell.hours)}h
+            <span className="k">{prefs.metric === 'remain' ? '残工数' : '予定時間'}</span>&nbsp; {Math.round((prefs.metric === 'remain' ? tipCell.remainHours : tipCell.hours) * 10) / 10}h
             {tipCell.noHours > 0 && <span className="k">（工数未設定 {tipCell.noHours}件）</span>}
+            {(noPlanMap.get(tip.member) ?? 0) > 0 && <><br /><span className="k">予定日未設定</span>&nbsp; {noPlanMap.get(tip.member)}件</>}
           </HeatTip>
         )}
       </div>
@@ -467,13 +529,17 @@ export function MembersView() {
       {person && (
         <>
           <div className="h2">
-            {person} のガント <span style={{ fontWeight: 400, color: 'var(--tx3)' }}>· {count}件</span>
+            {person} のガント <span style={{ fontWeight: 400, color: 'var(--tx3)' }}>· {count}件{(noPlanMap.get(person) ?? 0) > 0 ? `（予定日未設定 ${noPlanMap.get(person)}件）` : ''}</span>
             {week != null && (
               <span className="chip" style={{ fontWeight: 400 }}>
                 <b>{fmtMD(week)}〜{fmtMD(week + 6)}</b> の週
                 <i className="ti ti-x" title="週の表示を消す" onClick={() => setWeek(null)} />
               </span>
             )}
+            <span className="sp" />
+            <button type="button" className="btn" style={{ fontWeight: 400 }} title={`${person} の編集できるガントを開く`} onClick={() => setScreen({ kind: 'person', name: person })}>
+              <i className="ti ti-edit" />人の画面で編集
+            </button>
           </div>
           <div className="gwrap" ref={gridRef}>
             <div className={`grid gscroll ${panning ? 'panning' : ''}`} ref={scroller} onPointerDown={onPanDown}>
@@ -484,7 +550,7 @@ export function MembersView() {
                 <TimeHeader range={axis} zoom="week" ppd={PPD} today={today} width={tw} />
               </div>
               {count === 0 ? (
-                <div className="empty" style={{ padding: '14px 18px' }}>起点より後に期間がある課題はありません</div>
+                <div className="empty" style={{ padding: '14px 18px' }}>起点より後に期間がある課題はありません{(noPlanMap.get(person) ?? 0) > 0 ? '（予定日未設定の課題は「人の画面で編集」で確かめられます）' : ''}</div>
               ) : (
                 <div className="gbody mg" style={{ width: NAME_COL + tw, height: y }}>
                   <div className="bglayer" style={{ left: NAME_COL, width: tw }}>
@@ -500,6 +566,9 @@ export function MembersView() {
           </div>
         </>
       )}
+      </div>
+      {ai.panel}
+      </div>
       {outMenu && <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={() => void exportHtml().catch(() => setDone({ id: Date.now(), path: null }))} />}
       {done && (
         <div key={done.id} className="toast" role="status">

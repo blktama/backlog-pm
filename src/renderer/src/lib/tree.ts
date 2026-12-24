@@ -1,6 +1,7 @@
 // ガントの行の組み立て：マイルストーン → 親課題 → 子課題のツリー、フィルタ、ソート、フラット表示
 import { type Day, toDay } from './date.ts'
 import type { Issue, Milestone, StatusName } from './types.ts'
+import { isDone } from './bars.ts'
 import { groupTitle, partition, type Grouper } from './grouping.ts'
 
 export type SortKey = 'due' | 'start' | 'actualEnd' | 'key' | 'assignee' | 'status'
@@ -27,16 +28,32 @@ export interface Filters {
 }
 
 /** 入力もれの条件 */
-export type Missing = 'plan' | 'actualStart' | 'actualEnd'
-export const MISSING_LABEL: Record<Missing, string> = { plan: '予定日なし', actualStart: '実績開始日なし', actualEnd: '実績終了日なし' }
-/** 入力もれに当たるか（予定日なし＝開始日も期限日も無い） */
-export const isMissing = (i: Pick<Issue, 'start' | 'due' | 'actualStart' | 'actualEnd'>, m: Missing): boolean =>
-  m === 'plan' ? !i.start && !i.due : m === 'actualStart' ? !i.actualStart : !i.actualEnd
+export type Missing = 'plan' | 'halfPlan' | 'noHours' | 'actualStart' | 'actualEnd' | 'overdue'
+export const MISSING_LABEL: Record<Missing, string> = {
+  plan: '予定日なし',
+  halfPlan: '開始・期限の片方なし',
+  noHours: '予定時間なし',
+  actualStart: '実績開始日なし',
+  actualEnd: '実績終了日なし',
+  overdue: '期日越え'
+}
+/** 入力もれに当たるか（予定日なし＝開始日も期限日も無い、期日越え＝未完了でマイルストーン期日を越えている） */
+export const isMissing = (
+  i: Pick<Issue, 'start' | 'due' | 'actualStart' | 'actualEnd'> & Partial<Pick<Issue, 'estimatedHours' | 'status'>>,
+  m: Missing,
+  msDue?: string | null
+): boolean =>
+  m === 'plan' ? !i.start && !i.due
+    : m === 'halfPlan' ? Boolean(i.start) !== Boolean(i.due)
+    : m === 'noHours' ? i.estimatedHours == null
+    : m === 'actualStart' ? !i.actualStart
+    : m === 'actualEnd' ? !i.actualEnd
+    : !!i.due && !(i.status && isDone({ status: i.status })) && !!msDue && i.due > msDue
 
 export const NO_FILTERS: Filters = { assignees: null, statuses: null, doneThisWeek: false, sort: null, milestones: null, types: null, keyword: null, missing: null, attrs: null }
 
 export type Row =
-  | { kind: 'ms'; id: string; milestone: Milestone | null; collapsed: boolean }
+  | { kind: 'ms'; id: string; milestone: Milestone | null; count: number; collapsed: boolean; issues: Issue[] }
   /** まとめ方（大区分など）の見出し。depth 1 は2段目、2 は3段目。issues：中の課題（括弧の期間を出すため） */
   | { kind: 'grp'; id: string; label: string; none: boolean; depth: 0 | 1 | 2; count: number; collapsed: boolean; issues: Issue[] }
   /** プロジェクトの見出し（人の画面で、プロジェクトごとにまとめるとき） */
@@ -91,7 +108,7 @@ const NONE = 'ms:none'
 export const msRowId = (m: Milestone | null) => (m ? `ms:${m.id}` : NONE)
 
 /** 条件に合うか（担当者・状態・マイルストーン・種別・キーワードのAND。各条件の中はOR） */
-export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
+export function matches(i: Issue, f: Filters, today: Day, me: string, msDueOf?: (i: Issue) => string | null): boolean {
   if (f.assignees) {
     const who = i.assignee ?? '未割当'
     const ok = f.assignees.some(a => a === who || (a === '自分' && who === me))
@@ -106,7 +123,7 @@ export function matches(i: Issue, f: Filters, today: Day, me: string): boolean {
   if (f.types && !f.types.includes(i.issueType ?? '')) return false
   // 知らない値（新しい版で書き出した設定など）は無視する
   const miss = f.missing?.filter(m => m in MISSING_LABEL)
-  if (miss?.length && !miss.some(m => isMissing(i, m))) return false
+  if (miss?.length && !miss.some(m => isMissing(i, m, msDueOf?.(i)))) return false
   const kw = f.keyword?.trim().toLowerCase()
   if (kw && !i.summary.toLowerCase().includes(kw) && !i.key.toLowerCase().includes(kw)) return false
   if (f.attrs) {
@@ -146,8 +163,19 @@ export function comparator(sort: Filters['sort'], statusOrder: readonly string[]
 
 const sum = (xs: (number | null)[]): number | null => (xs.some(x => x !== null) ? xs.reduce<number>((s, x) => s + (x ?? 0), 0) : null)
 
+/** 課題に割り当てがなければ、親課題のマイルストーンの期日を使う */
+export function msDueResolver(issues: readonly Issue[], milestones: readonly Milestone[]): (i: Issue) => string | null {
+  const byKey = new Map(issues.map(i => [i.key, i]))
+  const msDueMap = new Map(milestones.map(m => [`${m.projectKey}|${m.id}`, m.due]))
+  return i => {
+    const mid = i.milestoneId ?? (i.parentKey ? byKey.get(i.parentKey)?.milestoneId ?? null : null)
+    return mid != null ? msDueMap.get(`${i.projectKey}|${mid}`) ?? null : null
+  }
+}
+
 export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, o: BuildOptions): Row[] {
-  const ok = (i: Issue) => matches(i, f, o.today, o.me)
+  const msDueOf = msDueResolver(issues, milestones)
+  const ok = (i: Issue) => matches(i, f, o.today, o.me, msDueOf)
   const cmp = comparator(f.sort, o.statusOrder)
   const keys = new Set(issues.map(i => i.key))
   const children = new Map<string, Issue[]>()
@@ -199,7 +227,7 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
           const m = value === null ? null : milestones.find(x => String(x.id) === value) ?? null
           const id = msRowId(m)
           const collapsed = o.collapsed.has(id)
-          rows.push({ kind: 'ms', id, milestone: m, collapsed })
+          rows.push({ kind: 'ms', id, milestone: m, count: fam.length, collapsed, issues: fam })
           if (!collapsed) level(items, 1, id, 1)
           continue
         }
@@ -225,12 +253,12 @@ export function buildRows(issues: Issue[], milestones: Milestone[], f: Filters, 
     // 「マイルストーンなし」には、未設定と、対象外のマイルストーンに付いた課題を入れる
     const inGroup = (i: Issue) => (m ? i.milestoneId === m.id : i.milestoneId === null || !milestones.some(x => x.id === i.milestoneId))
     const tops = issues.filter(i => isTop(i) && inGroup(i))
-    const block = blockOf(tops)
-    if (block.length === 0) continue
+    const fam = familyOf(tops)
+    if (!fam.length) continue
     const id = msRowId(m)
     const collapsed = o.collapsed.has(id)
-    rows.push({ kind: 'ms', id, milestone: m, collapsed })
-    if (!collapsed) rows.push(...block)
+    rows.push({ kind: 'ms', id, milestone: m, count: fam.length, collapsed, issues: fam })
+    if (!collapsed) rows.push(...blockOf(tops))
   }
   return rows
 }

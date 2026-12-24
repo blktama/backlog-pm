@@ -8,12 +8,14 @@ import { GanttBody, type Col } from '../components/GanttBody.tsx'
 import { useIssueEdit } from './useIssueEdit.tsx'
 import { useAiSide } from './useAiSide.tsx'
 import { useAiPrefs } from '../store/ai.ts'
-import { useCrossIssues, useExternalFor, useIssueUrl, useProjectInfo } from '../components/PersonPanel.tsx'
-import { Blank, SkeletonRows } from '../components/states.tsx'
-import { ensureExtMeta, refresh, today, useData } from '../store/data.ts'
+import { useExternalFor, useIssueUrl, useProjectInfo } from '../components/PersonPanel.tsx'
+import { Blank, SkeletonRows, StaleBanner } from '../components/states.tsx'
+import { ensureExtMeta, loadExternal, refresh, today, useData } from '../store/data.ts'
+import { errorText } from '../lib/backlog.ts'
+import { Menu, MenuItem } from '../components/Menu.tsx'
 import { MAC, keyLabel } from '../store/mode.ts'
 import { useUi } from '../store/ui.ts'
-import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
+import { fmtMD, mondayOf, toDay, type Day } from '../lib/date.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
 import { useMilestoneEdit } from './useMilestoneEdit.tsx'
 import { PPD, ZOOMS, ZOOM_LABEL, fullRange, includeDay, type Zoom } from '../lib/timeline.ts'
@@ -21,9 +23,11 @@ import { buildRows, NO_FILTERS, type Row, collapsibleIds } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { CHECK_W, COL_DEFS, colDef, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
 import { bucket, heat, SQ_COLORS, weekStarts } from '../lib/load.ts'
+import type { StatusName } from '../lib/types.ts'
 
 /** 負荷を出す週数（半年） */
 const WEEKS = 26
+const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
 
 export function PersonView({ name }: { name: string }) {
   const ui = useUi()
@@ -31,15 +35,56 @@ export function PersonView({ name }: { name: string }) {
   const ready = useData(s => s.ready)
   const me = useData(s => s.spaces[0]?.userName)
   const allIssues = useData(s => s.issues)
+  const ext = useData(s => s.ext)
   // 登録外のプロジェクトのマイルストーンは、書き込みに要る情報を読んだあとから出る
   const regMilestones = useData(s => s.milestones)
   const extMilestones = useData(s => s.ext.milestones)
   const allMilestones = useMemo(() => [...regMilestones, ...(extMilestones ?? [])], [regMilestones, extMilestones])
-  const cross = useCrossIssues()
   useExternalFor([name])
   const info = useProjectInfo()
-  // 負荷と同じく親は出さない（子で見る）
-  const mine = useMemo(() => cross.filter(i => i.assignee === name), [cross, name])
+  // 人ごとの表示設定（ズーム・折りたたみ・フィルタ）を永続化
+  const pPrefs = ui.personPrefs?.[name] ?? {}
+  const setPPrefs = useCallback((p: Parameters<typeof ui.setPersonPrefs>[1]) => useUi.getState().setPersonPrefs(name, p), [name])
+  const showNoPlan = pPrefs.showNoPlan !== false
+  const doneThisWeek = !!pPrefs.doneThisWeek
+  const statusMode = pPrefs.statuses ?? null // null＝完了以外, 'all'＝すべて, StatusName[]＝個別選択
+  const kw = pPrefs.keyword ?? ''
+  const [condMenu, setCondMenu] = useState<{ kind: 'status' | 'project'; el: HTMLElement } | null>(null)
+  // この人の全課題（負荷と同じく子を持つ親課題は除く）。予定日未設定や完了も含めてフィルタで絞る
+  const rawMine = useMemo(() => {
+    const combined = [...allIssues, ...ext.issues]
+    const parents = new Set(combined.flatMap(i => (i.parentKey ? [i.parentKey] : [])))
+    return combined.filter(i => i.assignee === name && !parents.has(i.key))
+  }, [allIssues, ext.issues, name])
+  const myProjects = useMemo(() => {
+    const ks = [...new Set(rawMine.map(i => i.projectKey))]
+    return ks.sort((a, b) => (info.get(a)?.order ?? 999) - (info.get(b)?.order ?? 999))
+  }, [rawMine, info])
+  const mine = useMemo(() => {
+    const q = kw.trim().toLowerCase()
+    return rawMine.filter(i => {
+      if (pPrefs.projects && !pPrefs.projects.includes(i.projectKey)) return false
+      if (!showNoPlan && !planSpan(i)) return false
+      if (statusMode !== 'all') {
+        const recentDone = doneThisWeek && i.status === '完了' && !!i.actualEnd && toDay(i.actualEnd) >= today - 6 && toDay(i.actualEnd) <= today
+        if (statusMode === null) {
+          if (i.status === '完了' && !recentDone) return false
+        } else if (!statusMode.includes(i.status) && !recentDone) return false
+      }
+      if (q && !i.summary.toLowerCase().includes(q) && !i.key.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [rawMine, pPrefs.projects, showNoPlan, statusMode, doneThisWeek, kw])
+  const noPlanCount = useMemo(() => mine.filter(i => !planSpan(i)).length, [mine])
+  // 負荷とAI相談は、表示の絞り込みによらず完了以外の全部で見る（絞り込みで負荷が薄く見えないように）
+  const openMine = useMemo(() => rawMine.filter(i => i.status !== '完了'), [rawMine])
+  const plannedMine = useMemo(() => openMine.filter(i => !!planSpan(i)), [openMine])
+  // 状態の一覧：この人の課題があるプロジェクトの状態（Backlogで足した状態も）
+  const metas = useData(s => s.meta)
+  const statusList = useMemo<StatusName[]>(
+    () => [...new Set([...myProjects.flatMap(k => metas[k]?.statuses.map(s => s.name) ?? []), ...ALL_STATUS, ...rawMine.map(i => i.status)])],
+    [myProjects, metas, rawMine]
+  )
 
   // 列：プロジェクトのガントで選んでいる列と同じ（担当はみな同じ人なので出さない）
   const nameW = Number.isFinite(ui.nameWidth) ? Math.min(NAME_MAX, Math.max(NAME_MIN, ui.nameWidth)) : NAME_W
@@ -56,7 +101,12 @@ export function PersonView({ name }: { name: string }) {
   tableRef.current = TABLE_W
 
   // 行：プロジェクト（左メニューの順、登録外は後ろ）ごとに見出し、その中はプロジェクトのガントと同じ組み立て
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const collapsed = useMemo<ReadonlySet<string>>(() => new Set(pPrefs.collapsed ?? []), [pPrefs.collapsed])
+  const setCollapsed = useCallback((next: ReadonlySet<string> | ((prev: ReadonlySet<string>) => ReadonlySet<string>)) => {
+    const prev = new Set(useUi.getState().personPrefs?.[name]?.collapsed ?? [])
+    const resolved = typeof next === 'function' ? next(prev) : next
+    useUi.getState().setPersonPrefs(name, { collapsed: [...resolved] })
+  }, [name])
   const groups = useMemo(() => {
     const m = new Map<string, typeof mine>()
     for (const i of mine) m.set(i.projectKey, [...(m.get(i.projectKey) ?? []), i])
@@ -86,17 +136,35 @@ export function PersonView({ name }: { name: string }) {
     return n
   }), [])
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const toggleSelect = useCallback((k: string) => setSelected(s => {
-    const n = new Set(s)
-    if (!n.delete(k)) n.add(k)
-    return n
-  }), [])
+  // Shift＋クリックは、前に押した行からの範囲を選ぶ（ガントと同じ）
+  const lastSel = useRef<string | null>(null)
+  const rowKeysRef = useRef<string[]>([])
+  rowKeysRef.current = rows.flatMap(r => (r.kind === 'issue' ? [r.issue.key] : []))
+  const toggleSelect = useCallback((key: string, shift = false) => {
+    const anchor = lastSel.current
+    lastSel.current = key
+    setSelected(s => {
+      const n = new Set(s)
+      if (shift && anchor) {
+        const list = rowKeysRef.current
+        const a = list.indexOf(anchor), b = list.indexOf(key)
+        if (a >= 0 && b >= 0) {
+          const [from, to] = a < b ? [a, b] : [b, a]
+          for (let i = from; i <= to; i++) n.add(list[i])
+          return n
+        }
+      }
+      if (!n.delete(key)) n.add(key)
+      return n
+    })
+  }, [])
 
   const names = useMemo(() => shortNames(allIssues.flatMap(i => (i.assignee ? [i.assignee] : []))), [allIssues])
   const msNames = useMemo(() => new Map(allMilestones.map(m => [m.id, m.name])), [allMilestones])
 
   // 時間軸：課題の全期間と、今日の2週前から
-  const [zoom, setZoom] = useState<Zoom>('week')
+  const zoom: Zoom = pPrefs.zoom && ZOOMS.includes(pPrefs.zoom) ? pPrefs.zoom : 'week'
+  const setZoom = useCallback((z: Zoom) => setPPrefs({ zoom: z }), [setPPrefs])
   const ppd = PPD[zoom]
   const scroller = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 })
@@ -209,16 +277,20 @@ export function PersonView({ name }: { name: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 週ごとの負荷（今週から半年）
+  // 週ごとの負荷（今週から半年。予定日のある課題で数える）
   const weeks = useMemo(() => weekStarts(mondayOf(today), WEEKS), [])
-  const cells = useMemo(() => heat(mine, [name], weeks).get(name) ?? [], [mine, name, weeks])
+  const cells = useMemo(() => heat(plannedMine, [name], weeks).get(name) ?? [], [plannedMine, name, weeks])
 
   // 編集：プロジェクトのガントと同じ操作（課題ごとにそのプロジェクトの選択肢で変える）
   const urlOf = useIssueUrl()
   // 登録外のプロジェクトの課題も、書き込みに要る情報（状態・メンバーなど）をそのプロジェクトの分だけ読んでから変えられる
   const projects = useData(s => s.projects)
   const extProjects = useData(s => s.ext.projects)
-  const editKeys = useMemo(() => new Set(groups.map(g => g[0]).filter(k => projects.some(p => p.key === k) || extProjects.some(p => p.key === k))), [groups, projects, extProjects])
+  // 絞り込みで隠れた課題も、AI相談の提案から変えられるように、完了以外の課題のプロジェクトも含める
+  const editKeys = useMemo(
+    () => new Set([...groups.map(g => g[0]), ...openMine.map(i => i.projectKey)].filter(k => projects.some(p => p.key === k) || extProjects.some(p => p.key === k))),
+    [groups, openMine, projects, extProjects]
+  )
   const loads = useData(s => s.load)
   useEffect(() => {
     for (const k of editKeys) if (!projects.some(p => p.key === k) && !loads[k]) void ensureExtMeta(k)
@@ -242,15 +314,21 @@ export function PersonView({ name }: { name: string }) {
       const membersOf = (k: string) => st.meta[k]?.users.map(u => u.name) ?? []
       return {
         today, projectKey: `@${name}`, projectName: `${name}さんの担当（全プロジェクト）`, person: name,
-        issues: mine, cross: [...st.issues, ...st.ext.issues], milestones: allMilestones,
-        members: [...new Set([...keys].flatMap(membersOf))], membersOf,
-        capacity: ap.capacity, sendSummary: ap.sendSummary,
+        // 完了以外の全部（表示していて選んだ完了の課題も足す）
+        issues: [...openMine, ...mine.filter(i => i.status === '完了' && selected.has(i.key))], cross: [...st.issues, ...st.ext.issues], milestones: allMilestones,
+        members: [...new Set([...editKeys].flatMap(membersOf))], membersOf,
+        statusesOf: k => st.meta[k]?.statuses.map(s => s.name) ?? [],
+        capacity: ap.capacity, memberCapacity: ap.memberCapacity, sendSummary: ap.sendSummary,
         projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
         lockOf: ed.lockOf
       }
     }
   })
 
+  const stale = useMemo(() => projects.map(p => loads[p.key]).find(l => l?.state === 'ok' && l.error), [projects, loads])
+  const statusLabel = statusMode === 'all' ? 'すべて' : statusMode === null ? (doneThisWeek ? '完了以外＋直近7日完了' : '完了以外') : statusMode.join(', ') || 'なし'
+  // 「すべて外す」：完了も含めて全部出す（既定の「完了以外」のままだと、全部完了の人は0件のままになる）
+  const clearConds = () => setPPrefs({ statuses: 'all', doneThisWeek: false, projects: null, keyword: null, showNoPlan: true })
   return (
     <main className="main" style={{ ['--rpanel' as string]: `${ai.open ? ai.width : 0}px` }}>
       <TopBar title="全プロジェクト" sub={name === me ? `${name}（自分）` : name}>
@@ -271,10 +349,88 @@ export function PersonView({ name }: { name: string }) {
         </span>
         <span className="lbl">{fmtMD(weeks[0])}〜{fmtMD(weeks[WEEKS - 1] + 6)}</span>
         <span className="sp" />
-        <span className="lbl">完了以外 {mine.length}件</span>
+        <span className="lbl">{mine.length}件{noPlanCount > 0 ? `（予定なし ${noPlanCount}件）` : ''}</span>
         <FoldButtons onOpenAll={() => setCollapsed(new Set())} onCloseAll={() => setCollapsed(new Set(collapsibleIds(buildAll(new Set()))))} />
         <Seg items={[['on', '見込みを表示'], ['off', '予定と実績のみ']]} value={ui.forecast ? 'on' : 'off'} onChange={v => ui.setForecast(v === 'on')} />
       </div>
+      <div className="bar2">
+        <span className={`chip btnchip ${condMenu?.kind === 'status' ? 'on' : ''}`} role="button" tabIndex={0}
+          onClick={e => setCondMenu(condMenu?.kind === 'status' ? null : { kind: 'status', el: e.currentTarget })}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCondMenu({ kind: 'status', el: e.currentTarget }) } }}>
+          状態 <b>{statusLabel}</b>
+        </span>
+        {(myProjects.length > 1 || pPrefs.projects) && (
+          <span className={`chip btnchip ${condMenu?.kind === 'project' ? 'on' : ''}`} role="button" tabIndex={0}
+            onClick={e => setCondMenu(condMenu?.kind === 'project' ? null : { kind: 'project', el: e.currentTarget })}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCondMenu({ kind: 'project', el: e.currentTarget }) } }}>
+            プロジェクト <b>{pPrefs.projects ? `${pPrefs.projects.length}件` : 'すべて'}</b>
+            {pPrefs.projects && <i className="ti ti-x" title="すべてのプロジェクトを出す" onClick={e => { e.stopPropagation(); setPPrefs({ projects: null }) }} />}
+          </span>
+        )}
+        <span className={`chip btnchip ${showNoPlan ? 'on' : ''}`} role="button" tabIndex={0} title="予定日（開始日・期限日）のない課題も表示するか切り替え"
+          onClick={() => setPPrefs({ showNoPlan: !showNoPlan })}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPPrefs({ showNoPlan: !showNoPlan }) } }}>
+          予定日なし <b>{showNoPlan ? '表示' : '非表示'}</b>
+        </span>
+        <span className="inp" style={{ width: 170, height: 24, fontSize: 12, margin: 0 }}>
+          <i className="ti ti-search" style={{ fontSize: 13, color: 'var(--tx3)' }} />
+          <input value={kw} placeholder="件名・キーで絞る" aria-label="件名・キーで絞る" onChange={e => setPPrefs({ keyword: e.target.value || null })} />
+          {kw && <i className="ti ti-x" role="button" tabIndex={0} title="検索を消す" onClick={() => setPPrefs({ keyword: null })} />}
+        </span>
+        {ext.state === 'loading' && <span className="extnote"><i className="ti ti-loader-2 spin" />登録外を読み込み中…</span>}
+        {ext.state === 'error' && (
+          <span className="extnote bad" title={ext.error?.message}><i className="ti ti-alert-triangle" />登録外を読み込めませんでした（{errorText(ext.error!)}）
+            <a onClick={() => void loadExternal([name])}>再試行</a></span>
+        )}
+      </div>
+      {condMenu && (() => {
+        const r = condMenu.el.getBoundingClientRect()
+        return (
+          <Menu x={r.left} y={r.bottom + 6} width={220} anchor={condMenu.el} onClose={() => setCondMenu(null)}>
+            {condMenu.kind === 'status' ? (
+              <>
+                <div className="t">表示する状態</div>
+                <MenuItem check={statusMode === null && !doneThisWeek} onClick={() => { setPPrefs({ statuses: null, doneThisWeek: false }); setCondMenu(null) }}>完了以外</MenuItem>
+                <MenuItem check={statusMode === null && doneThisWeek} onClick={() => { setPPrefs({ statuses: null, doneThisWeek: true }); setCondMenu(null) }}>完了以外＋直近7日完了</MenuItem>
+                <MenuItem check={statusMode === 'all'} onClick={() => { setPPrefs({ statuses: 'all', doneThisWeek: false }); setCondMenu(null) }}>すべて（完了も含む）</MenuItem>
+                <div className="sep" />
+                {statusList.map(st => {
+                  const list = Array.isArray(statusMode) ? statusMode : statusMode === 'all' ? statusList : statusList.filter(x => x !== '完了')
+                  const on = list.includes(st)
+                  return (
+                    <MenuItem key={st} check={on} onClick={() => {
+                      const next = on ? list.filter(x => x !== st) : statusList.filter(x => x === st || list.includes(x))
+                      setPPrefs({ statuses: statusList.every(x => next.includes(x)) ? 'all' : next })
+                    }}>{st}</MenuItem>
+                  )
+                })}
+                <div className="t">登録外のプロジェクトの完了した課題は含みません</div>
+              </>
+            ) : (
+              <>
+                <div className="t">プロジェクト</div>
+                {myProjects.map(k => {
+                  const cur = pPrefs.projects ?? myProjects
+                  const on = cur.includes(k)
+                  return (
+                    <MenuItem key={k} check={on} onClick={() => {
+                      const next = on ? cur.filter(x => x !== k) : myProjects.filter(x => x === k || cur.includes(x))
+                      setPPrefs({ projects: next.length === myProjects.length ? null : next })
+                    }}>{info.get(k)?.name ?? k}</MenuItem>
+                  )
+                })}
+                {pPrefs.projects && (
+                  <>
+                    <div className="sep" />
+                    <MenuItem icon="list" onClick={() => { setPPrefs({ projects: null }); setCondMenu(null) }}>すべて</MenuItem>
+                  </>
+                )}
+              </>
+            )}
+          </Menu>
+        )
+      })()}
+      {stale?.error && <StaleBanner error={stale.error} fetchedAt={stale.fetchedAt} onRetry={() => void refresh('full')} />}
       <div className="gsplit">
         <div className="gwrap" ref={wrapRef}>
           <div className={`grid gscroll ${panning ? 'panning' : ''}`} ref={scroller} onScroll={sync} onPointerDown={onPanDown}>
@@ -285,7 +441,11 @@ export function PersonView({ name }: { name: string }) {
               <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} />
             </div>
             {!ready ? <SkeletonRows cols={cols} width={Math.floor(TABLE_W + tw)} />
-            : !rows.length ? <Blank icon="mood-empty" title="抱えている課題はありません">完了以外で、この人が担当している課題はありません。</Blank>
+            : !rows.length ? (
+              rawMine.length
+                ? <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: clearConds }}>条件をゆるめると表示されます。</Blank>
+                : <Blank icon="mood-empty" title="抱えている課題はありません">この人が担当している課題はありません。</Blank>
+            )
             : <GanttBody
               rows={rows}
               cols={cols}

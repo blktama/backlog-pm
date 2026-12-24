@@ -33,3 +33,12 @@ test('土日・期限が今日の境目', () => {
   // 期限が今日
   assert.equal(isStalled({ status: '処理中', due: '2026-12-14' }, T), false)
 })
+
+test('子を持つ親課題は二重に数えない', () => {
+  const r = stalledByProject([
+    { key: 'A-1', parentKey: null, projectKey: 'A', status: '処理中', due: '2026-12-01' },
+    { key: 'A-2', parentKey: 'A-1', projectKey: 'A', status: '処理中', due: '2026-12-01' },
+    { key: 'A-3', parentKey: null, projectKey: 'A', status: '未対応', due: '2026-12-02' }
+  ], T)
+  assert.deepEqual(r, { A: 2 })
+})

@@ -1,7 +1,7 @@
 // 人が抱えている課題（全プロジェクト）：ガントの右のパネルと、担当者を選ぶときの負荷
 // アサインを考えるときに「この人は今どれだけ抱えているか」を、見ているプロジェクトから離れずに確かめる
 import { useCallback, useEffect, useMemo } from 'react'
-import { bucket, heat, loadIssues, SQ_COLORS, weekStarts } from '../lib/load.ts'
+import { bucket, heat, loadIssues, noPlanByMember, SQ_COLORS, weekStarts } from '../lib/load.ts'
 import { planSpan } from '../lib/bars.ts'
 import { fmtMD, mondayOf, type Day } from '../lib/date.ts'
 import { ensureExternal, loadExternal, today, useData } from '../store/data.ts'
@@ -92,7 +92,9 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
   const storedView = useUi(s => s.personView)
   const view = full ? 'gantt' : storedView
   const setView = useUi(s => s.setPersonView)
+  const setScreen = useUi(s => s.setScreen)
   const registered = useData(s => s.issues)
+  const noPlanCount = useMemo(() => noPlanByMember([...registered, ...ext.issues].filter(i => i.status !== '完了'), { projects: null, statuses: null }).get(person) ?? 0, [registered, ext.issues, person])
   const canOpen = useMemo(() => new Set(registered.map(i => i.key)), [registered])
   // ガント：負荷のマスと同じ週。left/width は％
   const t0 = weeks[0], span = N * 7
@@ -110,11 +112,13 @@ export function PersonPanel({ person, people = [], onPerson, onOpen, onClose, fu
         <select className="dd" aria-label="人" value={person} onChange={e => onPerson?.(e.target.value)}>
           {options.map(p => <option key={p} value={p}>{p}</option>)}
         </select>
-        <span className="ppn">完了以外 {mine.length}件</span>
+        <span className="ppn">完了以外 {mine.length}件{noPlanCount > 0 ? `（予定なし ${noPlanCount}件）` : ''}</span>
         <span className="seg" role="tablist" aria-label="出し方">
           <button type="button" role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>リスト</button>
           <button type="button" role="tab" aria-selected={view === 'gantt'} className={view === 'gantt' ? 'on' : ''} onClick={() => setView('gantt')}>ガント</button>
         </span>
+        <i className="ti ti-arrows-maximize x" role="button" tabIndex={0} aria-label="人の画面で開く" title={`${person} の編集できるガントを開く`}
+          onClick={() => setScreen({ kind: 'person', name: person })} onKeyDown={e => { if (e.key === 'Enter') setScreen({ kind: 'person', name: person }) }} />
         <i className="ti ti-x x" role="button" tabIndex={0} aria-label="閉じる" onClick={onClose} onKeyDown={e => { if (e.key === 'Enter') onClose?.() }} />
       </div>}
       <div className="pps">負荷（週ごと・全プロジェクト）</div>

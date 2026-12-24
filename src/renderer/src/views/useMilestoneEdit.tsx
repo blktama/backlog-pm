@@ -50,7 +50,7 @@ export function useMilestoneEdit(o: {
       return
     }
     saving.current = true
-    const r = await changeMilestone(was, { kind: 'edit', ...asForm(was), due }).finally(() => { saving.current = false })
+    const r = await changeMilestone(was, { kind: 'due', due }).finally(() => { saving.current = false })
     if (!r.ok) {
       oRef.current.setToast({ id: Date.now(), err: true, text: `「${was.name}」の期日を変えられませんでした：${errorText(r.error)}` })
       return
@@ -64,7 +64,7 @@ export function useMilestoneEdit(o: {
         saving.current = true
         // 押したらすぐ取り消しボタンを消す（二度押しで二重に送らないように）
         oRef.current.setToast({ id: Date.now(), text: '元に戻しています…' })
-        void changeMilestone(now, { kind: 'edit', ...asForm(now), due: was.due ?? '' }).then(u => {
+        void changeMilestone(now, { kind: 'due', due: was.due ?? '' }).then(u => {
           saving.current = false
           oRef.current.setToast(u.ok ? { id: Date.now(), text: '元に戻しました' } : { id: Date.now(), err: true, text: `元に戻せませんでした：${errorText(u.error)}` })
         })
@@ -72,7 +72,7 @@ export function useMilestoneEdit(o: {
     })
   }
 
-  /** ◆を左右にドラッグ（1日単位）。動かさずに離したら何もしない */
+  /** ◆を左右にドラッグ（1日単位）。動かさずに離したら何もしない。Esc・フォーカス外れで中止 */
   const onMsDown = (e: React.PointerEvent, m: Milestone) => {
     if (e.button !== 0 || !m.due) return
     e.preventDefault()
@@ -90,10 +90,19 @@ export function useMilestoneEdit(o: {
       day = d0 + n
       setMsDrag({ projectKey: m.projectKey, id: m.id, day })
     }
+    const cancel = () => {
+      off()
+      setMsDrag(null)
+    }
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); cancel() }
+    }
     const off = () => {
       removeEventListener('pointermove', move)
       removeEventListener('pointerup', end)
       removeEventListener('pointercancel', end)
+      removeEventListener('keydown', onKey)
+      removeEventListener('blur', cancel)
       stopDrag.current = null
     }
     const end = (ev: PointerEvent) => {
@@ -105,6 +114,8 @@ export function useMilestoneEdit(o: {
     addEventListener('pointermove', move)
     addEventListener('pointerup', end)
     addEventListener('pointercancel', end)
+    addEventListener('keydown', onKey)
+    addEventListener('blur', cancel)
   }
 
   const run = async (m: Milestone, c: MilestoneChange, done: string) => {
@@ -116,13 +127,14 @@ export function useMilestoneEdit(o: {
   }
   const st = useData.getState()
   const issueCount = editing ? [...st.issues, ...st.ext.issues].filter(i => i.projectKey === editing.projectKey && i.milestoneId === editing.id).length : 0
+  const before = editing ? asForm(editing) : undefined
   const layer: ReactNode = editing && (
     <MilestoneDialog
       projectName={o.projectName(editing.projectKey)}
-      initial={asForm(editing)}
+      initial={before}
       issueCount={issueCount}
       onCancel={() => setEditing(null)}
-      onSubmit={d => run(editing, { kind: 'edit', ...d }, `マイルストーン「${d.name.trim()}」を保存しました`)}
+      onSubmit={d => run(editing, { kind: 'edit', ...d, before }, `マイルストーン「${d.name.trim()}」を保存しました`)}
       onArchive={() => run(editing, { kind: 'archive' }, `マイルストーン「${editing.name}」を完了（アーカイブ）にしました。Backlogで戻せます`)}
       onDelete={() => run(editing, { kind: 'delete' }, `マイルストーン「${editing.name}」を削除しました`)}
     />

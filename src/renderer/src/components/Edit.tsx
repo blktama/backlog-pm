@@ -12,7 +12,7 @@ import type { Meta } from '../store/data.ts'
 import type { BCustomField } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
 import type { ListField } from '../lib/grouping.ts'
-import { customDraftForm, missingRequired, type CustomValue } from '../lib/issueform.ts'
+import { badNumber, customDraftForm, missingRequired, type CustomValue } from '../lib/issueform.ts'
 import { CustomFields } from './IssueDialog.tsx'
 import { usePickLoad } from './PersonPanel.tsx'
 import { SQ_COLORS } from '../lib/load.ts'
@@ -173,7 +173,7 @@ export function childSpan(parentKey: string, issues: Issue[]): { start: string; 
   return starts.length && dues.length ? { start: starts[0], due: dues[dues.length - 1] } : null
 }
 
-export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onAddChild, onFit, onComments, onClose }: {
+export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onAddChild, onDuplicate, onFit, onComments, onClose }: {
   x: number; y: number; targets: Issue[]; data: PickData
   /** Backlogで開ける（1件で、スペースが分かる） */
   canOpen: boolean
@@ -186,6 +186,8 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   onPick: (kind: PickKind, v: PickValue) => void
   /** 子課題を追加（親課題とマイルストーンを入れて追加画面を開く） */
   onAddChild?: (parent: Issue) => void
+  /** この課題を複製して追加画面を開く */
+  onDuplicate?: (issue: Issue) => void
   /** 親の予定を子の予定（最小開始〜最大期限）に合わせる */
   onFit?: (parent: Issue, span: { start: string; due: string }) => void
   /** 最近のコメントを出す */
@@ -245,6 +247,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
         <MenuItem icon="external-link" disabled={!canOpen} onClick={plain(onOpen)}>Backlogで開く</MenuItem>
         {onComments && <MenuItem icon="message-circle" disabled={!one} onClick={plain(() => onComments(one!))}>最近のコメント…</MenuItem>}
         {onAddChild && canHaveChild && <MenuItem icon="subtask" onClick={plain(() => onAddChild(one!))}>子課題を追加…</MenuItem>}
+        {onDuplicate && one && <MenuItem icon="copy" onClick={plain(() => onDuplicate(one))}>複製して追加…</MenuItem>}
         {onFit && span && (
           <MenuItem icon="arrows-horizontal" disabled={sameSpan} note={`${md(span.start)}〜${md(span.due)}`} onClick={plain(() => onFit(one!, span))}>
             {sameSpan ? '子の予定と同じです' : '子の予定に合わせる'}
@@ -321,46 +324,65 @@ export function Dialog({ className, label, onCancel, hold, children }: {
   )
 }
 
+/** 追加画面の内容を比べるための文字列（空の欄は、触っていないのと同じに扱う） */
+function draftSig(d: Draft, hours: string, custom: Record<number, CustomValue>, other: Record<number, string>): string {
+  const filled = (o: Record<number, CustomValue>) => Object.entries(o).filter(([, v]) => v.length).map(([k, v]) => [k, Array.isArray(v) ? [...v].sort() : v])
+  return JSON.stringify([d.summary.trim(), (d.description ?? '').trim(), d.typeId, d.priority, d.assignee, d.milestoneId, d.parentKey, d.start, d.due, hours.trim(), filled(custom), filled(other)])
+}
+
 /** 課題を追加（モック add-issue）。作るのは onSubmit（Backlogにすぐ反映）。失敗はダイアログ内に出す */
-export function AddIssueDialog({ projectName, projectKey, data, initial, onSubmit, onCancel }: {
+export function AddIssueDialog({ projectName, projectKey, data, initial, initialCustom, onSubmit, onCancel }: {
   projectName: string; projectKey: string; data: PickData
-  /** 最初から入れておく値（子課題を追加：親課題とマイルストーン） */
+  /** 最初から入れておく値（子課題を追加：親課題とマイルストーン、複製：元の課題の項目） */
   initial?: Partial<Draft>
-  onSubmit: (d: Draft) => Promise<string | null>
+  /** 最初から入れておくカスタム属性（子課題追加・複製時の区分など） */
+  initialCustom?: Record<number, CustomValue>
+  onSubmit: (d: Draft, keepOpen?: boolean) => Promise<string | null>
   onCancel: () => void
 }) {
-  const [d, setD] = useState<Draft>({ summary: '', typeId: data.meta.types[0]?.id ?? 0, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null, ...initial })
-  const [hours, setHours] = useState('')
+  const [d, setD] = useState<Draft>(() => ({ summary: '', typeId: data.meta.types[0]?.id ?? 0, priority: '中', assignee: null, milestoneId: null, parentKey: null, start: null, due: null, estimatedHours: null, ...initial }))
+  const [hours, setHours] = useState(initial?.estimatedHours != null ? String(initial.estimatedHours) : '')
   // カスタム属性（選んだ種別で使うものだけ出す。必須は入れないと追加できない）
-  const [custom, setCustom] = useState<Record<number, CustomValue>>({})
+  const [custom, setCustom] = useState<Record<number, CustomValue>>(() => ({ ...initialCustom }))
   const [other, setOther] = useState<Record<number, string>>({})
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<false | 'close' | 'more'>(false)
   const [err, setErr] = useState<string | null>(null)
+  // 閉じるときに確かめるかは、開いたとき（続けて追加なら前の追加の直後）の内容と比べて決める
+  const [base, setBase] = useState(() => draftSig(d, hours, custom, other))
+  const sumRef = useRef<HTMLInputElement>(null)
   const parents = useMemo(() => data.issues.filter(i => !i.parentKey), [data.issues])
   const h = parseHours(hours)
   const bad = !d.summary.trim() ? '件名を入れてください'
+    : /[\r\n]/.test(d.summary) ? '件名に改行は入れられません'
     : !d.typeId ? '種別を選んでください'
     : h === undefined ? '予定時間は数で入れてください（例：8、2.5）'
     : d.start && d.due && d.due < d.start ? '予定の終わりが始まりより前です'
-    : missingRequired(data.fields, custom, d.typeId)
-  const submit = async () => {
+    : missingRequired(data.fields, custom, d.typeId) ?? badNumber(data.fields, custom, d.typeId)
+  const submit = async (keepOpen = false) => {
     if (bad || busy) return
-    setBusy(true)
+    setBusy(keepOpen ? 'more' : 'close')
     setErr(null)
-    const e = await onSubmit({ ...d, estimatedHours: h ?? null, custom: customDraftForm(data.fields, custom, other, d.typeId) })
+    const e = await onSubmit({ ...d, estimatedHours: h ?? null, custom: customDraftForm(data.fields, custom, other, d.typeId) }, keepOpen)
     setBusy(false)
-    if (e) setErr(e)
+    if (e) { setErr(e); return }
+    if (keepOpen) {
+      // マイルストーン・親課題・担当者・種別・属性はそのまま残し、件名と詳細だけ空にして次をすぐ入れられるようにする
+      setD(x => ({ ...x, summary: '', description: '' }))
+      setBase(draftSig({ ...d, summary: '', description: '' }, hours, custom, other))
+      requestAnimationFrame(() => sumRef.current?.focus())
+    }
   }
   const set = (p: Partial<Draft>) => setD(x => ({ ...x, ...p }))
+  const dirty = draftSig(d, hours, custom, other) !== base
   return (
-    <Dialog className="add" label="課題を追加" onCancel={onCancel}>
-      <form onSubmit={e => { e.preventDefault(); void submit() }}>
+    <Dialog className="add" label="課題を追加" onCancel={onCancel} hold={busy ? 'busy' : dirty ? 'dirty' : undefined}>
+      <form onSubmit={e => { e.preventDefault(); void submit(false) }}>
         <h3>課題を追加</h3>
         <p className="s">{projectName}（{projectKey}）に追加します。Backlogにすぐ反映されます。</p>
-        <fieldset className="plain" disabled={busy}>
+        <fieldset className="plain" disabled={!!busy}>
           <div className="row">
             <label htmlFor="ai-sum">件名<span className="req">*</span></label>
-            <div className="inp"><input id="ai-sum" autoFocus value={d.summary} maxLength={255} onChange={e => set({ summary: e.target.value })} /></div>
+            <div className="inp"><input ref={sumRef} id="ai-sum" autoFocus value={d.summary} maxLength={255} onChange={e => set({ summary: e.target.value })} /></div>
           </div>
           <div className="row top">
             <label htmlFor="ai-desc">詳細</label>
@@ -424,9 +446,13 @@ export function AddIssueDialog({ projectName, projectKey, data, initial, onSubmi
         </fieldset>
         <div className="ft">
           <button type="button" className="btn" onClick={onCancel}>キャンセル</button>
-          <button type="submit" className="btn pri" disabled={!!bad || busy}>
-            {busy && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
-            {busy ? '追加しています…' : '追加する'}
+          <button type="button" className="btn" disabled={!!bad || !!busy} title="同じ条件のまま続けて次の課題を追加" onClick={() => void submit(true)}>
+            {busy === 'more' && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+            {busy === 'more' ? '追加しています…' : '追加して次へ'}
+          </button>
+          <button type="submit" className="btn pri" disabled={!!bad || !!busy}>
+            {busy === 'close' && <span className="spin-c sm" style={{ marginLeft: 0 }} />}
+            {busy === 'close' ? '追加しています…' : '追加する'}
           </button>
         </div>
       </form>

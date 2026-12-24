@@ -2,8 +2,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { NEAR_WEEKS, clampWeeks } from '../lib/gaps.ts'
+import { STALL_DAYS, clampStallDays } from '../lib/stall.ts'
 import type { Zoom } from '../lib/timeline.ts'
 import { NO_FILTERS, type Filters } from '../lib/tree.ts'
+import type { StatusName } from '../lib/types.ts'
 import type { LoadFilters, Metric } from '../lib/load.ts'
 import { DEFAULT_COLUMNS, NAME_MAX, NAME_MIN, NAME_W, type ColId } from '../lib/columns.ts'
 import { DEMO } from './mode.ts'
@@ -85,11 +87,27 @@ export interface SavedView {
   zoom: Zoom
   /** まとめ方（プロジェクトのガント・大線表。保存したプロジェクトの属性） */
   group?: string[]
-  /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件、全プロジェクトの大線表なら plan の表示で開く */
-  screen?: 'members' | 'planAll'
+  /** どの画面の表示か（なし＝ガント）。メンバー画面なら members の条件、大線表なら plan の表示で開く */
+  screen?: 'members' | 'planAll' | 'plan'
   members?: Pick<MembersPrefs, 'projects' | 'statuses' | 'metric' | 'external'>
-  /** 全プロジェクトの大線表：出すプロジェクト・期間・区切り・イナズマ線 */
+  /** 大線表：出すプロジェクト・期間・区切り・イナズマ線 */
   plan?: Pick<PlanPrefs, 'projects' | 'from' | 'to' | 'unit' | 'zig'>
+}
+
+/** 人の画面の表示設定（人ごとに記憶） */
+export interface PersonPrefs {
+  zoom?: Zoom
+  collapsed?: string[]
+  /** 状態の絞り込み（null＝完了以外、'all'＝すべて、配列＝選んだ状態） */
+  statuses?: StatusName[] | 'all' | null
+  /** 直近7日に完了した課題も含める */
+  doneThisWeek?: boolean
+  /** プロジェクトの絞り込み（null＝すべて） */
+  projects?: string[] | null
+  /** キーワード検索 */
+  keyword?: string | null
+  /** 予定日未設定の課題も出す */
+  showNoPlan?: boolean
 }
 
 /** メンバー画面の表示（起点は画面ごとに記憶） */
@@ -123,6 +141,15 @@ interface UiState {
   /** スケジュールの気づき：期日が今日から何週以内のマイルストーンを「近い」とするか（予定なし・担当なしを知らせる範囲） */
   nearWeeks: number
   setNearWeeks: (w: number) => void
+  /** 滞留とみなす超過営業日数（左メニューでプロジェクト名を赤くする基準） */
+  stallDays: number
+  setStallDays: (d: number) => void
+  /** 先行→後続の連動：'all'＝すべて同じ量動かす、'push'＝余裕を保ち衝突する後続だけ押し出す */
+  cascadeMode: 'all' | 'push'
+  setCascadeMode: (m: 'all' | 'push') => void
+  /** 人の画面の表示設定（人ごと） */
+  personPrefs: Record<string, PersonPrefs>
+  setPersonPrefs: (name: string, p: Partial<PersonPrefs>) => void
   /** 見込みバーを表示する */
   forecast: boolean
   /** ツリー維持／フラット表示 */
@@ -172,8 +199,8 @@ interface UiState {
   saveView: (name: string, zoom: Zoom, projectKey: string) => void
   /** メンバー画面の今の条件（プロジェクト・状態・課題数／予定時間）を保存 */
   saveMembersView: (name: string) => void
-  /** 全プロジェクトの大線表の今の表示（出すプロジェクト・期間・区切り・イナズマ線）を保存 */
-  savePlanView: (name: string) => void
+  /** 大線表の今の表示を保存（projectKey があれば個別プロジェクト大線表、なければ全プロジェクト大線表） */
+  savePlanView: (name: string, projectKey?: string) => void
   /** 保存した表示に切り替える。表示単位は渡したプロジェクトに当てる */
   applyView: (name: string, projectKey: string | null) => void
   removeView: (name: string) => void
@@ -214,7 +241,7 @@ export const LOOKS = [
 export type Look = (typeof LOOKS)[number]['id']
 
 /** 「表示の設定を初期値に戻す」で戻すもの。保存した表示・人（左メニュー）は残す */
-const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'uiZoom', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan', 'nearWeeks'] as const
+const RESET_KEYS = ['rail', 'theme', 'accent', 'look', 'uiZoom', 'overlay', 'forecast', 'flat', 'columns', 'nameWidth', 'sideWidth', 'folded', 'personView', 'gantt', 'members', 'excelCols', 'plan', 'nearWeeks', 'stallDays', 'cascadeMode', 'personPrefs'] as const
 const pick = <T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.map(k => [k, o[k]])) as Pick<T, K>
 
 /** 初めて開くプロジェクトの条件：完了以外（未対応・処理中・処理済み） */
@@ -255,6 +282,12 @@ export const useUi = create<UiState>()(
       overlay: false,
       nearWeeks: NEAR_WEEKS,
       setNearWeeks: w => set({ nearWeeks: clampWeeks(w) }),
+      stallDays: STALL_DAYS,
+      setStallDays: d => set({ stallDays: clampStallDays(d) }),
+      cascadeMode: 'all',
+      setCascadeMode: cascadeMode => set({ cascadeMode }),
+      personPrefs: {},
+      setPersonPrefs: (name, p) => set(s => ({ personPrefs: { ...(s.personPrefs ?? {}), [name]: { ...(s.personPrefs?.[name] ?? {}), ...p } } })),
       // 既定は「予定と実績のみ」（見込みは必要なときに出す）
       forecast: false,
       flat: false,
@@ -312,10 +345,13 @@ export const useUi = create<UiState>()(
           const i = s.views.findIndex(x => x.name === name)
           return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
         }),
-      savePlanView: name =>
+      savePlanView: (name, projectKey) =>
         set(s => {
-          const { projects, from, to, unit, zig } = { ...DEFAULT_PLAN, ...s.plan }
-          const v: SavedView = { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', screen: 'planAll', plan: { projects, from, to, unit, zig } }
+          const pl = { ...DEFAULT_PLAN, ...s.plan }
+          const { projects, from, to, unit, zig } = pl
+          const v: SavedView = projectKey
+            ? { name, projectKey, filters: pl.filters?.[projectKey] ?? NO_FILTERS, flat: false, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', group: s.gantt[projectKey]?.group, screen: 'plan', plan: { projects: null, from, to, unit, zig } }
+            : { name, filters: s.filters, flat: s.flat, forecast: s.forecast, overlay: s.overlay, columns: s.columns, zoom: 'week', screen: 'planAll', plan: { projects, from, to, unit, zig } }
           const i = s.views.findIndex(x => x.name === name)
           return { view: name, views: i >= 0 ? s.views.map((x, j) => (j === i ? v : x)) : [...s.views, v] }
         }),
@@ -325,6 +361,14 @@ export const useUi = create<UiState>()(
           if (!v) return {}
           if (v.screen === 'members') return { view: name, members: { ...MEMBERS_PREFS, ...s.members, ...v.members } }
           if (v.screen === 'planAll') return { view: name, plan: { ...DEFAULT_PLAN, ...s.plan, ...v.plan } }
+          if (v.screen === 'plan') {
+            const pk = v.projectKey ?? projectKey
+            const pl = { ...DEFAULT_PLAN, ...s.plan, ...(v.plan ? { from: v.plan.from, to: v.plan.to, unit: v.plan.unit, zig: v.plan.zig } : {}) }
+            const filters = pk ? { ...(pl.filters ?? {}), [pk]: { ...NO_FILTERS, ...v.filters } } : pl.filters
+            // まとめ方は、未設定で保存した表示なら既定に戻す
+            const gantt = pk ? { ...s.gantt, [pk]: { ...DEFAULT_GANTT, ...s.gantt[pk], group: v.group } } : s.gantt
+            return { view: name, plan: { ...pl, filters }, gantt }
+          }
           // まとめ方は保存したプロジェクトでだけ当てる（属性がプロジェクトごとのため）
           const gantt = projectKey ? { ...s.gantt, [projectKey]: { ...DEFAULT_GANTT, ...s.gantt[projectKey], zoom: v.zoom, ...(!v.projectKey || v.projectKey === projectKey ? { group: v.group } : {}) } } : s.gantt
           // マイルストーンはプロジェクトごとのものなので、保存したプロジェクト以外では外す

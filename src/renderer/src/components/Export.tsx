@@ -1,15 +1,17 @@
 // 出力（モック export-menu / export-excel / export-done）
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Menu } from './Menu.tsx'
 import { fmtYMD, type Day } from '../lib/date.ts'
 import { EXTRA_COLS, type ExtraCol } from '../lib/report.ts'
 
 /** 出力メニュー。出力ボタンの右端にそろえて下に出す。onPdf・onPng・onExcel がなければその項目は出さない */
-export function ExportMenu({ anchor, onClose, onHtml, onPdf, onPng, onExcel, excelNote }: {
+export function ExportMenu({ anchor, onClose, onHtml, onPdf, onPng, onExcel, excelNote, extra }: {
   anchor: HTMLElement; onClose: () => void; onHtml: () => void
   onPdf?: () => void; onPng?: () => void; onExcel?: () => void
   /** Excelの説明（既定は報告用の形式） */
   excelNote?: string
+  /** メニューの下部に足すオプション（顧客共有用チェックなど） */
+  extra?: ReactNode
 }) {
   const r = anchor.getBoundingClientRect()
   const pick = (f: () => void) => () => {
@@ -28,6 +30,7 @@ export function ExportMenu({ anchor, onClose, onHtml, onPdf, onPng, onExcel, exc
       {onPng && item('photo', '画像（PNG）', 'スライドやチャットに貼る用', onPng)}
       {item('file-type-html', 'HTML', '今の表示のまま1ファイルに。ブラウザで見られます', onHtml)}
       {onExcel && item('file-spreadsheet', onPdf ? 'Excel' : 'Excel…', excelNote ?? '報告用の形式（日付のガント付き）', onExcel)}
+      {extra}
     </Menu>
   )
 }

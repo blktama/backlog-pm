@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { assigneeCandidates, buildProposal, conflicts, planReschedule, proposalEdits, workload, type Proposal, type World } from './ai/tools.ts'
+import { assigneeCandidates, buildProposal, conflicts, planReschedule, proposalEdits, validatePredecessorChanges, workload, type Proposal, type World } from './ai/tools.ts'
 import type { Issue } from './types.ts'
 
 const is = (key: string, o: Partial<Issue>): Issue => ({
@@ -79,4 +79,70 @@ test('反映の直前の読み直し：他の人が変えていれば違いを�
   assert.deepEqual(conflicts(p, new Map([['A-1', { assignee: '佐藤', start: null, due: null }]])), [])
   assert.equal(conflicts(p, new Map([['A-1', { assignee: '鈴木', start: null, due: null }]])).length, 1)
   assert.equal(conflicts(p, new Map()).length, 1)
+})
+
+test('変更の提案：予定時間・状態・マイルストーン・先行課題も提案・変換できる', () => {
+  const w = world({ statusesOf: () => ['未対応', '処理中', '処理済み', '完了'] })
+  const p = buildProposal(w, {
+    title: '項目更新',
+    changes: [{ key: 'A-1', estimatedHours: 12, status: '処理中', milestone: '結合', predecessors: ['A-2'] }]
+  }, 'P3', 0) as Proposal
+  assert.equal(p.rows.length, 4)
+  const edits = proposalEdits(p, w.milestones)
+  assert.deepEqual(edits, [{ key: 'A-1', estimatedHours: 12, status: '処理中', milestoneId: 1, predecessors: ['A-2'] }])
+  assert.deepEqual(conflicts(p, new Map([['A-1', { assignee: '佐藤', start: '2027-01-04', due: '2027-01-08', estimatedHours: 20, status: '未対応', milestoneId: null, predecessors: [], projectKey: 'A' }]]), w.milestones), [])
+})
+
+test('マイルストーンの提案：名前が変わってもIDで照合し、反映する', () => {
+  const w = world({ milestones: [...world().milestones, { id: 2, projectKey: 'A', name: '公開', due: null }] })
+  const p = buildProposal(w, { changes: [{ key: 'A-3', milestone: '公開' }] }, 'P1', 0)
+  assert.ok(!('error' in p))
+  assert.deepEqual(p.rows.map(r => [r.beforeId, r.afterId]), [[1, 2]])
+  const currentMilestones = [{ id: 1, projectKey: 'A', name: '改名後', due: null }, { id: 3, projectKey: 'A', name: '結合', due: null }]
+  const issue = issues[2]
+  assert.deepEqual(conflicts(p, new Map([[issue.key, issue]]), currentMilestones), [])
+  assert.equal(conflicts(p, new Map([[issue.key, { ...issue, milestoneId: 3 }]]), currentMilestones).length, 1)
+  assert.deepEqual(proposalEdits(p, currentMilestones), [{ key: issue.key, milestoneId: 2 }])
+
+  const legacy = { ...p, rows: p.rows.map(r => ({ ...r, beforeId: undefined, afterId: undefined })) }
+  assert.equal(conflicts(legacy, new Map([[issue.key, issue]]), currentMilestones).length, 1)
+  assert.deepEqual(proposalEdits(legacy, currentMilestones), [])
+})
+
+test('マイルストーンの提案：表示名が分からない割り当ても解除でき、未割り当てと区別する', () => {
+  const p = buildProposal(world({ milestones: [] }), { changes: [{ key: 'A-3', milestone: null }] }, 'P1', 0)
+  assert.ok(!('error' in p))
+  assert.deepEqual(p.rows.map(r => [r.beforeId, r.afterId]), [[1, null]])
+  const issue = issues[2]
+  assert.equal(conflicts(p, new Map([[issue.key, { ...issue, milestoneId: null }]])).length, 1)
+  assert.deepEqual(proposalEdits(p), [{ key: issue.key, milestoneId: null }])
+  assert.ok('error' in buildProposal(world(), { changes: [{ key: 'A-3', milestone: '名前不明' }] }, 'P2', 0))
+})
+
+test('変更の提案：予定時間と先行課題に不正な値があれば提案を断る', () => {
+  const change = (fields: Record<string, unknown>) => buildProposal(world(), { changes: [{ key: 'A-1', ...fields }] }, 'P1', 0)
+  for (const raw of [true, false, [12], {}, '', ' ', '0x10', Infinity]) {
+    assert.ok('error' in change({ estimatedHours: raw, status: '処理中' }))
+  }
+  for (const raw of [['A-2', ''], [' '], [' A-2'], [123], ['B-1'], ['A-999'], ['A-1'], 'A-2', '']) {
+    assert.ok('error' in change({ predecessors: raw, status: '処理中' }))
+  }
+  const p = change({ estimatedHours: '12.50', predecessors: ['A-2', 'A-2'] })
+  assert.ok(!('error' in p))
+  assert.deepEqual(proposalEdits(p), [{ key: 'A-1', estimatedHours: 12.5, predecessors: ['A-2'] }])
+})
+
+test('先行課題の提案：既存の先行関係を含めた循環と、提案の複数行だけでできる循環を断る', () => {
+  const propose = (changes: unknown[]) => buildProposal(world(), { changes }, 'P1', 0)
+  const existing = propose([{ key: 'A-1', predecessors: ['A-4'] }])
+  const proposed = propose([{ key: 'A-1', predecessors: ['A-2'] }, { key: 'A-2', predecessors: ['A-1'] }])
+  assert.ok('error' in existing)
+  assert.match(existing.error, /循環/)
+  assert.ok('error' in proposed)
+  assert.match(proposed.error, /循環/)
+
+  const reversed = propose([{ key: 'A-1', predecessors: ['A-3'] }, { key: 'A-3', predecessors: [] }])
+  assert.ok(!('error' in reversed))
+  assert.equal(validatePredecessorChanges(issues, reversed.rows), null)
+  assert.match(validatePredecessorChanges(issues, reversed.rows.filter(r => r.key === 'A-1')) ?? '', /循環/)
 })

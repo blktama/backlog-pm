@@ -68,3 +68,57 @@ test('1回分の変更と表示', () => {
   assert.equal(fmtAmount(-2, 'cal'), '-2日')
   assert.equal(fmtAmount(0, 'biz'), '±0')
 })
+
+test('衝突のみ押し出し（push）：余裕がある後続は動かさず、ぶつかる後続だけ玉突きで後ろへずらす', () => {
+  const chain = [
+    mk('A', { start: '2026-12-07', due: '2026-12-09' }),
+    mk('B', { start: '2026-12-11', due: '2026-12-14', predecessors: ['A'] }), // Aと1営業日の余裕あり（12/10が空）
+    mk('C', { start: '2026-12-15', due: '2026-12-16', predecessors: ['B'] })  // Bと隙間なし
+  ]
+  // Aを+1営業日（期限12/10）：B（12/11開始）と衝突しないのでAだけ動く
+  const r1 = planShift(chain, ['A'], 'move', 1, 'biz', false, 'push')
+  assert.deepEqual(r1.map(x => x.key), ['A'])
+  // Aを+2営業日（期限12/11）：B（12/11開始）と衝突→Bは12/14〜12/15へ押し出され、C（12/15開始）も12/16〜12/17へ玉突き
+  const r2 = planShift(chain, ['A'], 'move', 2, 'biz', false, 'push')
+  assert.deepEqual(r2.map(x => [x.key, x.start, x.due]), [
+    ['A', '2026-12-09', '2026-12-11'],
+    ['B', '2026-12-14', '2026-12-15'],
+    ['C', '2026-12-16', '2026-12-17']
+  ])
+  // 前倒し（-1営業日）では後続を引っ張らない
+  const r3 = planShift(chain, ['A'], 'move', -1, 'biz', false, 'push')
+  assert.deepEqual(r3.map(x => x.key), ['A'])
+})
+
+test('衝突のみ押し出し（push）：循環があれば連動分を取り消す', () => {
+  const issues = [
+    mk('A'),
+    mk('B', { predecessors: ['A', 'C'] }),
+    mk('C', { predecessors: ['B'] }),
+    mk('D', { predecessors: ['A'] })
+  ]
+  const explicit = [{ key: 'A', start: '2026-12-07', due: '2026-12-12', kind: 'main' }]
+  assert.deepEqual(planShift(issues, ['A'], 'end', 1, 'cal', false, 'push'), explicit)
+  const cycleWithSelected = [mk('A', { predecessors: ['B'] }), mk('B', { predecessors: ['A'] })]
+  assert.deepEqual(planShift(cycleWithSelected, ['A'], 'end', 1, 'cal', false, 'push'), explicit)
+})
+
+test('衝突のみ押し出し（push）：親も後続の子は、二つの制約のうち大きい移動量を使う', () => {
+  const issues = [
+    mk('A', { due: '2026-12-07' }),
+    mk('P', { start: '2026-12-08', due: '2026-12-09', predecessors: ['A'] }),
+    mk('C1', { parentKey: 'P', start: '2026-12-07', due: '2026-12-08', predecessors: ['A'] }),
+    mk('C2', { parentKey: 'P', start: '2026-12-09', due: '2026-12-10', predecessors: ['A'] })
+  ]
+  const shift = (list: Issue[]) => planShift(list, ['A'], 'end', 2, 'cal', false, 'push')
+  const result = shift(issues)
+  assert.deepEqual(result.find(x => x.key === 'C1'), { key: 'C1', start: '2026-12-10', due: '2026-12-11', kind: 'succ' })
+  assert.deepEqual(result.find(x => x.key === 'C2'), { key: 'C2', start: '2026-12-11', due: '2026-12-12', kind: 'child' })
+  assert.deepEqual(shift([...issues].reverse()), result)
+})
+
+test('衝突のみ押し出し（push）：期限が同じか早まるだけなら、衝突があっても後続は動かさない', () => {
+  const issues = [mk('A', { due: '2026-12-07' }), mk('B', { start: '2026-12-05', predecessors: ['A'] })]
+  assert.deepEqual(planShift(issues, ['A'], 'end', -1, 'cal', false, 'push'), [])
+  assert.deepEqual(planShift(issues, ['A'], 'move', -1, 'cal', false, 'push').map(i => i.key), ['A'])
+})

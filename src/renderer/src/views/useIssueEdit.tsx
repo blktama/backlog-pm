@@ -9,20 +9,22 @@ import { SaveToast } from '../components/states.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { successorsOf } from '../lib/preds.ts'
 import { createIssue, fillActuals, useData, useIssues } from '../store/data.ts'
-import { DEMO } from '../store/mode.ts'
+import { DEMO, modKey } from '../store/mode.ts'
+import type { CustomValue } from '../lib/issueform.ts'
 import { type Day, dow, fmtMD, toDay, toIso } from '../lib/date.ts'
 import { bizDays, planSpan } from '../lib/bars.ts'
-import { amount, doneMessage, fmtAmount, fmtCount, planShift, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
+import { amount, doneMessage, fmtAmount, fmtCount, planShift, type Cascade, type Edge, type ShiftItem, type Unit } from '../lib/shift.ts'
+import { useUi } from '../store/ui.ts'
 import { before, canParent, cfValue, fieldApplies, isListField, parseHours, type Draft, type Edit } from '../lib/edit.ts'
 import { childrenOf, rollupParents } from '../lib/rollup.ts'
 import { errorText } from '../lib/backlog.ts'
 import type { Issue } from '../lib/types.ts'
 
 /** プロジェクトごとにずらす（子・後続は同じプロジェクトの中だけで探す。ほかのプロジェクトの課題は動かさない） */
-function shiftByProject(issues: Issue[], keys: string[], edge: Edge, n: number, unit: Unit, alone: boolean): ShiftItem[] {
+function shiftByProject(issues: Issue[], keys: string[], edge: Edge, n: number, unit: Unit, alone: boolean, cascade: Cascade = 'all'): ShiftItem[] {
   const pkOf = (k: string) => k.slice(0, k.lastIndexOf('-'))
   return [...new Set(keys.map(pkOf))].flatMap(pk =>
-    planShift(issues.filter(i => i.projectKey === pk), keys.filter(k => pkOf(k) === pk), edge, n, unit, alone))
+    planShift(issues.filter(i => i.projectKey === pk), keys.filter(k => pkOf(k) === pk), edge, n, unit, alone, cascade))
 }
 
 /** undoFn：課題の日付以外（マイルストーンなど）を戻すとき */
@@ -129,7 +131,7 @@ export function useIssueEdit(o: EditOpts) {
     const st = useIssues.getState()
     const cur = [...st.issues, ...st.ext.issues].filter(i => projectKeys.has(i.projectKey))
     const curByKey = new Map(cur.map(i => [i.key, i]))
-    const items = shiftByProject(cur, keys, edge, n, unit, alone).filter(c => !lockRef.current(c.key))
+    const items = shiftByProject(cur, keys, edge, n, unit, alone, useUi.getState().cascadeMode).filter(c => !lockRef.current(c.key))
     if (!items.length) return
     const prev = nudge && nudgeRef.current?.sig === nudge && toast?.id === nudgeRef.current.toastId ? toast : null
     const was = new Map<string, Edit>((prev?.undo ?? []).map(c => [c.key, c]))
@@ -157,6 +159,22 @@ export function useIssueEdit(o: EditOpts) {
     nudgeRef.current = null
     setToast({ id: Date.now(), text: '元に戻しました' })
   }
+  const undoRef = useRef(undo)
+  undoRef.current = undo
+  // ⌘Z / Ctrl+Z で直前の変更を取り消す（入力欄やダイアログ表示中はブラウザ標準の取り消しを優先）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!modKey(e) || e.shiftKey || e.altKey || e.repeat || e.key.toLowerCase() !== 'z') return
+      const el = document.activeElement as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+      if (document.querySelector('[role="dialog"]')) return
+      if (!toast?.undo && !toast?.undoFn) return
+      e.preventDefault()
+      undoRef.current()
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [toast])
 
   // ドラッグ中の状態（動かす量が変わったときだけ更新）と、カーソル横の表示の位置
   type Drag = { grab: Issue; keys: string[]; edge: Edge; n: number; unit: Unit; alone: boolean }
@@ -164,7 +182,8 @@ export function useIssueEdit(o: EditOpts) {
   const [pill, setPill] = useState<{ x: number; y: number } | null>(null)
   const endBarDrag = useRef<(() => void) | null>(null)
   useEffect(() => () => endBarDrag.current?.(), [])
-  const dragItems = useMemo(() => (drag ? shiftByProject(raw, drag.keys, drag.edge, drag.n, drag.unit, drag.alone) : []), [drag, raw])
+  const cascadeMode = useUi(s => s.cascadeMode)
+  const dragItems = useMemo(() => (drag ? shiftByProject(raw, drag.keys, drag.edge, drag.n, drag.unit, drag.alone, cascadeMode) : []), [drag, raw, cascadeMode])
   // 動かした後の表示（親は動かした後の子から計算し直す）
   const after = useMemo(() => {
     if (!drag) return null
@@ -480,14 +499,25 @@ export function useIssueEdit(o: EditOpts) {
     if (dataFor(is.key)) setEditFor(is.key)
     else openIssue(is)
   }
-  // 課題の追加（子課題を追加なら親課題とマイルストーンを入れておく）
-  const [adding, setAdding] = useState<{ projectKey: string; initial: Partial<Draft> } | null>(null)
+  // 課題の追加（子課題を追加なら親課題とマイルストーン・区分を入れておく、複製なら元の項目を引き継ぐ）
+  const [adding, setAdding] = useState<{ projectKey: string; initial: Partial<Draft>; custom?: Record<number, CustomValue> } | null>(null)
   const closeAdd = useCallback(() => setAdding(null), [])
-  const addIssue = async (d: Draft): Promise<string | null> => {
+  /** 課題のリスト型カスタム属性（大区分・小区分など）を追加画面の初期値に変換 */
+  const customOfIssue = (is: Issue): Record<number, CustomValue> => {
+    const fields = dataByProject.get(is.projectKey)?.fields ?? []
+    const out: Record<number, CustomValue> = {}
+    for (const [idStr, name] of Object.entries(is.attrs ?? {})) {
+      const id = Number(idStr)
+      const item = fields.find(f => f.id === id)?.items?.find(x => x.name === name)
+      if (item) out[id] = String(item.id)
+    }
+    return out
+  }
+  const addIssue = async (d: Draft, keepOpen = false): Promise<string | null> => {
     if (!adding) return null
     const r = await createIssue(adding.projectKey, d)
     if (!r.ok) return errorText(r.error)
-    setAdding(null)
+    if (!keepOpen) setAdding(null)
     setToast({ id: Date.now(), text: `${r.issue.key} を追加しました${o.addedNote?.(r.issue) ?? ''}` })
     return null
   }
@@ -859,7 +889,27 @@ export function useIssueEdit(o: EditOpts) {
           onPerson={o.onPerson ? name => { o.onPerson!(name); closeRowMenu() } : undefined}
           onComments={is => { setComments({ x: rowMenu.x, y: rowMenu.y, key: is.key }); closeRowMenu() }}
           // 登録外のプロジェクトには課題を足さない（足した課題を出す先がないため）
-          onAddChild={projects.some(p => p.key === projectOf(rowMenu.keys[0])) ? is => { setAdding({ projectKey: is.projectKey, initial: { parentKey: is.key, milestoneId: is.milestoneId ?? null } }); closeRowMenu() } : undefined}
+          onAddChild={projects.some(p => p.key === projectOf(rowMenu.keys[0])) ? is => { setAdding({ projectKey: is.projectKey, initial: { parentKey: is.key, milestoneId: is.milestoneId ?? null }, custom: customOfIssue(is) }); closeRowMenu() } : undefined}
+          onDuplicate={projects.some(p => p.key === projectOf(rowMenu.keys[0])) ? is => {
+            const m = dataByProject.get(is.projectKey)?.meta
+            const typeId = m?.types.find(t => t.name === is.issueType)?.id ?? m?.types[0]?.id ?? 0
+            setAdding({
+              projectKey: is.projectKey,
+              initial: {
+                summary: is.summary,
+                typeId,
+                priority: is.priority ?? '中',
+                assignee: is.assignee,
+                milestoneId: is.milestoneId ?? null,
+                parentKey: is.parentKey ?? null,
+                start: is.start,
+                due: is.due,
+                estimatedHours: is.estimatedHours
+              },
+              custom: customOfIssue(is)
+            })
+            closeRowMenu()
+          } : undefined}
           onFit={(is, sp) => { editIssues([{ key: is.key, start: sp.start, due: sp.due }], `${is.key} の予定を子の予定に合わせました`); closeRowMenu() }}
           onClose={closeRowMenu} />
       )}
@@ -869,11 +919,12 @@ export function useIssueEdit(o: EditOpts) {
       )}
       {editFor && editData && rawByKey.get(editFor) && (
         <EditIssueDialog key={editFor} issueKey={editFor} data={editData} onClose={closeEdit}
+          onSaved={k => setToast({ id: Date.now(), text: `${k} を保存しました` })}
           onOpenBacklog={urlOf(editFor) ? () => window.open(urlOf(editFor)!) : undefined} />
       )}
       {adding && addData && (
         <AddIssueDialog projectName={projects.find(p => p.key === adding.projectKey)?.name ?? adding.projectKey} projectKey={adding.projectKey} data={addData}
-          initial={adding.initial} onSubmit={addIssue} onCancel={closeAdd} />
+          initial={adding.initial} initialCustom={adding.custom} onSubmit={addIssue} onCancel={closeAdd} />
       )}
     </>
   )

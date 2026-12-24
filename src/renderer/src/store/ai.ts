@@ -12,11 +12,14 @@ interface AiPrefs {
   width: number
   /** 1人あたりの週の稼働時間（未入力なら余裕は不明） */
   capacity: number | null
+  /** メンバー別の週の稼働時間（兼務・時短など。未設定の人は capacity を使う） */
+  memberCapacity: Record<string, number>
   /** 課題の件名もAIに送る（送らないときは課題キーだけ） */
   sendSummary: boolean
   setOpen: (v: boolean) => void
   setWidth: (w: number) => void
   setCapacity: (h: number | null) => void
+  setMemberCapacity: (name: string, h: number | null) => void
   setSendSummary: (v: boolean) => void
 }
 
@@ -26,15 +29,28 @@ export const useAiPrefs = create<AiPrefs>()(
       open: false,
       width: AI_W,
       capacity: null,
+      memberCapacity: {},
       sendSummary: true,
       setOpen: open => set({ open }),
       setWidth: w => set({ width: Math.round(Math.min(AI_W_MAX, Math.max(AI_W_MIN, w))) }),
       setCapacity: capacity => set({ capacity: capacity != null && Number.isFinite(capacity) && capacity > 0 ? Math.min(capacity, 168) : null }),
+      setMemberCapacity: (name, h) => set(s => {
+        const next = { ...(s.memberCapacity ?? {}) }
+        if (h != null && Number.isFinite(h) && h > 0) next[name] = Math.min(h, 168)
+        else delete next[name]
+        return { memberCapacity: next }
+      }),
       setSendSummary: sendSummary => set({ sendSummary })
     }),
     { name: DEMO ? 'bpm-ai-demo' : 'bpm-ai', version: 1 }
   )
 )
+
+/** その人の週の稼働時間（個別設定 → 共通設定 → null） */
+export function capacityOf(prefs: Pick<AiPrefs, 'capacity' | 'memberCapacity'>, name: string): number | null {
+  const m = prefs.memberCapacity?.[name]
+  return m != null && Number.isFinite(m) && m > 0 ? m : prefs.capacity
+}
 
 interface AiState {
   status: AiStatus | null

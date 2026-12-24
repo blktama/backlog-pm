@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { bucket, heat, hoursIn, level, loadIssues, memberOrder, overlaps, shade, weekLabel, weekStarts } from './load.ts'
+import { bucket, heat, hoursIn, level, loadIssues, memberOrder, noPlanByMember, overlaps, remainingHours, shade, weekLabel, weekStarts } from './load.ts'
 import type { Issue } from './types.ts'
 
 const base: Issue = {
@@ -50,4 +50,17 @@ test('人×週の集計と色', () => {
 
 test('正方形のヒートマップの段階', () => {
   assert.deepEqual([0, 0.5, 1, 2, 3, 4, 5, 6, 12].map(bucket), [0, 1, 1, 2, 2, 3, 3, 4, 4])
+})
+
+test('残工数・予定日未設定件数・個人別稼働時間', () => {
+  assert.equal(remainingHours(mk('X-1', { estimatedHours: 10, actualHours: 4 })), 6)
+  assert.equal(remainingHours(mk('X-2', { estimatedHours: 10, actualHours: 12 })), 0)
+  assert.equal(remainingHours(mk('X-3', { status: '完了', estimatedHours: 10, actualHours: 2 })), 0)
+  const np = noPlanByMember([mk('X-1'), mk('X-2', { start: null, due: null, assignee: 'A' }), mk('X-3', { start: null, due: null, assignee: 'B' })], { projects: null, statuses: null })
+  assert.equal(np.get('A'), 1)
+  assert.equal(np.get('B'), 1)
+  const cell = heat([mk('X-1', { estimatedHours: 20, actualHours: 10 })], ['A'], weekStarts(MON, 1)).get('A')![0]
+  assert.equal(cell.remainHours, 10)
+  // 週稼働20h（4h=1段）なら残工数10hは2.5段
+  assert.equal(level(cell, 'remain', 20), 2.5)
 })

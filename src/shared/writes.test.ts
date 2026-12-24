@@ -7,6 +7,7 @@ const ISSUE = '/api/v2/issues/PRJ-12'
 test('課題の更新：許可した項目と正しい形の値だけ通す', () => {
   assert.equal(patchAllowed(ISSUE, { startDate: '2026-12-01', dueDate: '' }), true)
   assert.equal(patchAllowed(ISSUE, { statusId: '3', comment: '完了にしました', 'milestoneId[]': ['10'] }), true)
+  assert.equal(patchAllowed(ISSUE, { 'milestoneId[]': ['1', '2'] }), true)
   assert.equal(patchAllowed(ISSUE, { assigneeId: '', estimatedHours: '1.5', actualHours: '' }), true)
   assert.equal(patchAllowed(ISSUE, { summary: '件名', 'categoryId[]': [], 'versionId[]': ['1', '2'] }), true)
   assert.equal(patchAllowed('/api/v2/issues/A_B2-1', { dueDate: '2026-01-31' }), true)
@@ -29,7 +30,7 @@ test('課題の更新：許可外のパス・空・知らない項目・不正�
   assert.equal(patchAllowed(ISSUE, { summary: '   ' }), false)
   assert.equal(patchAllowed(ISSUE, { summary: '1行目\n2行目' }), false)
   assert.equal(patchAllowed(ISSUE, { summary: 'あ'.repeat(256) }), false)
-  assert.equal(patchAllowed(ISSUE, { 'milestoneId[]': ['1', '2'] }), false)
+  assert.equal(patchAllowed(ISSUE, { 'milestoneId[]': Array.from({ length: 21 }, (_, i) => String(i + 1)) }), false)
   assert.equal(patchAllowed(ISSUE, { 'milestoneId[]': '1' }), false)
   assert.equal(patchAllowed(ISSUE, { 'categoryId[]': ['x'] }), false)
   assert.equal(patchAllowed(ISSUE, null), false)

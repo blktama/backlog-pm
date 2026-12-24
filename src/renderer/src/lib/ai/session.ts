@@ -13,7 +13,7 @@ export const INSTRUCTIONS = `あなたは、Backlog（課題管理）のガン�
 - 課題は課題キー（例：KAN-12）で書きます。画面ではリンクになります。
 - Backlogへの変更は、propose_changes で差分を提案するだけです。あなたは直接書き込めません。
 - apply_proposal は、利用者が提案を見たうえで「それでお願い」「反映して」のように、その提案の反映をはっきり頼んだときだけ呼びます。頼まれていなければ呼びません。迷ったら確かめます。
-- 提案に入れるのは、利用者が頼んだ課題と項目だけです。後続課題やマイルストーンへの影響は説明しますが、利用者が求めない限り提案に入れません（マイルストーンは変更できません）。
+- 提案に入れるのは、利用者が頼んだ課題と項目だけです。後続課題やマイルストーンへの影響は説明します。マイルストーン自体の期日・名前は変更できません。課題への割り当ては提案できます。
 - 担当の振り直しでは、assignee_candidates の結果から候補と根拠（期間に抱えている時間・重なっている課題）を示し、利用者に選んでもらってから提案します。
 - 日程の変更では、plan_reschedule の結果（営業日・作業期間・先行課題・影響）を使います。
 - 工数の合計・残工数・消化率・人日／人月・区分別やマイルストーン別・担当者別・月別の工数は、effort_summary の結果を使います。人月は結果の basis（1日の時間・1か月の日数）も添えて答えます。工数未入力の課題数（noEstimate）があれば、合計に入っていないことを必ず伝えます。
@@ -49,7 +49,7 @@ export const TOOLS: AiTool[] = [
     type: 'function', name: 'effort_summary',
     description: '工数を集計する（予定・実績・残工数・工数未入力／0hの課題数・消化率・人日・人月）。子を持つ親課題は二重に数えないよう除く。まとめ方（最大2つ）と絞り込みを組み合わせられる。何も変更しない',
     parameters: obj({
-      group_by: { type: 'array', items: str, description: 'milestone・assignee・status・month・week、または区分の名前（[画面] の「区分」にあるもの。例：大区分）。空ならプロジェクト全体の合計だけ' },
+      group_by: { type: 'array', items: str, description: 'project・milestone・assignee・status・month・week、または区分の名前（[画面] の「区分」にあるもの。例：大区分）。空ならプロジェクト全体の合計だけ' },
       milestone: { type: 'array', items: str, description: 'マイルストーン名で絞る（「なし」も可）' },
       assignee: { type: 'array', items: str, description: '担当者名で絞る（「未割当」も可）' },
       status: { type: 'string', enum: ['open', 'done', 'all'], description: 'open＝完了以外、done＝完了、all＝全部（既定）' },
@@ -62,10 +62,22 @@ export const TOOLS: AiTool[] = [
   },
   {
     type: 'function', name: 'propose_changes',
-    description: '担当者・開始日・期限日の変更を提案する。アプリが確かめて、変更前→変更後の差分を利用者に見せる。まだ反映はしない。null は空にする',
+    description: '担当者・開始日・期限日・予定時間・状態・マイルストーン・先行課題の変更を提案する。アプリが確かめて、変更前→変更後の差分を利用者に見せる。まだ反映はしない。null は空にする',
     parameters: obj({
       title: { type: 'string', description: '提案の短い説明' },
-      changes: { type: 'array', items: obj({ key: str, assignee: { type: ['string', 'null'] }, start: { type: ['string', 'null'], description: 'YYYY-MM-DD' }, due: { type: ['string', 'null'], description: 'YYYY-MM-DD' } }, ['key']) }
+      changes: {
+        type: 'array',
+        items: obj({
+          key: str,
+          assignee: { type: ['string', 'null'] },
+          start: { type: ['string', 'null'], description: 'YYYY-MM-DD' },
+          due: { type: ['string', 'null'], description: 'YYYY-MM-DD' },
+          estimatedHours: { type: ['number', 'null'], description: '予定時間（h）' },
+          status: { type: 'string', description: '状態名' },
+          milestone: { type: ['string', 'null'], description: 'マイルストーン名（nullで解除）' },
+          predecessors: { type: ['array', 'null'], items: str, description: '先行課題キーの配列（空配列で解除）' }
+        }, ['key'])
+      }
     }, ['title', 'changes'])
   },
   {

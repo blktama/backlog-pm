@@ -2,7 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildBackup, mergeBackup, parseBackup as parse, type Backup, type Expect } from './backup.ts'
 
-const EX: Expect = { demo: false, settings: { version: 1, init: { picked: {}, order: [], waiting: [] } }, ui: { version: 4, minVersion: 3, init: { people: [], theme: 'light', view: null } } }
+const EX: Expect = {
+  demo: false,
+  settings: { version: 1, init: { picked: {}, order: [], waiting: [] } },
+  ui: { version: 4, minVersion: 3, init: { people: [], theme: 'light', view: null } },
+  ai: { version: 1, init: { capacity: null, memberCapacity: {}, sendSummary: true } }
+}
 const parseBackup = (t: string) => parse(t, EX)
 
 const A = 'https://a.backlog.jp', B = 'https://b.backlog.com', C = 'https://c.backlog.jp'
@@ -72,4 +77,36 @@ test('読み込み：初期値が null でない設定に null が入ったフ�
   assert.match(parse(JSON.stringify({ ...f, ui: { ...f.ui, state: { columns: null } } }), ex) as string, /壊れて/)
   // 初期値が null のキー（保存した表示を選んでいない など）は null のままでよい
   assert.equal(typeof parseBackup(JSON.stringify({ ...f, ui: { ...f.ui, state: { view: null } } })), 'object')
+})
+
+test('読み込み：AI設定があれば保存形式の版と形を確かめる', () => {
+  const read = (ai: unknown) => parseBackup(JSON.stringify({ ...file(), ai }))
+  assert.equal(typeof read(undefined), 'object')
+  assert.equal(typeof read({ version: 1, state: { capacity: null, memberCapacity: {}, sendSummary: false } }), 'object')
+  assert.match(read({ version: 2, state: {} }) as string, /新しい版/)
+  assert.match(read({ version: 0, state: {} }) as string, /古い版/)
+  for (const ai of [null, { version: '1', state: {} }, { version: 1.5, state: {} }, { version: 1, state: [] },
+    { version: 1, state: { memberCapacity: [] } }, { version: 1, state: { sendSummary: 'false' } }]) {
+    assert.match(read(ai) as string, /壊れて/)
+  }
+})
+
+test('重ねる：許可されたAI設定だけを取り込み、このPCのパネル状態を保つ', () => {
+  const cur = {
+    settings: null, ui: null,
+    ai: { version: 1, state: { capacity: 30, memberCapacity: { 田中: 20 }, sendSummary: false, open: true, width: 410 } }
+  }
+  const load = (state: Record<string, unknown>) => mergeBackup({ ...file(), ai: { version: 1, state } }, cur, []).ai?.state
+  assert.deepEqual(load({ capacity: null, memberCapacity: { 佐藤: 1, 田中: 168 }, sendSummary: true, open: false, width: 500, setSendSummary: 'x' }), {
+    capacity: null, memberCapacity: { 佐藤: 1, 田中: 168 }, sendSummary: true, open: true, width: 410
+  })
+  assert.equal(load({ capacity: 1 })?.capacity, 1)
+  assert.equal(load({ capacity: 168 })?.capacity, 168)
+  for (const invalid of [0, 169, '40', NaN, Infinity]) {
+    assert.deepEqual(load({ capacity: invalid, memberCapacity: { 佐藤: 40, 田中: invalid }, sendSummary: 'true' }), cur.ai.state)
+  }
+  for (const invalid of [[], null, new Date(), Object.create({ 田中: 40 })]) {
+    assert.deepEqual(load({ memberCapacity: invalid }), cur.ai.state)
+  }
+  assert.equal(mergeBackup(file(), cur, []).ai, undefined)
 })

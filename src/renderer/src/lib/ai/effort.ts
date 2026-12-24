@@ -6,8 +6,8 @@ import { hoursIn } from '../load.ts'
 import type { Issue } from '../types.ts'
 import type { World } from './tools.ts'
 
-/** まとめ方：マイルストーン・担当者・状態・月・週・区分（リストの属性の名前） */
-export type EffortGroup = 'milestone' | 'assignee' | 'status' | 'month' | 'week' | string
+/** まとめ方：プロジェクト・マイルストーン・担当者・状態・月・週・区分（リストの属性の名前） */
+export type EffortGroup = 'project' | 'milestone' | 'assignee' | 'status' | 'month' | 'week' | string
 
 export interface EffortArgs {
   group_by?: EffortGroup[]
@@ -60,15 +60,15 @@ export function effortSummary(w: World, a0: EffortArgs) {
   }
   if (raw.status != null && !['open', 'done', 'all'].includes(String(raw.status))) return { error: 'status は open・done・all のどれかです' }
   const a: EffortArgs = { ...a0, group_by: gb, milestone: msA, assignee: asA, attrs }
-  if (w.person && (Object.keys(attrs).length || gb?.some(g => !['milestone', 'assignee', 'status', 'month', 'week'].includes(g)))) {
+  if (w.person && (Object.keys(attrs).length || gb?.some(g => !['project', 'milestone', 'assignee', 'status', 'month', 'week'].includes(g)))) {
     return { error: '人の画面では区分は使えません。プロジェクトのガントで相談してください' }
   }
   const fields = w.fields ?? []
   const fieldOf = (name: string) => fields.find(f => f.name === name)
   const groups = (a.group_by ?? []).slice(0, 2)
   for (const g of groups) {
-    if (!['milestone', 'assignee', 'status', 'month', 'week'].includes(g) && !fieldOf(g)) {
-      return { error: `まとめ方「${g}」は使えません。milestone・assignee・status・month・week か、区分の名前（${fields.map(f => f.name).join('、') || 'このプロジェクトには区分がありません'}）を指定してください` }
+    if (!['project', 'milestone', 'assignee', 'status', 'month', 'week'].includes(g) && !fieldOf(g)) {
+      return { error: `まとめ方「${g}」は使えません。project・milestone・assignee・status・month・week か、区分の名前（${fields.map(f => f.name).join('、') || 'このプロジェクトには区分がありません'}）を指定してください` }
     }
   }
   if (groups.filter(g => g === 'month' || g === 'week').length > 1) return { error: 'month と week は同時に使えません' }
@@ -122,6 +122,7 @@ export function effortSummary(w: World, a0: EffortArgs) {
   const total = zero()
   let noDates = 0
   const keyOf = (i: Issue, g: EffortGroup, pk?: string): { v: string; o: number } => {
+    if (g === 'project') return { v: w.projectNames.get(i.projectKey) ?? i.projectKey, o: 0 }
     if (g === 'milestone') { const m = w.milestones.find(x => x.id === i.milestoneId); return { v: msName(i), o: m?.due ? toDay(m.due) : 9e9 } }
     if (g === 'assignee') return { v: i.assignee ?? '未割当', o: 0 }
     if (g === 'status') return { v: i.status, o: 0 }
@@ -162,7 +163,7 @@ export function effortSummary(w: World, a0: EffortArgs) {
     for (const part of parts) {
       const ks = groups.map(g => keyOf(i, g, part.key))
       if (!groups.length) continue
-      const id = ks.map(k => k.v).join('\u0000')
+      const id = JSON.stringify(groups.map((g, n) => g === 'project' ? i.projectKey : ks[n].v))
       const cur = accs.get(id) ?? { group: Object.fromEntries(groups.map((g, n) => [g, ks[n].v])), acc: zero(), order: ks.map(k => k.o) }
       add(cur.acc, i, part.f, part.key === countAt)
       accs.set(id, cur)

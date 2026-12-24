@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAi, useAiPrefs, refreshAiStatus } from '../store/ai.ts'
 import { nid, send, type Env, type Msg, type Thread } from '../lib/ai/session.ts'
-import { FIELD_LABEL, type Proposal, type World } from '../lib/ai/tools.ts'
+import { FIELD_LABEL, validatePredecessorChanges, type Proposal, type ProposalRow, type World } from '../lib/ai/tools.ts'
 import { demoEngine } from '../lib/ai/demo.ts'
 import { DEMO } from '../store/mode.ts'
 import type { AiStatus } from '../../../shared/ai.ts'
@@ -17,6 +17,19 @@ const realEngine: Env['engine'] = {
     bridge!.respond(req).then(r => { off(); resolve(r) }, e => { off(); resolve({ ok: false, error: { code: 'ipc', message: String(e) } }) })
   }),
   cancel: id => { bridge?.cancel(id) }
+}
+
+/** 対象の表示名（画面をまたぐ相談の「@…」は、人が読める名前にする） */
+const TARGET_LABEL: Record<string, string> = { '@members': '全プロジェクト（メンバー）', '@planAll': '全プロジェクト（大線表）' }
+
+/** 行を反映すると、開始日が期限日より後になる課題（一部の行だけを選んだときや、片方の日付が変わっていたとき） */
+export function dateInversions(rows: ProposalRow[], datesOf: (key: string) => { start: string | null; due: string | null } | undefined): string[] {
+  return [...new Set(rows.filter(r => r.field === 'start' || r.field === 'due').map(r => r.key))].flatMap(key => {
+    const cur = datesOf(key)
+    const s = rows.find(r => r.key === key && r.field === 'start'), d = rows.find(r => r.key === key && r.field === 'due')
+    const start = s ? s.after : cur?.start ?? null, due = d ? d.after : cur?.due ?? null
+    return start && due && due < start ? [`${key} は開始日（${start}）が期限日（${due}）より後になります`] : []
+  })
 }
 
 export interface AiPanelProps {
@@ -87,15 +100,43 @@ export function AiPanel(p: AiPanelProps) {
       put(t => ({ ...t, proposals: { ...t.proposals, [pr.id]: { ...pr, state: 'dismissed', note: 'やめました' } }, items: [...t.items, { role: 'developer', content: `利用者は画面で提案 ${pr.id} をやめました（反映していません）` }] }))
       return
     }
+    // 反映するのは、画面でチェックが付いた行だけ（中身はストアの最新の提案から取る）
+    const rowId = (r: ProposalRow) => `${r.key}:${r.field}`
+    const picked = new Set(shown.rows.map(rowId))
+    const target: Proposal = { ...pr, rows: pr.rows.filter(r => picked.has(rowId(r))) }
+    if (!target.rows.length) return
+    const skipped = pr.rows.filter(r => !picked.has(rowId(r)))
+    if (skipped.length) {
+      const w = p.world()
+      const all = [...w.issues, ...w.cross]
+      const bad = dateInversions(target.rows, k => all.find(i => i.key === k))
+      if (bad.length) {
+        put(t => ({ ...t, msgs: [...t.msgs, { id: nid(), role: 'error', text: `反映していません。${bad.join('／')}。開始日と期限日の両方を選んでください` }] }))
+        return
+      }
+      const cyc = validatePredecessorChanges(all, target.rows)
+      if (cyc) {
+        put(t => ({ ...t, msgs: [...t.msgs, { id: nid(), role: 'error', text: `反映していません。${cyc}` }] }))
+        return
+      }
+    }
     put(t => ({ ...t, busy: true }))
     try {
       let r: string
       try {
-        r = await p.apply(pr)
+        r = await p.apply(target)
       } catch (e) {
         r = `反映できませんでした（${e instanceof Error ? e.message : e}）`
       }
-      put(t => ({ ...t, msgs: [...t.msgs, { id: nid(), role: 'note', text: r }], items: [...t.items, { role: 'developer', content: `利用者は画面のボタンで提案 ${pr.id} の反映を選びました。結果：${r}` }] }))
+      // 結果が出たカードには、実際に反映した行と、見送った件数を残す
+      put(t => {
+        const done = t.proposals[pr.id]
+        if (!skipped.length || !done || done.state === 'open') return t
+        const note = [done.note, `${skipped.length}件は見送りました`].filter(Boolean).join('／')
+        return { ...t, proposals: { ...t.proposals, [pr.id]: { ...done, rows: target.rows, note } } }
+      })
+      const left = skipped.length ? `（利用者が見送った行：${skipped.map(s => `${s.key} の${FIELD_LABEL[s.field]}`).join('、')}）` : ''
+      put(t => ({ ...t, msgs: [...t.msgs, { id: nid(), role: 'note', text: r }], items: [...t.items, { role: 'developer', content: `利用者は画面のボタンで提案 ${pr.id} の反映を選びました${left}。結果：${r}` }] }))
     } finally {
       put(t => ({ ...t, busy: false }))
     }
@@ -142,7 +183,7 @@ export function AiPanel(p: AiPanelProps) {
       </div>
       <div className="aitarget" title="話しかけると、この対象について相談します（選んでいる課題を変えると対象も変わります）">
         <span className="lb">対象</span>
-        <span className="chip pj">{w.person ?? w.projectKey}</span>
+        <span className="chip pj">{w.person ?? TARGET_LABEL[w.projectKey] ?? w.projectKey}</span>
         {sel.slice(0, 4).map(k => <button key={k} className="chip" onClick={() => p.onIssue(k)}>{k}</button>)}
         {sel.length > 4 && <span className="chip more">ほか{sel.length - 4}件</span>}
         {!sel.length && <span className="none">課題を選ぶと「この課題」で話せます</span>}
@@ -248,6 +289,10 @@ function Bubble({ m, thread, world, onIssue, onDecide }: { m: Msg; thread: Threa
 
 function ProposalCard({ p, busy, world, onIssue, onDecide }: { p: Proposal; busy: boolean; world: World; onIssue: (k: string) => void; onDecide: (p: Proposal, ok: boolean) => void }) {
   const st = { open: null, applied: '反映しました', stale: '古くなった案', dismissed: 'やめました', failed: '反映できませんでした' }[p.state]
+  const canPick = p.state === 'open' && p.rows.length > 1
+  const [checked, setChecked] = useState<boolean[]>(() => p.rows.map(() => true))
+  const selectedRows = canPick ? p.rows.filter((_, i) => checked[i] !== false) : p.rows
+  const toggleRow = (i: number) => setChecked(c => c.map((v, j) => (j === i ? !v : v)))
   return (
     <div className={`aprop ${p.state}`}>
       <div className="aph">
@@ -256,11 +301,17 @@ function ProposalCard({ p, busy, world, onIssue, onDecide }: { p: Proposal; busy
         {st && <span className="st">{st}</span>}
       </div>
       <table>
-        <thead><tr><th>課題</th><th>項目</th><th>変更前</th><th /><th>変更後</th></tr></thead>
+        <thead><tr>{canPick && <th style={{ width: 22 }} />}<th>課題</th><th>項目</th><th>変更前</th><th /><th>変更後</th></tr></thead>
         <tbody>
           {p.rows.map((r, n) => (
-            <tr key={n}>
-              <td><KeyLink k={r.key} world={world} onIssue={onIssue} /></td>
+            <tr key={n} style={canPick && !checked[n] ? { opacity: 0.45 } : undefined}>
+              {canPick && (
+                <td><input type="checkbox" aria-label={`${r.key} の${FIELD_LABEL[r.field]}を反映対象にする`} checked={checked[n] !== false} disabled={busy} onChange={() => toggleRow(n)} /></td>
+              )}
+              <td>
+                <KeyLink k={r.key} world={world} onIssue={onIssue} />
+                {r.summary && <div style={{ fontSize: 11, color: 'var(--tx3)', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.summary}>{r.summary}</div>}
+              </td>
               <td>{FIELD_LABEL[r.field]}</td>
               <td className="bf">{r.before ?? '—'}</td>
               <td className="ar">→</td>
@@ -277,7 +328,9 @@ function ProposalCard({ p, busy, world, onIssue, onDecide }: { p: Proposal; busy
         <div className="apb">
           <span className="muted">この差分だけを反映します（直前にBacklogの値を確かめます）</span>
           <button className="btn" disabled={busy} onClick={() => onDecide(p, false)}>やめる</button>
-          <button className="btn pri" disabled={busy} onClick={() => onDecide(p, true)}>この変更を反映</button>
+          <button className="btn pri" disabled={busy || !selectedRows.length} onClick={() => onDecide(canPick ? { ...p, rows: selectedRows } : p, true)}>
+            {canPick && selectedRows.length < p.rows.length ? `選んだ${selectedRows.length}件を反映` : 'この変更を反映'}
+          </button>
         </div>
       )}
     </div>

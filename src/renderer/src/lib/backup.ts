@@ -22,16 +22,20 @@ export interface Backup {
   spaces: { origin: string; host: string }[]
   settings: Stored
   ui: Stored
+  /** AI相談の設定（週の稼働時間・個人別稼働時間・件名送信）。古いバックアップには無い */
+  ai?: Stored
 }
 
 /** このPCでだけ持つ画面の状態（読み込んでも置き換えない） */
 export const LOCAL_UI = ['theme', 'accent', 'look', 'uiZoom', 'rail', 'sideWidth', 'screen'] as const
 /** 書き出さない設定（読み込み待ちのスペースはそのPCだけのもの） */
 const LOCAL_SETTINGS = ['waiting'] as const
+/** AI相談のこのPCだけの状態（パネル開閉・幅） */
+const LOCAL_AI = ['open', 'width'] as const
 
 const omit = (o: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
 
-export function buildBackup(spaces: Space[], settings: Stored, ui: Stored, appVersion: string | undefined, demo: boolean, now = new Date()): Backup {
+export function buildBackup(spaces: Space[], settings: Stored, ui: Stored, appVersion: string | undefined, demo: boolean, now = new Date(), ai?: Stored): Backup {
   return {
     app: BACKUP_APP,
     kind: 'settings',
@@ -41,7 +45,8 @@ export function buildBackup(spaces: Space[], settings: Stored, ui: Stored, appVe
     exportedAt: now.toISOString(),
     spaces: spaces.map(s => ({ origin: s.origin, host: s.host })),
     settings: { state: omit(settings.state, LOCAL_SETTINGS), version: settings.version },
-    ui: { state: omit(ui.state, LOCAL_UI), version: ui.version }
+    ui: { state: omit(ui.state, LOCAL_UI), version: ui.version },
+    ...(ai ? { ai: { state: omit(ai.state, LOCAL_AI), version: ai.version } } : {})
   }
 }
 
@@ -57,6 +62,7 @@ export interface Expect {
   settings: { version: number; init: Record<string, unknown> }
   /** minVersion より古い版は移行できない（persist の migrate が捨ててしまう） */
   ui: { version: number; minVersion: number; init: Record<string, unknown> }
+  ai?: { version: number; init: Record<string, unknown> }
 }
 
 /** 初期値にあるキーは、同じ種類の値（配列・オブジェクト・文字・数・真偽）でなければだめ（null も不可）。初期値が null のキーは問わない */
@@ -87,13 +93,39 @@ export function parseBackup(text: string, ex: Expect): Backup | string {
   if (v.settings.version > ex.settings.version || v.ui.version > ex.ui.version) return newer
   if (v.settings.version < ex.settings.version || v.ui.version < ex.ui.minVersion) return older
   if (!shapeOk(v.settings.state, ex.settings.init) || !shapeOk(v.ui.state, ex.ui.init)) return '設定ファイルが壊れています'
+  if (v.ai !== undefined) {
+    if (!isStored(v.ai) || !Number.isSafeInteger(v.ai.version) || v.ai.version < 0) return '設定ファイルが壊れています'
+    if (ex.ai) {
+      if (v.ai.version > ex.ai.version) return newer
+      if (v.ai.version < ex.ai.version) return older
+      if (!shapeOk(v.ai.state, ex.ai.init)) return '設定ファイルが壊れています'
+    }
+  }
   const spaces = v.spaces.filter((s): s is { origin: string; host: string } => isObj(s) && typeof s.origin === 'string' && ORIGIN.test(s.origin))
     .map(s => ({ origin: s.origin, host: new URL(s.origin).host }))
   return { ...(v as unknown as Backup), spaces }
 }
 
+const validHours = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 168
+
+function validMemberCapacity(value: unknown): value is Record<string, number> {
+  if (!isObj(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return (proto === Object.prototype || proto === null) && Object.values(value).every(validHours)
+}
+
+/** ファイルから取り込めるAI相談の設定 */
+function aiPrefs(state: Record<string, unknown>): Record<string, unknown> {
+  const { capacity, memberCapacity, sendSummary } = state
+  const valid: Record<string, unknown> = {}
+  if (capacity === null || validHours(capacity)) valid.capacity = capacity
+  if (validMemberCapacity(memberCapacity)) valid.memberCapacity = memberCapacity
+  if (typeof sendSummary === 'boolean') valid.sendSummary = sendSummary
+  return valid
+}
+
 /** 今の設定に読み込んだ設定を重ねる。スペースごとの設定は、ファイルに無いスペースの分だけ今のものを残す */
-export function mergeBackup(b: Backup, cur: { settings: Stored | null; ui: Stored | null }, connected: string[]): { settings: Stored; ui: Stored } {
+export function mergeBackup(b: Backup, cur: { settings: Stored | null; ui: Stored | null; ai?: Stored | null }, connected: string[]): { settings: Stored; ui: Stored; ai?: Stored } {
   const inFile = new Set(b.spaces.map(s => s.origin))
   const keepOther = (o: unknown, own: (k: string) => string) =>
     isObj(o) ? Object.fromEntries(Object.entries(o).filter(([k]) => !inFile.has(own(k)))) : {}
@@ -113,7 +145,13 @@ export function mergeBackup(b: Backup, cur: { settings: Stored | null; ui: Store
   const local = Object.fromEntries(LOCAL_UI.filter(k => k in cu).map(k => [k, cu[k]]))
   // 読み込んだあとは設定画面を開く（APIキーを入れるスペースがあればそこに出る）
   const ui: Stored = { version: b.ui.version, state: { ...b.ui.state, ...local, screen: { kind: 'settings' } } }
-  return { settings, ui }
+  let ai: Stored | undefined
+  if (b.ai && isStored(b.ai)) {
+    const ca = cur.ai?.state ?? {}
+    const localAi = Object.fromEntries(LOCAL_AI.filter(k => k in ca).map(k => [k, ca[k]]))
+    ai = { version: b.ai.version, state: { ...aiPrefs(ca), ...aiPrefs(b.ai.state), ...localAi } }
+  }
+  return { settings, ui, ...(ai ? { ai } : {}) }
 }
 
 export function backupFileName(now = new Date()): string {

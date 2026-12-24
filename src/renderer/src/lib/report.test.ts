@@ -1,9 +1,11 @@
 // 報告用Excelのテスト（並び・親子・期間と、書き出したブックの中身）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import ExcelJS from 'exceljs'
 import { sheetCols, sheetRange, sheetRows } from './report.ts'
 import { buildXlsx } from './excel.ts'
+import { C, STATUS_HEX, STATUS_OTHER } from './sheetStyle.ts'
 import { toDay } from './date.ts'
 import type { Issue } from './types.ts'
 
@@ -42,15 +44,59 @@ test('書き出したブック', async () => {
   const ws = wb.getWorksheet('ガント')!
   assert.equal(ws.getCell('A1').value, '基幹刷新 ( 2026/12/01 - 2026/12/14 )')
   assert.deepEqual((ws.getRow(4).values as unknown[]).slice(1, 9), ['キー', '親子', '親課題キー', '種別', '件名', 'カテゴリー', '状態', '担当者'])
-  assert.equal(ws.getCell('A4').fill.type === 'pattern' && (ws.getCell('A4').fill as ExcelJS.FillPattern).fgColor?.argb, 'FFCCFFCC')
+  assert.equal((ws.getCell('A4').fill as ExcelJS.FillPattern).fgColor?.argb, C.head)
   assert.equal(ws.getCell('A4').font.name, 'Arimo')
   // ガントは I列（9列目）から。12/01 が先頭、年月・日・曜日
   assert.deepEqual([ws.getCell(1, 9).value, ws.getCell(2, 9).value, ws.getCell(3, 9).value], ['2026/12', 1, '火'])
   const argb = (r: number, c: number) => (ws.getCell(r, c).fill as ExcelJS.FillPattern | undefined)?.fgColor?.argb
-  // 5行目は KAN-4（12/01〜12/02）：バー2日、12/05（土）はグレー
+  const OPEN = 'FFED8077'
+  // 5行目は KAN-4（12/01〜12/02）：バー2日は状態の色、12/05（土）は淡いグレー
   assert.equal(ws.getCell('A5').value, 'KAN-4')
-  assert.deepEqual([argb(5, 9), argb(5, 10), argb(5, 11), argb(5, 13)], ['FF5B9BD5', 'FF5B9BD5', undefined, 'FFC0C0C0'])
+  assert.deepEqual([argb(5, 9), argb(5, 10), argb(5, 11), argb(5, 13)], [OPEN, OPEN, undefined, C.off])
   // 日付のない課題はバーなし
   assert.equal(ws.getCell('A9').value, 'KAN-3')
   assert.equal(argb(9, 9), undefined)
+  // 状態の列は状態の色に白い太字
+  const st = ws.getCell(5, 7)
+  assert.deepEqual([argb(5, 7), st.font.bold, st.font.color?.argb, st.alignment.horizontal], [OPEN, true, C.white, 'center'])
+  // 子のいる課題（KAN-1、6行目）は太字と淡い帯、子（KAN-2）は件名を字下げ。子のいない「親」はふつうの行
+  assert.deepEqual([ws.getCell('E6').font.bold, argb(6, 5)], [true, C.band])
+  assert.equal(ws.getCell('E7').alignment.indent, 1)
+  assert.deepEqual([!!ws.getCell('E5').font.bold, argb(5, 5)], [false, undefined])
+  // バーの上下は白く空ける。隣の行と同じ線にする（6行目と7行目の間、12/03）
+  assert.equal(ws.getCell(6, 11).border.bottom?.color?.argb, C.white)
+  assert.deepEqual(ws.getCell(6, 11).border.bottom, ws.getCell(7, 11).border.top)
+  // 今日（12/05＝13列目）の左に赤い線
+  for (const y of [2, 3, 5, 9]) assert.equal(ws.getCell(y, 13).border.left?.color?.argb, C.today)
+  assert.equal(ws.getCell(2, 13).font.color?.argb, C.today)
+  // 目盛り線なし・A3横・横1ページ
+  assert.equal(ws.views[0].showGridLines, false)
+  assert.deepEqual([ws.pageSetup.orientation, ws.pageSetup.paperSize, ws.pageSetup.fitToPage, ws.pageSetup.fitToWidth, ws.pageSetup.fitToHeight], ['landscape', 8, true, 1, 0])
+})
+
+test('実績の下線と、追加した状態の色', async () => {
+  const list: Issue[] = [
+    { ...I('A-1', '2026-12-01', '2026-12-04'), status: '確認中', statusColor: '#f5d657', actualStart: '2026-12-02' }, // 進行中で予定超過（今日 12/05 まで）
+    { ...I('A-2', '2026-12-02', '2026-12-08'), status: '処理済み', actualStart: '2026-12-02', actualEnd: '2026-12-03' }
+  ]
+  const wb = new ExcelJS.Workbook()
+  await wb.xlsx.load((await buildXlsx('実績', list, [], today)).buffer as ArrayBuffer)
+  const ws = wb.getWorksheet('ガント')!
+  const under = (r: number, c: number) => ws.getCell(r, c).border.bottom?.color?.argb
+  // ガントは8列目＝12/01 から。バーの外（12/05）でも実績があれば線を引く
+  assert.deepEqual([8, 9, 12, 13].map(c => under(5, c)), [C.white, C.today, C.today, C.white])
+  assert.deepEqual([9, 10, 11].map(c => under(6, c)), [C.act, C.act, C.white])
+  // 明るい色の状態は、白では読めないので濃い文字
+  assert.deepEqual([(ws.getCell(5, 7).fill as ExcelJS.FillPattern).fgColor?.argb, ws.getCell(5, 7).font.color?.argb], ['FFF5D657', C.ink])
+  // 凡例は、出ている状態と実績だけ
+  const text = (ws.getCell('A3').value as ExcelJS.CellRichTextValue).richText.map(t => t.text).join('')
+  assert.match(text, /処理済み.*確認中.*実績　.*実績（予定超過）/)
+  assert.doesNotMatch(text, /未対応/)
+})
+
+test('状態の色は theme.css（明るい表示）と同じ', () => {
+  const css = readFileSync(new URL('../styles/theme.css', import.meta.url), 'utf8').split('[data-theme="dark"]{')[0]
+  const v = (name: string) => new RegExp(`--st-${name}:(#[0-9A-F]{6})`, 'i').exec(css)?.[1]
+  assert.deepEqual(STATUS_HEX, { 未対応: v('open'), 処理中: v('run'), 処理済み: v('fixed'), 完了: v('closed') })
+  assert.equal(STATUS_OTHER, v('other'))
 })

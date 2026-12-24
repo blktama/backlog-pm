@@ -83,6 +83,22 @@ test('工数の集計：週末が期限の課題も月の行で数える。予�
   assert.equal((effortSummary(w, {}) as Ok).total.burnRate, '0%')
 })
 
-test('工数の集計：人の画面では区分は使えない', () => {
+test('工数の集計：人の画面では区分は使えない（project別は使える）', () => {
   assert.ok('error' in effortSummary(world({ person: '佐藤' }), { group_by: ['大区分'] }))
+  const r = effortSummary(world({ person: '佐藤' }), { group_by: ['project'] }) as Ok
+  assert.ok(r.rows.length >= 1)
+  assert.equal(r.rows[0].group.project, 'A')
+})
+
+test('工数の集計：表示名が同じプロジェクトもキーごとに数える', () => {
+  const w = world({
+    person: '佐藤',
+    issues: [is('A-1', { estimatedHours: 2 }), is('B-1', { projectKey: 'B', estimatedHours: 5 })],
+    projectNames: new Map([['A', '開発'], ['B', '開発']])
+  })
+  const r = effortSummary(w, { group_by: ['project', 'status'] }) as Ok
+  assert.deepEqual(r.rows.map(row => [row.group.project, row.group.status, row.estimatedHours, row.issues]), [
+    ['開発', '未対応', 5, 1], ['開発', '未対応', 2, 1]
+  ])
+  assert.equal(r.total.estimatedHours, 7)
 })

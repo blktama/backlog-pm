@@ -20,7 +20,7 @@ import { MAC, SIM, keyLabel, modKey } from '../store/mode.ts'
 import { Blank, LoadError, SkeletonRows, StaleBanner } from '../components/states.tsx'
 import { type Day, dow, fmtMD, mondayOf, toDay, toIso } from '../lib/date.ts'
 import { PPD, ZOOMS, ZOOM_LABEL, fitZoom, fullRange, includeDay, presets, type Range, type Zoom } from '../lib/timeline.ts'
-import { buildRows, effectiveFilters, matches, SORT_LABEL, STD_STATUS_ORDER, type SortKey, type Row } from '../lib/tree.ts'
+import { buildRows, effectiveFilters, matches, NO_FILTERS, SORT_LABEL, STD_STATUS_ORDER, type SortKey, type Row } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
 import { isDone, planSpan } from '../lib/bars.ts'
 import { CHECK_W, COL_DEFS, colDef, customCol, isCustomCol, NAME_MAX, NAME_MIN, NAME_W, visibleCols } from '../lib/columns.ts'
@@ -248,12 +248,29 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // 短い名前は全プロジェクトの担当者で決める（プロジェクトを切り替えても同じ人は同じ表記）
   const names = useMemo(() => shortNames(allIssues.flatMap(i => (i.assignee ? [i.assignee] : []))), [allIssues])
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const toggleSelect = (key: string) => setSelected(s => {
-    const n = new Set(s)
-    if (n.has(key)) n.delete(key)
-    else n.add(key)
-    return n
-  })
+  const lastSel = useRef<string | null>(null)
+  const rowKeysRef = useRef<string[]>([])
+  rowKeysRef.current = rows.flatMap(r => (r.kind === 'issue' ? [r.issue.key] : []))
+  const toggleSelect = (key: string, shift = false) => {
+    // 起点は更新関数の外で読み書きする（更新関数が遅れて・2回呼ばれても同じ結果になるように）
+    const anchor = lastSel.current
+    lastSel.current = key
+    setSelected(s => {
+      const n = new Set(s)
+      if (shift && anchor) {
+        const list = rowKeysRef.current
+        const a = list.indexOf(anchor), b = list.indexOf(key)
+        if (a >= 0 && b >= 0) {
+          const [from, to] = a < b ? [a, b] : [b, a]
+          for (let i = from; i <= to; i++) n.add(list[i])
+          return n
+        }
+      }
+      if (n.has(key)) n.delete(key)
+      else n.add(key)
+      return n
+    })
+  }
 
   // 指定日以降に始まる課題をまとめて選ぶ（時間軸ヘッダの右クリック）
   const selectFrom = (d: Day) =>
@@ -368,6 +385,21 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const [addMenu, setAddMenu] = useState<HTMLElement | null>(null)
   // 条件・表示の保存
   const [cond, setCond] = useState<{ x: number; y: number; anchor: HTMLElement; initial?: CondKind } | null>(null)
+  const addCondRef = useRef<HTMLSpanElement>(null)
+  // ⌘F / Ctrl+F でキーワード検索を開く
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!modKey(e) || e.shiftKey || e.altKey || e.repeat || e.key.toLowerCase() !== 'f') return
+      if (document.querySelector('[role="dialog"]')) return
+      const el = addCondRef.current
+      if (!el) return
+      e.preventDefault()
+      const r = el.getBoundingClientRect()
+      setCond({ x: r.left, y: r.bottom + 6, anchor: el, initial: 'keyword' })
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
   const closeCond = useCallback(() => setCond(null), [])
   const openCond = (el: HTMLElement, initial?: CondKind) => {
     const r = el.getBoundingClientRect()
@@ -377,6 +409,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const [saveV, setSaveV] = useState<{ x: number; y: number; anchor: HTMLElement } | null>(null)
   const closeSaveV = useCallback(() => setSaveV(null), [])
   const [outMenu, setOutMenu] = useState<HTMLElement | null>(null)
+  /** 出力時に社内向けの気づき（予定なし・期日越え）を隠す（顧客共有向け） */
+  const [hideGaps, setHideGaps] = useState(false)
   /** Excelダイアログ（開いたときの対象の課題） */
   const [xlList, setXlList] = useState<Issue[] | null>(null)
   const closeXl = useCallback(() => setXlList(null), [])
@@ -386,7 +420,15 @@ export function GanttView({ projectKey }: { projectKey: string }) {
     // 編集の選択肢・メニュー・ダイアログが開いている間も←→で日付を動かさない
     menuOpen: !!(menu || cond || saveV || addingMs || addMenu || xlList || outMenu || groupMenu),
     onPerson: setPerson,
-    addedNote: i => (matches(i, effectiveFilters(useUi.getState().filters, statusOrder), today, me) ? '' : '（今の条件では表示されません）'),
+    addedNote: i => {
+      // 「期日越え」の条件のために、課題（なければ親）のマイルストーンの期日も渡す
+      const msDue = new Map(milestones.map(m => [m.id, m.due]))
+      const msDueOf = (x: Issue) => {
+        const id = x.milestoneId ?? issues.find(p => p.key === x.parentKey)?.milestoneId
+        return id != null ? msDue.get(id) ?? null : null
+      }
+      return matches(i, effectiveFilters(useUi.getState().filters, statusOrder), today, me, msDueOf) ? '' : '（今の条件では表示されません）'
+    },
     // 撮影用（?sim=export-done）：出力できたところ
     initialToast: SIM === 'export-done' ? { id: 1, text: `${project.name}_ガント_${toIso(today).replaceAll('-', '')}.xlsx を保存しました`, file: '-' } : null
   })
@@ -400,7 +442,8 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         today, projectKey, projectName: project.name,
         issues, cross: [...st.issues, ...st.ext.issues], milestones,
         members: meta?.users.map(u => u.name) ?? [],
-        capacity: ap.capacity, sendSummary: ap.sendSummary,
+        statusesOf: k => st.meta[k]?.statuses.map(s => s.name) ?? [],
+        capacity: ap.capacity, memberCapacity: ap.memberCapacity, sendSummary: ap.sendSummary,
         projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
         lockOf: ed.lockOf,
         fields: lists.map(f => ({ id: f.id, name: f.name, items: f.items }))
@@ -474,7 +517,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   const pickData = ed.dataOf(projectKey)
   const canEdit = !readOnly && !!pickData
   const stable = useMemo(() => ({
-    toggleSelect: (k: string) => latestSel.current(k),
+    toggleSelect: (k: string, shift?: boolean) => latestSel.current(k, shift),
     toggleCollapse: (id: string) => latestCollapse.current(id)
   }), [])
   const latestSel = useRef(toggleSelect)
@@ -494,26 +537,25 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   }
   /** 出力の失敗（ファイルを開いたまま上書きしたなど）は知らせる */
   const guard = (f: () => Promise<void>) => () => void f().catch(() => setToast({ id: Date.now(), text: '保存できませんでした。同じ名前のファイルを開いていれば閉じて、もう一度試してください', err: true }))
-  const exportHtml = async () => {
-    // 保存はアプリの中だけ（比較用のブラウザ表示ではメニューまで）
-    if (!window.bpm) return
+  const buildGanttHtml = async () => {
     const all = { left: 0, top: 0, width: tw, height: 1e7 }
     const body = renderToStaticMarkup(
       <>
-        <div className="gwrap">
+        {/* 画像・PDFで右が切れないよう、枠の外も描く */}
+        <div className="gwrap" style={{ overflow: 'visible' }}>
           <div className="grid gscroll">
             <div className="hd" style={{ width: Math.floor(TABLE_W + tw), ['--hdh' as string]: `${hdh}px` }}>
               <div className="cols">{cols.map(c => <div key={c.id} className="c" style={{ width: c.width }}>{c.id === 'check' ? null : c.label}</div>)}</div>
               <TimeHeader range={axis} zoom={zoom} today={today} width={Math.floor(tw)} marks={msMarks} />
             </div>
-            <GanttBody rows={rows} msDays={msDays} cols={cols} tableW={TABLE_W} axis={axis} zoom={zoom} today={today} view={all} overlay={ui.overlay} showForecast={ui.forecast}
+            <GanttBody rows={rows} msDays={msDays} msHl={msHl} hlMs={hlMs} gaps={hideGaps ? undefined : gaps} cols={cols} tableW={TABLE_W} axis={axis} zoom={zoom} today={today} view={all} overlay={ui.overlay} showForecast={ui.forecast}
               names={names} msNames={msNames} selected={new Set()} onToggleSelect={() => {}} onToggleCollapse={() => {}} drag={null} onBarDown={() => {}} />
           </div>
         </div>
         <Legend forecast={ui.forecast} dates={!ui.folded && (ui.columns.includes('start') || ui.columns.includes('end'))} />
       </>
     )
-    const html = await snapshotHtml({
+    return snapshotHtml({
       title: project.name,
       sub: 'ガント',
       color: project.color,
@@ -521,7 +563,19 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       cond: condChips(filters, names, msNames, lists).map(c => `${c.label}：${c.value}`),
       note: `表示：${ZOOM_LABEL[zoom]}`
     }, body, view.left)
-    onSaved(await window.bpm!.saveFile(fileBase, 'html', html))
+  }
+  const exportHtml = async () => {
+    // 保存はアプリの中だけ（比較用のブラウザ表示ではメニューまで）
+    if (!window.bpm) return
+    onSaved(await window.bpm.saveFile(fileBase, 'html', await buildGanttHtml()))
+  }
+  const exportPdf = async () => {
+    if (!window.bpm) return
+    onSaved(await window.bpm.render(fileBase, 'pdf', await buildGanttHtml()))
+  }
+  const exportPng = async () => {
+    if (!window.bpm) return
+    onSaved(await window.bpm.render(fileBase, 'png', await buildGanttHtml()))
   }
   const exportExcel = async () => {
     const list = xlList
@@ -625,7 +679,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); ui.removeFilter(c.id) }} />
           </span>
         ))}
-        <span className={`chip add ${cond && !cond.initial ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => pickData && openCond(e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
+        <span ref={addCondRef} className={`chip add ${cond && !cond.initial ? 'on' : ''}`} role="button" tabIndex={0} onClick={e => pickData && openCond(e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
           <i className="ti ti-plus" />
           条件
         </span>
@@ -705,7 +759,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
           {loading ? <SkeletonRows cols={cols} width={Math.floor(TABLE_W + tw)} />
           : !rows.length ? (
             issues.length ? (
-              <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: () => (['assignee', 'status', 'milestone', 'type', 'keyword', 'sort'] as const).forEach(id => ui.removeFilter(id)) }}>
+              <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: () => ui.setFilters({ ...NO_FILTERS }) }}>
                 このプロジェクトには課題が {issues.length}件 あります。条件をゆるめると表示されます。
               </Blank>
             ) : (
@@ -822,7 +876,16 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         }} />
       )}
       <Legend forecast={ui.forecast} dates={!ui.folded && (ui.columns.includes('start') || ui.columns.includes('end'))} />
-      {outMenu && <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={guard(exportHtml)} onExcel={() => setXlList(exportIssues())} />}
+      {outMenu && <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={guard(exportHtml)} onPdf={guard(exportPdf)} onPng={guard(exportPng)} onExcel={() => setXlList(exportIssues())}
+        extra={
+          <>
+            <div className="sep" />
+            <label className="o" style={{ cursor: 'pointer', gap: 8, padding: '6px 10px' }} onClick={e => e.stopPropagation()}>
+              <input type="checkbox" style={{ width: 'auto', margin: 0, padding: 0 }} checked={hideGaps} onChange={e => setHideGaps(e.target.checked)} />
+              <span style={{ fontSize: 12 }}>社内向けの気づき（予定なし・期日越え）を隠す</span>
+            </label>
+          </>
+        } />}
       {xlList && (
         <ExcelDialog count={xlList.length} range={xlList.length ? sheetRange(sheetRows(xlList), today) : null} extras={ui.excelCols}
           onToggle={ui.toggleExcelCol} onCancel={closeXl} onOk={guard(exportExcel)} />

@@ -108,7 +108,7 @@ export function missingRequired(defs: BCustomField[], custom: Record<number, Cus
 }
 
 /** 数値の属性に数でない値が入っているもの。なければ null */
-function badNumber(defs: BCustomField[], custom: Record<number, CustomValue>, typeId: number): string | null {
+export function badNumber(defs: BCustomField[], custom: Record<number, CustomValue>, typeId: number): string | null {
   const f = defs.find(f => f.typeId === 3 && applies(f, typeId) && typeof custom[f.id] === 'string' && (custom[f.id] as string).trim() !== '' && !/^-?\d+(\.\d+)?$/.test((custom[f.id] as string).trim()))
   return f ? `「${f.name}」は数で入れてください` : null
 }

@@ -173,3 +173,15 @@ test('全部閉じる：開け閉めできる行（見出しと子を持つ課�
   const closed = buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, group: g, collapsed: new Set(ids) })
   assert.ok(closed.every(r => r.kind === 'grp' && r.depth === 0))
 })
+
+test('マイルストーン行は閉じていても配下課題と件数を持つ', () => {
+  const m1 = DEMO_MILESTONES[0]
+  const openRows = buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, opt)
+  const closedRows = buildRows(DEMO_ISSUES, DEMO_MILESTONES, NO_FILTERS, { ...opt, collapsed: new Set([`ms:${m1.id}`]) })
+  const msOpen = openRows.find(r => r.kind === 'ms' && r.milestone?.id === m1.id)
+  const msClosed = closedRows.find(r => r.kind === 'ms' && r.milestone?.id === m1.id)
+  assert.ok(msOpen && msOpen.kind === 'ms' && msClosed && msClosed.kind === 'ms')
+  assert.ok(msClosed.count > 0)
+  assert.equal(msClosed.count, msOpen.count)
+  assert.equal(msClosed.issues.length, msClosed.count)
+})

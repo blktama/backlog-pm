@@ -75,7 +75,7 @@ export function CustomFields({ defs, typeId, values, other, onChange, onOther, p
 }
 
 /** 課題の編集画面。開くたびにBacklogから読み直し、保存では変えた項目だけを送る */
-export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { issueKey: string; data: PickData; onClose: () => void; onOpenBacklog?: () => void }) {
+export function EditIssueDialog({ issueKey, data, onClose, onSaved, onOpenBacklog }: { issueKey: string; data: PickData; onClose: () => void; onSaved?: (issueKey: string) => void; onOpenBacklog?: () => void }) {
   const [loaded, setLoaded] = useState<{ before: IssueFields; choices: EditChoices } | { error: string } | null>(null)
   const [v, setV] = useState<IssueFields | null>(null)
   const [comment, setComment] = useState('')
@@ -122,7 +122,7 @@ export function EditIssueDialog({ issueKey, data, onClose, onOpenBacklog }: { is
     setErr(null)
     const r = await saveIssue(issueKey, form, v, defs)
     setBusy(false)
-    if (r.ok) onClose()
+    if (r.ok) { onSaved?.(issueKey); onClose() }
     else setErr(errorText(r.error))
   }
   const label = (k: string) => ({ summary: '件名', description: '詳細', statusId: '状態', resolutionId: '完了理由', assigneeId: '担当者', issueTypeId: '種別', priorityId: '優先度', 'categoryId[]': 'カテゴリー', 'milestoneId[]': 'マイルストーン', 'versionId[]': '発生バージョン', parentIssueId: '親課題', startDate: '開始日', dueDate: '期限日', estimatedHours: '予定時間', actualHours: '実績時間' } as Record<string, string>)[k]

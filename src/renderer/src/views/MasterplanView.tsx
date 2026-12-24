@@ -5,6 +5,7 @@ import { TopBar, Seg, Btn, FoldButtons, TSep } from '../components/parts.tsx'
 import { ExportMenu, baseName } from '../components/Export.tsx'
 import { Blank, LoadError } from '../components/states.tsx'
 import { CondMenu, condChips, SaveViewPop, type CondKind, type PickData } from '../components/Edit.tsx'
+import { Menu } from '../components/Menu.tsx'
 import { useUi, DEFAULT_PLAN, PLAN_NAME_MAX, PLAN_NAME_MIN, PLAN_NAME_W, withoutFilter, type FilterId, type PlanPrefs } from '../store/ui.ts'
 import { effectiveFilters, matches, NO_FILTERS, STD_STATUS_ORDER, type Filters } from '../lib/tree.ts'
 import { shortNames } from '../lib/names.ts'
@@ -23,6 +24,9 @@ import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { useJump } from '../store/jump.ts'
 import { useMilestoneEdit } from './useMilestoneEdit.tsx'
 import type { Toast } from './useIssueEdit.tsx'
+import { useAiSide } from './useAiSide.tsx'
+import { useAiPrefs } from '../store/ai.ts'
+import { keyLabel } from '../store/mode.ts'
 
 /** 行の高さ：工程・大きな課題・全プロジェクトのプロジェクト行（一覧しやすいよう詰める） */
 const RH = 32, KH = 24, PH = 64
@@ -45,6 +49,8 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const curView = useUi(s => s.view)
   const savePlanView = useUi(s => s.savePlanView)
   const [saveV, setSaveV] = useState<{ x: number; y: number; anchor: HTMLElement } | null>(null)
+  /** 全プロジェクト大線表の「プロジェクト」選択メニュー */
+  const [pjMenu, setPjMenu] = useState<HTMLElement | null>(null)
   const setScreen = useUi(s => s.setScreen)
   const allProjects = useData(s => s.projects)
   const load = useData(s => s.load)
@@ -102,7 +108,17 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     setCond(c => (c && c.anchor === el ? null : { x: r.left, y: r.bottom + 6, anchor: el, initial }))
   }
   /** 条件に合う課題だけ（合わない親は残さない。親の期間・件数で工程の期間や進みがゆがまないように。親のない子は自分で大きな課題になる） */
-  const keepMatched = (list: typeof issues) => (filtering ? list.filter(i => matches(i, filters, today, me)) : list)
+  const keepMatched = (list: typeof issues) => {
+    if (!filtering) return list
+    // 「期日越え」の条件のために、課題（なければ親）のマイルストーンの期日を渡す
+    const msDue = new Map(pMilestones.map(m => [m.id, m.due]))
+    const byKey = new Map(list.map(i => [i.key, i]))
+    const msDueOf = (i: (typeof list)[number]) => {
+      const id = i.milestoneId ?? (i.parentKey ? byKey.get(i.parentKey)?.milestoneId : null)
+      return id != null ? msDue.get(id) ?? null : null
+    }
+    return list.filter(i => matches(i, filters, today, me, msDueOf))
+  }
   /** 1段目がマイルストーン（今までどおり） */
   const byMs = !groupers.length || groupers[0].key === 'ms'
   const [groupMenu, setGroupMenu] = useState<HTMLElement | null>(null)
@@ -393,7 +409,9 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <div className="mpc mcnt">{p.all ? `${p.done} / ${p.all}件` : ''}</div>
           <div className="mpt" style={{ width: tw }} title={`${p.name}　${period(p.start, p.end)}${p.forecast ? `　見込み ${fmtMD(p.forecast)}` : ''}`}>
             {band(p.start, p.end, p.progress, p.forecast, '', p.at, p.work)}
-            {pm && gaps && overBar(overEnd(data[0].kept.filter(i => i.milestoneId === pm.id || (i.milestoneId == null && i.parentKey && issueByKey.get(i.parentKey)?.milestoneId === pm.id)).map(i => i.key)))}
+            {gaps && overBar(overEnd(pm
+              ? data[0].kept.filter(i => i.milestoneId === pm.id || (i.milestoneId == null && i.parentKey && issueByKey.get(i.parentKey)?.milestoneId === pm.id)).map(i => i.key)
+              : p.items.flatMap(itemKeys)))}
             {p.due != null && dia(p.due, RH / 2 - 5)}
             {/* マイルストーンごとの工程は、自分の◆があるので出さない */}
             {one && typeof p.id !== 'number' && owned(p.ms)}
@@ -431,6 +449,8 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   // ───── 出力 ─────
   const mainRef = useRef<HTMLElement>(null)
   const [outMenu, setOutMenu] = useState<HTMLElement | null>(null)
+  /** 出力時に社内向けの気づき（予定なし・担当なし）を隠す（顧客共有向け） */
+  const [hideGaps, setHideGaps] = useState(false)
   const [done, setDone] = useState<{ id: number; path: string | null } | null>(null)
   // マイルストーンの編集（工程の行の鉛筆・名前のダブルクリック）。結果はトーストで知らせる
   const [msToast, setMsToast] = useState<Toast | null>(null)
@@ -455,7 +475,11 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const snapshot = async () => {
     const root = mainRef.current!.cloneNode(true) as HTMLElement
     root.querySelectorAll('.top, .bar2 .sp ~ *, .bar2 .add, .bar2 .ti-x, .toast, .pop').forEach(e => e.remove())
+    if (hideGaps) root.querySelectorAll('.msgap').forEach(e => e.remove())
     root.querySelectorAll('.tog').forEach(e => ((e as HTMLElement).style.visibility = 'hidden'))
+    // ウィンドウ幅が狭い状態で出力してもオフスクリーン描画（1600px）で左寄せに崩れないよう幅を明示
+    const mpwrap = root.querySelector<HTMLElement>('.mpwrap')
+    if (mpwrap) mpwrap.style.width = `${Math.max(LEFT + tw + MEMO_W + 40, wrapW)}px`
     // マイルストーンの強調は、画面のまま出力にも載せる（報告で「このマイルストーンの分」を見せられるように）
     const hm = hl == null ? null : pms.find(m => m.id === hl)
     const at = Math.max(0, ...projects.map(p => load[p.key]?.fetchedAt ?? 0))
@@ -464,7 +488,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       meta: [[...new Set(projects.map(p => p.host))].filter(Boolean).join('・'), fetchedText(at || undefined), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
       cond: condList.map(c => `${c.label}：${c.value}`),
       note: `期間 ${ym(start).replace('-', '/')}〜${ym(end).replace('-', '/')}　今日 ${fmtMD(today)}${hm ? `　強調 ◆ ${hm.name}` : ''}`
-    }, root.querySelector('.mpwrap')!.outerHTML + (root.querySelector('.legend')?.outerHTML ?? ''))
+    }, mpwrap!.outerHTML + (root.querySelector('.legend')?.outerHTML ?? ''))
   }
   // 保存をやめたとき（null）は何も出さない。失敗したときだけ知らせる
   const run = (f: () => Promise<string | null>) => () => {
@@ -482,13 +506,69 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
     png: run(async () => (window.bpm ? window.bpm.render(fileBase, 'png', await snapshot()) : null)),
     xlsx: run(async () => {
       if (!window.bpm) return null
-      const rows: PlanSheetRow[] = lines.map(l =>
-        l.kind === 'project' ? { name: l.pj.name, level: 0, start: l.line.start, end: l.line.end, due: null, done: l.line.done, all: l.line.all, progress: null, forecast: l.line.forecast, memo: l.line.current?.memo ? `${l.line.current.name}：${l.line.current.memo}` : '', dues: l.line.phases.flatMap(p => (p.due != null ? [p.due] : [])) }
-        : l.kind === 'phase' ? { name: l.p.name, level: l.indent ? 1 : 0, start: l.p.start, end: l.p.end, due: l.p.due, done: l.p.done, all: l.p.all, progress: l.p.progress, forecast: l.p.forecast, memo: l.p.memo, dues: [] }
-        : { name: l.it.summary, level: (one ? 1 : 2) + l.level, start: l.it.start, end: l.it.end, due: null, done: null, all: null, progress: l.it.progress, forecast: null, memo: '', dues: [] })
+      const rows: PlanSheetRow[] = lines.map(l => {
+        if (l.kind === 'project') {
+          return {
+            name: l.pj.name, level: 0, start: l.line.start, end: l.line.end, due: null,
+            done: l.line.done, all: l.line.all,
+            progress: l.line.all ? l.line.done / l.line.all : 0,
+            at: l.line.at,
+            forecast: l.line.forecast,
+            memo: l.line.current?.memo ? `${l.line.current.name}：${l.line.current.memo}` : '',
+            dues: l.line.phases.flatMap(p => (p.due != null ? [p.due] : []))
+          }
+        }
+        if (l.kind === 'phase') {
+          const pm = msOf(l.p.id)
+          const ks = pm
+            ? data[0].kept.filter(i => i.milestoneId === pm.id || (i.milestoneId == null && i.parentKey && issueByKey.get(i.parentKey)?.milestoneId === pm.id)).map(i => i.key)
+            : l.p.items.flatMap(itemKeys)
+          const over = gaps ? overEnd(ks) : []
+          return {
+            name: l.p.name, level: l.indent ? 1 : 0, start: l.p.start, end: l.p.end, due: l.p.due,
+            done: l.p.done, all: l.p.all, progress: l.p.progress, at: l.p.at, over,
+            forecast: l.p.forecast, memo: l.p.memo, dues: []
+          }
+        }
+        return {
+          name: l.it.summary, level: (one ? 1 : 2) + l.level, start: l.it.start, end: l.it.end, due: null,
+          done: null, all: null, progress: l.it.progress, at: l.it.at, over: gaps ? overEnd(itemKeys(l.it)) : [],
+          forecast: null, memo: '', dues: []
+        }
+      })
       return window.bpm.saveFile(fileBase, 'xlsx', await buildPlanXlsx(`${title} 大線表`, rows, start, end, today))
     })
   }
+
+  // AI相談（個別プロジェクトまたは全プロジェクト大線表から工程・日程・工数を相談）
+  const ai = useAiSide({
+    threadKey: one ? one.key : '@planAll',
+    onIssue: k => {
+      const pk = k.slice(0, k.lastIndexOf('-'))
+      if (allProjects.some(p => p.key === pk)) { useJump.getState().set({ projectKey: pk, key: k }); setScreen({ kind: 'gantt', projectKey: pk }) }
+    },
+    world: () => {
+      const ap = useAiPrefs.getState()
+      const st = useData.getState()
+      const targetKeys = new Set(projects.map(p => p.key))
+      const scopeIssues = one ? pIssues : st.issues.filter(i => targetKeys.has(i.projectKey))
+      return {
+        today, projectKey: one ? one.key : '@planAll', projectName: one ? one.name : '全プロジェクト（大線表）',
+        issues: scopeIssues, cross: [...st.issues, ...st.ext.issues],
+        milestones: one ? pMilestones : st.milestones.filter(m => targetKeys.has(m.projectKey)),
+        members: [...new Set(projects.flatMap(p => st.meta[p.key]?.users.map(u => u.name) ?? []))],
+        membersOf: k => st.meta[k]?.users.map(u => u.name) ?? [],
+        statusesOf: k => st.meta[k]?.statuses.map(s => s.name) ?? [],
+        capacity: ap.capacity, memberCapacity: ap.memberCapacity, sendSummary: ap.sendSummary,
+        projectNames: new Map([...st.projects, ...st.ext.projects].map(p => [p.key, p.name])),
+        lockOf: k => {
+          const pk = k.slice(0, k.lastIndexOf('-')), l = st.load[pk]
+          return l?.error ? '再取得に失敗しているため変更できません' : l?.state !== 'ok' ? '読み込みが終わるまで変更できません' : null
+        },
+        fields: one ? lists.map(f => ({ id: f.id, name: f.name, items: f.items })) : undefined
+      }
+    }
+  })
 
   const toolbar = (
     <>
@@ -512,31 +592,40 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
       <button type="button" className={`btn ${prefs.zig ? 'on' : ''}`} aria-pressed={prefs.zig} title="今日の時点の進みを折れ線で示す" onClick={() => setPlan({ zig: !prefs.zig })}>
         <i className="ti ti-bolt" />イナズマ線
       </button>
-      {!one && (
-        <button type="button" className={`btn ${saveV ? 'on' : ''}`} title="出すプロジェクト・期間・区切り・イナズマ線を、名前を付けて左のメニューに保存" onClick={e => {
-          const r = e.currentTarget.getBoundingClientRect()
-          setSaveV(saveV ? null : { x: r.right - 280, y: r.bottom + 6, anchor: e.currentTarget })
-        }}>
-          <i className="ti ti-pin" />表示を保存
-        </button>
-      )}
+      <button type="button" className={`btn ${saveV ? 'on' : ''}`} title={one ? '今の条件・まとめ方・期間・区切り・イナズマ線を、名前を付けて左のメニューに保存' : '出すプロジェクト・期間・区切り・イナズマ線を、名前を付けて左のメニューに保存'} onClick={e => {
+        const r = e.currentTarget.getBoundingClientRect()
+        setSaveV(saveV ? null : { x: r.right - 280, y: r.bottom + 6, anchor: e.currentTarget })
+      }}>
+        <i className="ti ti-pin" />表示を保存
+      </button>
       <TSep />
-      <Btn icon="refresh" title="Backlogから再取得" onClick={() => void refresh('full')} />
-      <button type="button" className={`btn menub ${outMenu ? 'on' : ''}`} title="出力（HTML・PDF・画像・Excel）" aria-label={busy ? '出力を作成中' : '出力'} aria-haspopup="menu" aria-expanded={!!outMenu} disabled={busy} onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}>
+      <button className={`btn icon aibtn ${ai.open ? 'on' : ''}`} title={`AIに相談（${keyLabel('J')}）`} aria-label="AIに相談" aria-pressed={ai.open} onClick={ai.toggle}><i className="ti ti-message-chatbot" /></button>
+      <Btn icon="refresh" title="Backlogから再取得" onClick={() => void refresh('full', one?.key)} />
+      <button type="button" className={`btn menub ${outMenu ? 'on' : ''}`} title="出力（HTML・PDF・画像・Excel）" aria-label={busy ? '出力を作成中' : '出力'} aria-haspopup="menu" aria-expanded={!!outMenu} disabled={busy || loading || lines.length === 0} onClick={e => setOutMenu(outMenu ? null : e.currentTarget)}>
         <i className={`ti ti-${busy ? 'loader-2 spin' : 'download'}`} />{busy ? '作成中…' : <i className="ti ti-chevron-down" />}
       </button>
     </>
   )
 
+  const curProjects = prefs.projects ?? allProjects.map(p => p.key)
+  const toggleProject = (k: string) => {
+    const next = curProjects.includes(k) ? curProjects.filter(x => x !== k) : allProjects.map(p => p.key).filter(x => x === k || curProjects.includes(x))
+    setPlan({ projects: next.length === allProjects.length ? null : next })
+  }
   const empty = !loading && lines.length === 0
   return (
-    <main className="main" ref={mainRef}>
+    <main className="main" ref={mainRef} style={{ ['--rpanel' as string]: `${ai.open ? ai.width : 0}px` }}>
       <TopBar title={title} sub="大線表">
         {toolbar}
       </TopBar>
       {!one ? (
         <div className="bar2">
-          <span className="chip">プロジェクト <b>{projects.length}件</b></span>
+          <span className={`chip ${pjMenu ? 'on' : ''}`} role="button" tabIndex={0} title="表示するプロジェクトを選ぶ"
+            onClick={e => setPjMenu(pjMenu ? null : e.currentTarget)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPjMenu(pjMenu ? null : e.currentTarget) } }}>
+            プロジェクト <b>{prefs.projects ? `${projects.length} / ${allProjects.length}件` : `すべて（${projects.length}件）`}</b>
+            {prefs.projects && <i className="ti ti-x" title="すべてのプロジェクトを出す" onClick={e => { e.stopPropagation(); setPlan({ projects: null }) }} />}
+          </span>
           <div className="sp" />
           <span className="hint2">▸ で工程を開く ／ 名前を押すとそのプロジェクトの大線表へ</span>
         </div>
@@ -554,6 +643,35 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           </span>
         </div>
       )}
+      {!one && pjMenu && (() => {
+        const r = pjMenu.getBoundingClientRect()
+        return (
+          <Menu x={r.left} y={r.bottom + 6} width={260} anchor={pjMenu} onClose={() => setPjMenu(null)} className="pop">
+            <div className="t">表示するプロジェクト</div>
+            <div className="scroll">
+              {allProjects.map(p => {
+                const on = curProjects.includes(p.key)
+                return (
+                  <div key={p.key} className={`o ${on ? 'on' : ''}`} role="menuitemcheckbox" aria-checked={on} onClick={() => toggleProject(p.key)}>
+                    <span className={`ck ${on ? 'on' : ''}`} />
+                    <span className="dot" style={{ background: p.color }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                  </div>
+                )
+              })}
+              {!allProjects.length && <div className="empty">プロジェクトがありません</div>}
+            </div>
+            {prefs.projects && (
+              <>
+                <div className="sep" />
+                <div className="o" role="menuitem" onClick={() => { setPlan({ projects: null }); setPjMenu(null) }}>
+                  <i className="ti ti-checks" />すべて表示
+                </div>
+              </>
+            )}
+          </Menu>
+        )
+      })()}
       {cond && pickData && (
         <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={rawFilters} me={me} data={pickData} types={types} lists={lists} issues={pIssues} noSort
           onChange={p => setFilters({ ...rawFilters, ...p })} onClose={() => setCond(null)} />
@@ -563,12 +681,13 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           <i className="ti ti-alert-triangle" />
           <span><b>{broken.map(p => p.name).join('・')} を読み込めませんでした</b>　このプロジェクトは大線表に出ていません</span>
           <div className="sp" />
-          <button type="button" className="btn" onClick={() => void refresh('full')}><i className="ti ti-refresh" />再試行</button>
+          <button type="button" className="btn" onClick={() => void refresh('full', one?.key)}><i className="ti ti-refresh" />再試行</button>
         </div>
       )}
-      <div className="mpwrap" ref={wrapRef}>
+      <div className="gsplit">
+      <div className="mpwrap" ref={wrapRef} style={{ flex: 1, minWidth: 0 }}>
         {one && broken.length === 1 ? (
-          <LoadError error={load[one.key].error!} host={one.host ?? ''} onSettings={() => setScreen({ kind: 'settings' })} onRetry={() => void refresh('full')} />
+          <LoadError error={load[one.key].error!} host={one.host ?? ''} onSettings={() => setScreen({ kind: 'settings' })} onRetry={() => void refresh('full', one.key)} />
         ) : empty ? (
           filtering ? (
             <Blank icon="filter-off" title="条件に合う課題はありません" action={{ icon: 'x', label: '条件をすべて外す', onClick: () => setFilters({ ...NO_FILTERS }) }}>
@@ -622,6 +741,8 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
           </div>
         )}
       </div>
+      {ai.panel}
+      </div>
       <div className="legend">
         <span><i className="lg" style={{ background: 'var(--mp-plan)' }} />予定{one ? '' : '（最初の工程の開始〜最後の期日）'}</span>
         <span><i className="lg" style={{ background: 'var(--mp-prog)' }} />{one ? '済んだ分（課題の予定で、済んだ日まで）' : '進んだ分（済んだ課題の予定時間の割合）'}</span>
@@ -634,11 +755,20 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         <span style={{ color: 'var(--tx3)' }}>今日 {fmtMD(today)}</span>
       </div>
       {outMenu && (
-        <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={out.html} onPdf={out.pdf} onPng={out.png} onExcel={out.xlsx} excelNote="工程の一覧と週ごとの帯" />
+        <ExportMenu anchor={outMenu} onClose={() => setOutMenu(null)} onHtml={out.html} onPdf={out.pdf} onPng={out.png} onExcel={out.xlsx} excelNote="工程の一覧と週ごとの帯"
+          extra={one && (
+            <>
+              <div className="sep" />
+              <label className="o" style={{ cursor: 'pointer', gap: 8, padding: '6px 10px' }} onClick={e => e.stopPropagation()}>
+                <input type="checkbox" style={{ width: 'auto', margin: 0, padding: 0 }} checked={hideGaps} onChange={e => setHideGaps(e.target.checked)} />
+                <span style={{ fontSize: 12 }}>社内向けの気づき（予定なし・担当なし）を隠す</span>
+              </label>
+            </>
+          )} />
       )}
       {saveV && (
-        <SaveViewPop x={saveV.x} y={saveV.y} anchor={saveV.anchor} current={curView} note="出すプロジェクト・期間・区切り・イナズマ線を"
-          onClose={() => setSaveV(null)} onSave={name => { savePlanView(name); setSaveV(null) }} />
+        <SaveViewPop x={saveV.x} y={saveV.y} anchor={saveV.anchor} current={curView} note={one ? 'このプロジェクトの大線表（条件・まとめ方・期間・イナズマ線）を' : '出すプロジェクト・期間・区切り・イナズマ線を'}
+          onClose={() => setSaveV(null)} onSave={name => { savePlanView(name, one?.key); setSaveV(null) }} />
       )}
       {msEd.layer}
       {msToast && !done && (

@@ -6,8 +6,9 @@ import { useSettings } from '../store/settings.ts'
 import { Menu } from './Menu.tsx'
 import { likeMatch } from '../lib/names.ts'
 import { DEMO, keyLabel } from '../store/mode.ts'
-import type { Milestone, Project } from '../lib/types.ts'
+import type { Issue, Milestone, Project } from '../lib/types.ts'
 import { toIso } from '../lib/date.ts'
+import { isDone } from '../lib/bars.ts'
 import { STALL_DAYS, stalledByProject } from '../lib/stall.ts'
 import { rollupParents } from '../lib/rollup.ts'
 
@@ -15,17 +16,20 @@ import { rollupParents } from '../lib/rollup.ts'
 export function Sidebar({ setup }: { setup?: boolean }) {
   const { screen, setScreen, toggleRail, rail, view, views, applyView, removeView, theme, toggleTheme } = useUi()
   const { projects, spaces, spaceProjects } = useData()
-  // 保存した表示は、今のプロジェクト（ガント以外の画面なら先頭のプロジェクト）のガントで開く
+  // 保存した表示は、それぞれの画面（メンバー・全PJ大線表・個別PJ大線表・ガント）で開く
   const openView = (name: string) => {
-    const sv = views.find(v => v.name === name)?.screen
+    const v = views.find(x => x.name === name)
+    const sv = v?.screen
     if (sv === 'members' || sv === 'planAll') {
       applyView(name, null)
       setScreen({ kind: sv })
       return
     }
-    const key = (screen.kind === 'gantt' || screen.kind === 'plan') && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key
+    // 保存元のプロジェクトへ移るのは大線表の表示だけ（ガントの表示は、今のプロジェクトに当てる）
+    const key = (sv === 'plan' && v?.projectKey && projects.some(p => p.key === v.projectKey) ? v.projectKey : null)
+      ?? ((screen.kind === 'gantt' || screen.kind === 'plan') && projects.some(p => p.key === screen.projectKey) ? screen.projectKey : projects[0]?.key)
     applyView(name, key ?? null)
-    if (key) setScreen({ kind: 'gantt', projectKey: key })
+    if (key) setScreen({ kind: sv === 'plan' ? 'plan' : 'gantt', projectKey: key })
   }
   const cur = (key: string) => (screen.kind === 'gantt' || screen.kind === 'plan') && screen.projectKey === key
   const me = spaces[0]
@@ -42,7 +46,7 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const endDrag = () => { setDrag(null); setDrop(null) }
   // プロジェクト名の前に、次のマイルストーン（今日以降でいちばん近いもの。すべて過ぎていれば最後のもの）の日
   const milestones = useData(s => s.milestones)
-  const nextMs = (key: string) => nextMilestone(milestones, key, todayIso())
+  const nextMs = (key: string) => nextMilestone(milestones, key, todayIso(), issues)
   // ドラッグで並べ替える：プロジェクトは同じスペースの中だけ、区切りはどこへでも
   const dnd = (id: string, host: string | undefined) => ({
     draggable: !rail,
@@ -65,9 +69,10 @@ export function Sidebar({ setup }: { setup?: boolean }) {
   const { spacers, order, addSpacer, setSpacerLabel, removeSpacer, folded, toggleFold } = useSettings()
   // 期限を過ぎて止まっている課題の数（プロジェクトごと）。名前を赤くし、件数はマウスを乗せたときに出す
   const issues = useData(s => s.issues)
+  const stallDays = useUi(s => s.stallDays ?? STALL_DAYS)
   // 親は子から計算した期限で見る（親自身の期限は使わない）
-  const stalled = useMemo(() => stalledByProject(rollupParents(issues), today), [issues])
-  const stallText = (n: number) => `期限を${STALL_DAYS}営業日以上過ぎて、処理済み・完了になっていない課題：${n}件`
+  const stalled = useMemo(() => stalledByProject(rollupParents(issues), today, stallDays), [issues, stallDays])
+  const stallText = (n: number) => `期限を${stallDays}営業日以上過ぎて、処理済み・完了になっていない課題：${n}件`
   const [editSp, setEditSp] = useState<string | null>(null)
   const spEsc = useRef(false)
   // 区切りは属するスペース（host）の中でだけ、プロジェクトを前後に落とせる
@@ -308,9 +313,9 @@ export function Sidebar({ setup }: { setup?: boolean }) {
           <div className="sec">保存した表示</div>
           <nav className="nav sub">
             {views.map(v => (
-              <a key={v.name} className={v.name === view && (v.screen ?? 'gantt') === (screen.kind === 'members' || screen.kind === 'planAll' ? screen.kind : 'gantt') ? 'cur' : ''}
-                title={rail ? v.name : v.screen === 'members' ? 'メンバー画面で開く' : v.screen === 'planAll' ? '全プロジェクトの大線表で開く' : 'ガントで開く'} onClick={() => openView(v.name)}>
-                <i className={`ti ti-${v.screen === 'members' ? 'users' : v.screen === 'planAll' ? 'timeline' : 'pin'}`} />
+              <a key={v.name} className={v.name === view && (v.screen ?? 'gantt') === screen.kind ? 'cur' : ''}
+                title={rail ? v.name : v.screen === 'members' ? 'メンバー画面で開く' : v.screen === 'planAll' ? '全プロジェクトの大線表で開く' : v.screen === 'plan' ? '大線表で開く' : 'ガントで開く'} onClick={() => openView(v.name)}>
+                <i className={`ti ti-${v.screen === 'members' ? 'users' : v.screen === 'planAll' || v.screen === 'plan' ? 'timeline' : 'pin'}`} />
                 {v.name}
                 {!rail && (
                   <i className="ti ti-x x" role="button" aria-label={`${v.name}を削除`} title="この表示を削除"
@@ -342,17 +347,22 @@ export function Sidebar({ setup }: { setup?: boolean }) {
 }
 
 /**
- * 次のマイルストーン：期日が今日以降でいちばん近いもの。すべて過ぎていれば期日がいちばん遅いもの（過ぎた色で出す）。
+ * 次のマイルストーン：
+ * 1. 期日を過ぎていて未完了課題が残っているマイルストーンがあれば、その中でいちばん早いもの（過ぎた色で出し、見落としを防ぐ）
+ * 2. そうでなければ、期日が今日以降でいちばん近いもの
+ * 3. すべて過ぎていれば期日がいちばん遅いもの
  * 期日のないものは数えない
  */
-export function nextMilestone(ms: Milestone[], projectKey: string, todayIso: string): Milestone | null {
-  let next: Milestone | null = null, last: Milestone | null = null
+export function nextMilestone(ms: Milestone[], projectKey: string, todayIso: string, issues?: Pick<Issue, 'projectKey' | 'milestoneId' | 'status'>[]): Milestone | null {
+  const openMs = issues ? new Set(issues.filter(i => i.projectKey === projectKey && i.milestoneId != null && !isDone(i)).map(i => i.milestoneId!)) : null
+  let overdue: Milestone | null = null, next: Milestone | null = null, last: Milestone | null = null
   for (const m of ms) {
     if (m.projectKey !== projectKey || !m.due) continue
+    if (m.due < todayIso && openMs?.has(m.id) && (!overdue || m.due < overdue.due!)) overdue = m
     if (m.due >= todayIso && (!next || m.due < next.due!)) next = m
     if (!last || m.due > last.due!) last = m
   }
-  return next ?? last
+  return overdue ?? next ?? last
 }
 /** 'YYYY-MM-DD' → 'M/D' */
 const mdOf = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`

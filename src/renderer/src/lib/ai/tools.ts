@@ -20,6 +20,8 @@ export interface World {
   members: string[]
   /** 1人あたりの週の稼働時間。未入力（null）なら余裕は「不明」 */
   capacity: number | null
+  /** メンバー別の週の稼働時間（未設定なら capacity） */
+  memberCapacity?: Record<string, number>
   /** 件名もAIに送るか（送らないときは課題キーだけ） */
   sendSummary: boolean
   projectNames: Map<string, string>
@@ -29,6 +31,8 @@ export interface World {
   person?: string
   /** 課題のプロジェクトごとのメンバー（人の画面のように、いくつものプロジェクトにまたがるとき） */
   membersOf?: (projectKey: string) => string[]
+  /** 課題のプロジェクトごとの状態名一覧 */
+  statusesOf?: (projectKey: string) => string[]
   /** 区分（リストの属性：大区分など）。工数の集計のまとめ方・絞り込みに使う（プロジェクトの画面だけ） */
   fields?: { id: number; name: string; items: string[] }[]
 }
@@ -85,8 +89,11 @@ export function getIssues(w: World, a: { keys?: string[]; query?: string; assign
   return { count: list.length, issues: list.slice(0, lim).map(i => brief(w, i)), truncated: list.length > lim }
 }
 
-/** 稼働枠（週の稼働時間 × 期間の営業日 ÷ 5）。未入力なら null */
-const capIn = (w: World, s: Day, e: Day) => (w.capacity == null ? null : r1((w.capacity * biz(s, e)) / 5))
+/** 稼働枠（週の稼働時間 × 期間の営業日 ÷ 5）。未入力なら null。メンバー別設定があれば優先 */
+const capIn = (w: World, s: Day, e: Day, name?: string) => {
+  const c = (name ? w.memberCapacity?.[name] : undefined) ?? w.capacity
+  return c == null ? null : r1((c * biz(s, e)) / 5)
+}
 
 const COVERAGE = '数えた課題：左メニューにあるプロジェクトの課題と、「人」に登録した人の登録外プロジェクトの課題（済んだ課題・親課題は除く。予定工数を予定期間の営業日に均等に割り振る）'
 
@@ -108,7 +115,7 @@ export function workload(w: World, a: { from?: string; to?: string; people?: str
       const on = mine.filter(i => { const p = planSpan(i)!; return p.start <= e && p.end >= s })
       const hours = r1(on.reduce((n, i) => n + hoursIn(i, s, e), 0))
       const unest = on.filter(i => !i.estimatedHours)
-      const cap = capIn(w, s, e)
+      const cap = capIn(w, s, e, name)
       return {
         week: `${fmtMD(s)}〜${fmtMD(e)}`, hours, capacity: cap,
         free: cap == null ? '不明（稼働時間が未設定）' : unest.length ? `不明（工数未入力の課題が${unest.length}件）` : r1(cap - hours),
@@ -132,11 +139,11 @@ export function assigneeCandidates(w: World, a: { key?: string }) {
   const p = planSpan(is)
   const s = p?.start ?? w.today, e = p?.end ?? w.today + 13
   const items = countable(w.cross).filter(i => i.key !== is.key)
-  const cap = capIn(w, s, e)
   const list = membersFor(w, is.projectKey).map(name => {
     const on = items.filter(i => { if (i.assignee !== name) return false; const q = planSpan(i)!; return q.start <= e && q.end >= s })
     const hours = r1(on.reduce((n, i) => n + hoursIn(i, s, e), 0))
     const unest = on.filter(i => !i.estimatedHours).length
+    const cap = capIn(w, s, e, name)
     return {
       name, current: is.assignee === name, hoursInPeriod: hours, overlapping: on.length, unestimated: unest, capacity: cap,
       free: cap == null ? '不明（稼働時間が未設定）' : unest ? `不明（工数未入力の課題が${unest}件）` : r1(cap - hours),
@@ -213,8 +220,17 @@ export function planReschedule(w: World, a: { key?: string; earliest_start?: str
 
 // ───── 変更の提案 ─────
 
-export type ChangeField = 'assignee' | 'start' | 'due'
-export interface ProposalRow { key: string; summary: string; field: ChangeField; before: string | null; after: string | null }
+export type ChangeField = 'assignee' | 'start' | 'due' | 'estimatedHours' | 'status' | 'milestone' | 'predecessors'
+export interface ProposalRow {
+  key: string
+  summary: string
+  field: ChangeField
+  before: string | null
+  after: string | null
+  /** マイルストーンの照合と反映に使う。null は割り当てなし */
+  beforeId?: number | null
+  afterId?: number | null
+}
 export interface Proposal {
   id: string
   /** AIが付けた説明 */
@@ -228,7 +244,53 @@ export interface Proposal {
   note?: string
 }
 
-export const FIELD_LABEL: Record<ChangeField, string> = { assignee: '担当者', start: '開始日', due: '期限日' }
+export const FIELD_LABEL: Record<ChangeField, string> = {
+  assignee: '担当者',
+  start: '開始日',
+  due: '期限日',
+  estimatedHours: '予定時間',
+  status: '状態',
+  milestone: 'マイルストーン',
+  predecessors: '先行課題'
+}
+
+const STD_STATUSES = ['未対応', '処理中', '処理済み', '完了']
+const fmtPreds = (ps: string[]) => (ps.length ? ps.join(', ') : null)
+const proposalPreds = (r: ProposalRow) => r.after ? r.after.split(', ') : []
+const msNameOf = (ms: Milestone[], pk: string, id: number | null) => (id == null ? null : ms.find(m => m.projectKey === pk && m.id === id)?.name ?? `ID ${id}`)
+
+/** 選んだ変更を全部重ね、変更した課題からたどれる先行関係に循環がないかを確かめる */
+export function validatePredecessorChanges(issues: readonly Pick<Issue, 'key' | 'predecessors'>[], rows: readonly ProposalRow[]): string | null {
+  const changes = rows.filter(r => r.field === 'predecessors')
+  if (!changes.length) return null
+  const graph = new Map(issues.map(i => [i.key, i.predecessors]))
+  for (const r of changes) graph.set(r.key, proposalPreds(r))
+
+  const done = new Set<string>()
+  const visiting = new Set<string>()
+  for (const r of changes) {
+    if (done.has(r.key)) continue
+    const stack = [{ key: r.key, next: 0 }]
+    visiting.add(r.key)
+    while (stack.length) {
+      const frame = stack[stack.length - 1]
+      const predecessors = graph.get(frame.key) ?? []
+      if (frame.next === predecessors.length) {
+        visiting.delete(frame.key)
+        done.add(frame.key)
+        stack.pop()
+        continue
+      }
+      const key = predecessors[frame.next++]
+      if (visiting.has(key)) return `先行課題が循環します（${frame.key} → ${key}）`
+      if (!done.has(key)) {
+        visiting.add(key)
+        stack.push({ key, next: 0 })
+      }
+    }
+  }
+  return null
+}
 
 /** 変更の案を確かめて差分にする（AIは書き込めない。ここで作った差分を、利用者が承認したときだけ反映する） */
 export function buildProposal(w: World, a: { changes?: unknown; title?: unknown }, id: string, at: number): Proposal | { error: string } {
@@ -238,6 +300,8 @@ export function buildProposal(w: World, a: { changes?: unknown; title?: unknown 
   const warnings: string[] = []
   const errors: string[] = []
   const seen = new Set<string>()
+  const all = pool(w)
+  const projectOf = new Map(all.map(i => [i.key, i.projectKey]))
   for (const c of a.changes as Record<string, unknown>[]) {
     if (!c || typeof c !== 'object') { errors.push('changes の形が違います'); continue }
     const key = String(c.key ?? '')
@@ -253,6 +317,56 @@ export function buildProposal(w: World, a: { changes?: unknown; title?: unknown 
       const v = c.assignee == null || c.assignee === '' ? null : String(c.assignee)
       if (v != null && !membersFor(w, is.projectKey).includes(v)) errors.push(`${v} は ${is.projectKey} のメンバーではありません（メンバー：${membersFor(w, is.projectKey).join('、')}）`)
       else if (v !== is.assignee) rows.push({ key, summary, field: 'assignee', before: is.assignee, after: v })
+    }
+    if ('status' in c && c.status != null && c.status !== '') {
+      const v = String(c.status)
+      const allowed = w.statusesOf?.(is.projectKey) ?? STD_STATUSES
+      if (!allowed.includes(v)) errors.push(`${key} の状態「${v}」は ${is.projectKey} にありません（${allowed.join('、')}）`)
+      else if (v !== is.status) rows.push({ key, summary, field: 'status', before: is.status, after: v })
+    }
+    if ('estimatedHours' in c) {
+      const raw = c.estimatedHours
+      if (raw === null) {
+        if (is.estimatedHours != null) rows.push({ key, summary, field: 'estimatedHours', before: String(is.estimatedHours), after: null })
+      } else {
+        const n = typeof raw === 'number' || (typeof raw === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()))
+          ? Number(raw) : NaN
+        if (!Number.isFinite(n) || n < 0 || n > 999999) errors.push(`${key} の予定時間「${String(raw)}」は 0 以上の数にしてください`)
+        else {
+          const rounded = Math.round(n * 100) / 100
+          if (rounded !== is.estimatedHours) rows.push({ key, summary, field: 'estimatedHours', before: is.estimatedHours == null ? null : String(is.estimatedHours), after: String(rounded) })
+        }
+      }
+    }
+    if ('milestone' in c) {
+      const raw = c.milestone
+      const candidates = typeof raw === 'string' ? w.milestones.filter(m => m.projectKey === is.projectKey && m.name === raw) : []
+      const clear = raw === null || (candidates.length === 0 && (raw === '' || raw === 'なし'))
+      if (!clear && candidates.length !== 1) errors.push(`${key} のマイルストーン「${String(raw)}」を ${is.projectKey} で一つに特定できません`)
+      else {
+        const beforeId = is.milestoneId
+        const afterId = clear ? null : candidates[0].id
+        if (afterId !== beforeId) {
+          const before = msNameOf(w.milestones, is.projectKey, beforeId)
+          const after = clear ? null : candidates[0].name
+          rows.push({ key, summary, field: 'milestone', before, after, beforeId, afterId })
+        }
+      }
+    }
+    if ('predecessors' in c) {
+      const raw = c.predecessors
+      const arr: unknown[] | null = raw === null ? [] : Array.isArray(raw) ? raw : null
+      if (!arr) errors.push(`${key} の先行課題は課題キーの配列で指定してください`)
+      else {
+        const valid = (k: unknown): k is string => typeof k === 'string' && /^[A-Z][A-Z0-9_]*-\d+$/.test(k) && k !== key && projectOf.get(k) === is.projectKey
+        const predecessors = arr.filter(valid)
+        if (predecessors.length !== arr.length) errors.push(`${key} の先行課題は同じプロジェクトの有効な別課題キーにしてください`)
+        else {
+          const before = fmtPreds(is.predecessors)
+          const after = fmtPreds([...new Set(predecessors)])
+          if (before !== after) rows.push({ key, summary, field: 'predecessors', before, after })
+        }
+      }
     }
     let ns: Day | null | undefined, nd: Day | null | undefined
     for (const f of ['start', 'due'] as const) {
@@ -272,21 +386,59 @@ export function buildProposal(w: World, a: { changes?: unknown; title?: unknown 
   }
   if (errors.length) return { error: errors.join('\n') }
   if (!rows.length) return { error: '今の値から変わる項目がありません' }
+  const cycle = validatePredecessorChanges(all, rows)
+  if (cycle) return { error: cycle }
   return { id, title: String(a.title ?? '').slice(0, 200), rows, warnings: [...new Set(warnings)], at, state: 'open' }
 }
 
 /** 反映の直前に読み直したBacklogの値と、提案の「変更前」が同じか。違う項目を返す（他の人が先に変えた） */
-export function conflicts(p: Proposal, latest: Map<string, Pick<Issue, ChangeField>>): string[] {
+export function conflicts(
+  p: Proposal,
+  latest: Map<string, Pick<Issue, 'assignee' | 'start' | 'due'> & Partial<Pick<Issue, 'estimatedHours' | 'status' | 'milestoneId' | 'predecessors' | 'projectKey'>>>,
+  milestones: Milestone[] = []
+): string[] {
   return p.rows.flatMap(r => {
     const now = latest.get(r.key)
     if (!now) return [`${r.key} をBacklogから読み直せませんでした`]
-    return now[r.field] === r.before ? [] : [`${r.key} の${FIELD_LABEL[r.field]}は、Backlogでは「${now[r.field] ?? 'なし'}」に変わっています（提案の変更前は「${r.before ?? 'なし'}」）`]
+    let cur: string | null = null
+    if (r.field === 'milestone') {
+      if (r.beforeId === undefined || r.afterId === undefined || now.milestoneId === undefined) {
+        return [`${r.key} のマイルストーンのIDを確認できませんでした`]
+      }
+      if (now.milestoneId === r.beforeId) return []
+      cur = msNameOf(milestones, now.projectKey ?? r.key.slice(0, r.key.lastIndexOf('-')), now.milestoneId)
+      const after = now.milestoneId === null ? 'なし' : `${cur}（ID ${now.milestoneId}）`
+      return [`${r.key} のマイルストーンは、Backlogでは「${after}」に変わっています`]
+    }
+    if (r.field === 'assignee' || r.field === 'start' || r.field === 'due') cur = now[r.field]
+    else if (r.field === 'estimatedHours') cur = now.estimatedHours == null ? null : String(now.estimatedHours)
+    else if (r.field === 'status') cur = now.status ?? null
+    else if (r.field === 'predecessors') cur = fmtPreds(now.predecessors ?? [])
+    return cur === r.before ? [] : [`${r.key} の${FIELD_LABEL[r.field]}は、Backlogでは「${cur ?? 'なし'}」に変わっています（提案の変更前は「${r.before ?? 'なし'}」）`]
   })
 }
 
 /** 提案を、課題ごとの変更（書き込む形）にする */
-export function proposalEdits(p: Proposal): { key: string; assignee?: string | null; start?: string | null; due?: string | null }[] {
-  const by = new Map<string, Record<string, string | null>>()
-  for (const r of p.rows) by.set(r.key, { ...by.get(r.key), [r.field]: r.after })
+export function proposalEdits(p: Proposal, _milestones?: Milestone[]): {
+  key: string
+  assignee?: string | null
+  start?: string | null
+  due?: string | null
+  estimatedHours?: number | null
+  status?: Issue['status']
+  milestoneId?: number | null
+  predecessors?: string[]
+}[] {
+  const by = new Map<string, Record<string, unknown>>()
+  for (const r of p.rows) {
+    const cur = by.get(r.key) ?? {}
+    if (r.field === 'estimatedHours') cur.estimatedHours = r.after == null ? null : Number(r.after)
+    else if (r.field === 'milestone') {
+      if (r.afterId === undefined) continue
+      cur.milestoneId = r.afterId
+    } else if (r.field === 'predecessors') cur.predecessors = proposalPreds(r)
+    else cur[r.field] = r.after
+    by.set(r.key, cur)
+  }
   return [...by].map(([key, v]) => ({ key, ...v }))
 }

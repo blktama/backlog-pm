@@ -20,7 +20,7 @@ const COMMON: Record<string, (v: string | string[]) => boolean> = {
   estimatedHours: v => typeof v === 'string' && HOURS.test(v),
   actualHours: v => typeof v === 'string' && HOURS.test(v),
   parentIssueId: v => typeof v === 'string' && ID.test(v),
-  'milestoneId[]': IDS(1),
+  'milestoneId[]': IDS(20),
   'categoryId[]': IDS(100),
   'versionId[]': IDS(100),
   description: TEXT(100000)
