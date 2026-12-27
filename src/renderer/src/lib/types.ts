@@ -29,6 +29,8 @@ export interface Issue {
   key: string
   projectKey: string
   summary: string
+  /** 詳細（本文）。画面で読むためだけに持つ。AI相談には送らない */
+  description?: string
   /** 担当者のフルネーム（未割当はnull） */
   assignee: string | null
   status: StatusName

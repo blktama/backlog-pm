@@ -104,6 +104,7 @@ export function toIssue(raw: BIssue, projectKey: string, idToKey: Map<number, st
     key: raw.issueKey,
     projectKey,
     summary: raw.summary,
+    description: raw.description || undefined,
     assignee: raw.assignee?.name ?? null,
     status: STD_STATUS[raw.status.id] ?? raw.status.name,
     statusColor: STD_STATUS[raw.status.id] ? undefined : raw.status.color,

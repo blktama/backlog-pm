@@ -32,18 +32,35 @@ export const DEMO_MILESTONES: Milestone[] = [
 ]
 
 type Row = [key: string, summary: string, assignee: string | null, status: Issue['status'], ms: number | null, start: string | null, due: string | null,
-  opt?: Partial<Pick<Issue, 'parentKey' | 'actualStart' | 'actualEnd' | 'estimatedHours' | 'actualHours' | 'predecessors'>>]
+  opt?: Partial<Pick<Issue, 'parentKey' | 'actualStart' | 'actualEnd' | 'estimatedHours' | 'actualHours' | 'predecessors' | 'description'>>]
+
+/** 詳細（本文）の見本。詳細のない課題も残す */
+const DESC_SCREEN = '## 目的\n受注まわりの画面の構成を決めます。\n\n## 進め方\n- 一覧画面\n- 詳細画面\n- 帳票\n\n画面の一覧：https://example.com/design/screens'
+const DESC_DETAIL = `## 対象
+受注の詳細画面（参照・修正）
+
+## 決めること
+- 表示する項目と並び順
+- 修正できる項目と、入力のチェック
+- 修正の履歴の出し方
+
+## 参考
+画面遷移図：https://example.com/design/order-detail?rev=3
+現行の操作手順（http://intranet.example.com/manual/order）も確認してください。
+
+顧客からの要望：「明細が20行を超えても、合計金額がいつも見えるようにしてほしい」`
+const DESC_AUTH = '認証まわりのAPIを設計します。\n- ログイン／ログアウト\n- トークンの更新\n\n詳細画面設計（KAN-12）が終わってから着手します。'
 
 const ROWS: Row[] = [
   ['KAN-1', '現行業務ヒアリング', '佐藤 健', '完了', 1, '2026-10-05', '2026-10-30', { actualStart: '2026-10-05', actualEnd: '2026-10-30', estimatedHours: 60, actualHours: 58 }],
   ['KAN-2', '要件定義書作成', '田中 翔', '完了', 1, '2026-10-26', '2026-11-27', { actualStart: '2026-10-27', actualEnd: '2026-11-27', estimatedHours: 80, actualHours: 84 }],
-  ['KAN-10', '画面設計', '佐藤 健', '処理中', 2, '2026-11-30', '2026-12-11', { actualStart: '2026-12-01', estimatedHours: 40, actualHours: 18.5 }],
+  ['KAN-10', '画面設計', '佐藤 健', '処理中', 2, '2026-11-30', '2026-12-11', { actualStart: '2026-12-01', estimatedHours: 40, actualHours: 18.5, description: DESC_SCREEN }],
   ['KAN-11', '一覧画面設計', '佐藤 健', '完了', 2, '2026-11-30', '2026-12-02', { parentKey: 'KAN-10', actualStart: '2026-12-01', actualEnd: '2026-12-04', estimatedHours: 12, actualHours: 16 }],
-  ['KAN-12', '詳細画面設計', '田中 翔', '処理中', 2, '2026-12-02', '2026-12-08', { parentKey: 'KAN-10', actualStart: '2026-12-03', estimatedHours: 16, actualHours: 6.5 }],
+  ['KAN-12', '詳細画面設計', '田中 翔', '処理中', 2, '2026-12-02', '2026-12-08', { parentKey: 'KAN-10', actualStart: '2026-12-03', estimatedHours: 16, actualHours: 6.5, description: DESC_DETAIL }],
   ['KAN-13', '帳票設計', '鈴木 美咲', '未対応', 2, '2026-12-03', '2026-12-10', { parentKey: 'KAN-10', estimatedHours: 16 }],
   ['KAN-14', 'DB設計', '高橋 由衣', '処理済み', 2, '2026-11-30', '2026-12-04', { actualStart: '2026-11-30', actualEnd: '2026-12-04', estimatedHours: 16, actualHours: 15 }],
   ['KAN-20', 'API設計', '田中 翔', '未対応', 3, '2026-12-09', '2026-12-25', { estimatedHours: 56 }],
-  ['KAN-21', '認証API設計', '田中 翔', '未対応', 3, '2026-12-09', '2026-12-15', { parentKey: 'KAN-20', estimatedHours: 16, predecessors: ['KAN-12'] }],
+  ['KAN-21', '認証API設計', '田中 翔', '未対応', 3, '2026-12-09', '2026-12-15', { parentKey: 'KAN-20', estimatedHours: 16, predecessors: ['KAN-12'], description: DESC_AUTH }],
   ['KAN-22', '受注API設計', '高橋 由衣', '未対応', 3, '2026-12-14', '2026-12-21', { parentKey: 'KAN-20', estimatedHours: 20 }],
   ['KAN-23', '在庫API設計', '鈴木 美咲', '未対応', 3, '2026-12-17', '2026-12-25', { parentKey: 'KAN-20', estimatedHours: 20 }],
   ['KAN-24', '結合テスト計画', '佐藤 健', '未対応', 3, '2026-12-21', '2027-01-08', { estimatedHours: 24 }],
@@ -107,6 +124,7 @@ const AREA: Record<string, [string, string, string?]> = {
 }
 
 export const DEMO_ISSUES: Issue[] = ROWS.map(([key, summary, assignee, status, ms, start, due, o = {}]) => ({
+  description: o.description,
   ...(AREA[key] ? {
     attrs: { 7: AREA[key][0], 8: AREA[key][1], ...(AREA[key][2] ? { 9: AREA[key][2] } : {}) } as Record<number, string>,
     cf: { 大区分: AREA[key][0], 中区分: AREA[key][1], ...(AREA[key][2] ? { 小区分: AREA[key][2] } : {}) } as Record<string, string>

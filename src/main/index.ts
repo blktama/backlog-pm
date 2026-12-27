@@ -32,7 +32,7 @@ function createWindow(): void {
   })
   win.once('ready-to-show', () => win.show())
 
-  // アプリ内からの外部リンク（Backlogで開く等）は既定のブラウザで開く。httpsのみ
+  // アプリ内からの外部リンク（Backlogで開く・詳細の中のURLなど）は既定のブラウザで開く。http・httpsのみ
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url)
     return { action: 'deny' }
@@ -61,7 +61,8 @@ function createWindow(): void {
 
 function openExternal(url: string): void {
   try {
-    if (new URL(url).protocol === 'https:') shell.openExternal(url)
+    const u = new URL(url)
+    if (u.protocol === 'https:' || u.protocol === 'http:') shell.openExternal(u.href)
   } catch {
     // URLとして解釈できないものは開かない
   }

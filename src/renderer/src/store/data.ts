@@ -902,7 +902,7 @@ export async function createIssue(projectKey: string, d: Draft): Promise<{ ok: t
   if (DEMO) {
     const n = Math.max(0, ...get().issues.filter(i => i.projectKey === projectKey).map(i => Number(i.key.split('-')[1]) || 0)) + 1
     issue = {
-      key: `${projectKey}-${n}`, projectKey, summary: d.summary.trim(), assignee: d.assignee, status: '未対応', milestoneId: d.milestoneId, parentKey: d.parentKey,
+      key: `${projectKey}-${n}`, projectKey, summary: d.summary.trim(), description: d.description?.trim() ? d.description : undefined, assignee: d.assignee, status: '未対応', milestoneId: d.milestoneId, parentKey: d.parentKey,
       start: d.start, due: d.due, actualStart: null, actualEnd: null, estimatedHours: d.estimatedHours, actualHours: null, predecessors: [],
       issueType: m.types.find(t => t.id === d.typeId)?.name ?? null, categories: [], priority: d.priority
     }
@@ -1055,8 +1055,8 @@ type Fail = { ok: false; error: ApiError }
 /** 完了理由（Backlogで決まっている）。スペースごとに1回だけ読む */
 const resolutionsOf = new Map<string, Choice[]>()
 const DEMO_RESOLUTIONS: Choice[] = ['対応済み', '対応しない', '無効', '重複', '再現しない'].map((name, id) => ({ id, name }))
-/** デモ：手元で変えた詳細・カスタム属性・カテゴリー（課題の形に入っていないもの） */
-const demoExtra = new Map<string, { description: string; custom: Record<number, unknown>; categoryIds?: number[] }>()
+/** デモ：手元で変えたカスタム属性・カテゴリー（課題の形に入っていないもの） */
+const demoExtra = new Map<string, { custom: Record<number, unknown>; categoryIds?: number[] }>()
 
 /** デモの課題を、Backlogから取った形にする */
 function demoRaw(i: Issue): BIssue {
@@ -1076,7 +1076,7 @@ function demoRaw(i: Issue): BIssue {
     if (it) put(Number(id), { id: it.id, name })
   }
   return {
-    id: Number(i.key.split('-')[1]), issueKey: i.key, summary: i.summary, description: x?.description ?? '',
+    id: Number(i.key.split('-')[1]), issueKey: i.key, summary: i.summary, description: i.description ?? '',
     status: { id: m.statuses.find(s => s.name === i.status)?.id ?? 1, name: i.status },
     assignee: i.assignee ? { id: m.users.find(u => u.name === i.assignee)?.id ?? 0, name: i.assignee } : null,
     issueType: { id: m.types.find(t => t.name === i.issueType)?.id ?? m.types[0]?.id, name: i.issueType ?? '' },
@@ -1101,12 +1101,12 @@ function demoApply(i: Issue, v: IssueFields, defs: BCustomField[]): Issue {
     custom[d.id] = Array.isArray(c) ? c.map(id => ({ id: Number(id), name: d.items?.find(x => String(x.id) === id)?.name ?? '' }))
       : (d.typeId === 5 || d.typeId === 8) ? (c ? { id: Number(c), name: d.items?.find(x => String(x.id) === c)?.name ?? '' } : null) : c || null
   }
-  demoExtra.set(i.key, { description: v.description, custom, categoryIds: v.categoryIds })
+  demoExtra.set(i.key, { custom, categoryIds: v.categoryIds })
   const h = (s: string) => parseHours(s) ?? null
   const prio = (Object.keys(PRIORITY_ID) as (keyof typeof PRIORITY_ID)[]).find(k => PRIORITY_ID[k] === v.priorityId) ?? '中'
   const as = val(map?.actualStart), ae = val(map?.actualEnd), pr = val(map?.predecessors)
   return {
-    ...i, summary: v.summary.trim(),
+    ...i, summary: v.summary.trim(), description: v.description || undefined,
     status: m.statuses.find(s => s.id === v.statusId)?.name ?? i.status,
     assignee: m.users.find(u => u.id === v.assigneeId)?.name ?? null,
     issueType: m.types.find(t => t.id === v.issueTypeId)?.name ?? i.issueType,

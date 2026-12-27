@@ -1,10 +1,10 @@
-// 課題の編集（バーのドラッグ・←→キー・予定を引く・セル・操作バー・右クリック・行のドラッグ・追加・コメント・編集画面）。
+// 課題の編集（バーのドラッグ・←→キー・予定を引く・セル・操作バー・右クリック・行のドラッグ・追加・詳細とコメント・編集画面）。
 // プロジェクトのガントと人の画面で共通。課題ごとに、その課題のプロジェクトの選択肢で変える（プロジェクトをまたぐ変更はしない）
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import type { DragPreview, EditCol, EditingCell } from '../components/GanttBody.tsx'
 import { EditIssueDialog } from '../components/IssueDialog.tsx'
 import { ActionBar, AddIssueDialog, cfIdOf, RowMenu, ValuePicker, type PickData, type PickKind, type PickValue } from '../components/Edit.tsx'
-import { CommentsPop } from '../components/Comments.tsx'
+import { IssuePeek, PEEK_WIDTH } from '../components/Comments.tsx'
 import { SaveToast } from '../components/states.tsx'
 import { Menu, MenuItem } from '../components/Menu.tsx'
 import { successorsOf } from '../lib/preds.ts'
@@ -211,6 +211,9 @@ export function useIssueEdit(o: EditOpts) {
     if (lockRef.current(is.key)) return
     // 文字の選択が始まらないようにし、動きはウィンドウ全体で受ける
     e.preventDefault()
+    // 上で標準の動きを止めるとフォーカスが入力欄やボタンに残り、選んだあとの Space がそちらに効くので外す
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused !== document.body) focused.blur()
     // 離したことが届かなかった前回のドラッグが残っていれば片付ける
     endBarDrag.current?.()
     const el = scroller.current!, wrap = wrapRef.current!
@@ -521,8 +524,37 @@ export function useIssueEdit(o: EditOpts) {
     setToast({ id: Date.now(), text: `${r.issue.key} を追加しました${o.addedNote?.(r.issue) ?? ''}` })
     return null
   }
-  // 最近のコメント（右クリックから）
-  const [comments, setComments] = useState<{ x: number; y: number; key: string } | null>(null)
+  // ───── 詳細・コメント（右クリック・行のアイコン・Space） ─────
+  type Peek = { key: string; x: number; y: number; above?: boolean }
+  const [peek, setPeek] = useState<Peek | null>(null)
+  const closePeek = useCallback(() => setPeek(null), [])
+  const openPeek = (p: Peek) => {
+    if (dragRef.current) return
+    closePick()
+    setRowMenu(null)
+    setDepMenu(null)
+    setPeek(p)
+  }
+  /** 行（rect）のそばに開く位置。画面の下のほうなら上へ開く */
+  const beside = (key: string, x: number, r: DOMRect): Peek => {
+    const above = r.bottom > innerHeight * 0.55
+    return { key, x, y: above ? r.top - 4 : r.bottom + 4, above }
+  }
+  /** Spaceで開くときの位置：その課題の行のそば。行が見えていなければ画面の中ほど */
+  const peekPlace = (key: string): Peek => {
+    const box = scroller.current
+    const row = box?.querySelector<HTMLElement>(`.gbody [data-key="${CSS.escape(key)}"]`)
+    if (box && row) {
+      const r = row.getBoundingClientRect(), b = box.getBoundingClientRect()
+      const head = box.querySelector<HTMLElement>('.hd')?.offsetHeight ?? 44
+      if (r.bottom > b.top + head && r.top < b.bottom) return beside(key, (row.querySelector('.cols') ?? row).getBoundingClientRect().left + 60, r)
+    }
+    return { key, x: (innerWidth - PEEK_WIDTH) / 2, y: innerHeight * 0.18 }
+  }
+  // 開いている課題が画面の対象から消えたら閉じる
+  useEffect(() => {
+    if (peek && !rawByKey.has(peek.key)) setPeek(null)
+  }, [peek, rawByKey])
 
   // 行のドラッグ：課題に重ねると子に、マイルストーンの見出しに重ねると移す（同じプロジェクトの中だけ）
   type RowDrop = { id: string; label: string; done: string; edits: Edit[] }
@@ -745,7 +777,7 @@ export function useIssueEdit(o: EditOpts) {
   }
 
   // ←→キーで選択中を1営業日ずつ（Shift＋←→で1週間＝5営業日）。Alt なら選択した課題だけ
-  const anyOpen = o.menuOpen || !!(pick || rowMenu || adding || comments || editFor || depMenu)
+  const anyOpen = o.menuOpen || !!(pick || rowMenu || adding || peek || editFor || depMenu)
   const nudgeKey = useRef({ selected, shown, apply, anyOpen })
   nudgeKey.current = { selected, shown, apply, anyOpen }
   useEffect(() => {
@@ -764,9 +796,36 @@ export function useIssueEdit(o: EditOpts) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Space：1件だけ選んでいるとき、その課題の詳細・コメントを開く／閉じる
+  const spaceKey = useRef<(e: KeyboardEvent) => void>(() => {})
+  spaceKey.current = e => {
+    if (e.key !== ' ' || e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || dragRef.current) return
+    // 入力欄・ボタンなどにフォーカスがあるときは、その部品の Space の動きのまま
+    if ((e.target as HTMLElement).closest?.('input, textarea, select, button, a[href], summary, [contenteditable], [role="button"], [role="tab"], [role="menuitem"]')) return
+    if (peek) {
+      e.preventDefault()
+      if (!e.repeat) closePeek()
+      return
+    }
+    if (anyOpen || selected.size !== 1 || document.querySelector('[role="menu"], [role="dialog"], .dlg, .pop, .colmenu')) return
+    const [key] = selected
+    if (!rawByKey.has(key)) return
+    e.preventDefault()
+    if (!e.repeat) openPeek(peekPlace(key))
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => spaceKey.current(e)
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+
   // ───── ガント本体に渡すもの（関数は毎回同じものにし、カーソル横の表示だけが動くときは本体を描き直さない） ─────
-  const latest = useRef({ onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue, onLinkDown, onDepMenu })
-  latest.current = { onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue, onLinkDown, onDepMenu }
+  const quickView = (is: Issue, anchor: HTMLElement) => {
+    const r = anchor.getBoundingClientRect()
+    openPeek(beside(is.key, r.left - 40, r))
+  }
+  const latest = useRef({ onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue, onLinkDown, onDepMenu, quickView })
+  latest.current = { onBarDown, onDrawDown, onCellClick, onHoursCommit, onRowMenu, onRowGrab, openIssue, editIssue, onLinkDown, onDepMenu, quickView }
   const stable = useMemo(() => ({
     barDown: (e: React.PointerEvent, is: Issue, edge: Edge) => latest.current.onBarDown(e, is, edge),
     drawDown: (e: React.PointerEvent, is: Issue, d: Day) => latest.current.onDrawDown(e, is, d),
@@ -778,6 +837,7 @@ export function useIssueEdit(o: EditOpts) {
     editIssue: (is: Issue) => latest.current.editIssue(is),
     linkDown: (e: React.PointerEvent, is: Issue) => latest.current.onLinkDown(e, is),
     depMenu: (e: React.MouseEvent, pred: string, succ: string) => latest.current.onDepMenu(e, pred, succ),
+    quickView: (is: Issue, anchor: HTMLElement) => latest.current.quickView(is, anchor),
     editable: (is: Issue) => !lockRef.current(is.key)
   }), [])
   const failed = useMemo(() => new Set(save?.failed.map(f => f.key)), [save])
@@ -798,6 +858,7 @@ export function useIssueEdit(o: EditOpts) {
     dropOn: rowDrag?.drop?.id ?? (linkDrag?.ok ? linkDrag.to : null),
     onLinkDown: stable.linkDown,
     onDepMenu: stable.depMenu,
+    onQuickView: stable.quickView,
     onOpenIssue: DEMO || (!o.urlOf && ![...projectKeys].some(pk => projects.find(p => p.key === pk)?.host)) ? undefined : stable.openIssue,
     onEdit: stable.editIssue
   }
@@ -843,12 +904,12 @@ export function useIssueEdit(o: EditOpts) {
     </>
   )
 
-  // 画面の上に出すもの（操作のヒント・保存中・トースト・操作バー・選択肢・右クリック・コメント・編集・追加）
+  // 画面の上に出すもの（操作のヒント・保存中・トースト・操作バー・選択肢・右クリック・詳細とコメント・編集・追加）
   const pickData = pick ? dataFor(pick.keys[0]) : null
   const menuData = rowMenu ? dataFor(rowMenu.keys[0]) : null
   const editData = editFor ? dataFor(editFor) : null
   const addData = adding ? dataByProject.get(adding.projectKey) ?? null : null
-  const commentIssue = comments ? rawByKey.get(comments.key) : undefined
+  const peekIssue = peek ? rawByKey.get(peek.key) : undefined
   // 選択中の操作バー（出ているときはトーストをその上へ）
   const showBar = selKeys.length > 0 && !drag && !rowDrag && !adding && !linkDrag
   // 操作バーのリストの属性：選んだ課題のどれかの種別で使う属性だけ
@@ -902,7 +963,7 @@ export function useIssueEdit(o: EditOpts) {
           onUnlinkPred={hasPredField(projectOf(rowMenu.keys[0])) ? (ts, k) => { unlinkPreds(ts, k); closeRowMenu() } : undefined}
           onEdit={() => { setEditFor(rowMenu.keys[0]); closeRowMenu() }}
           onPerson={o.onPerson ? name => { o.onPerson!(name); closeRowMenu() } : undefined}
-          onComments={is => { setComments({ x: rowMenu.x, y: rowMenu.y, key: is.key }); closeRowMenu() }}
+          onDetail={is => openPeek({ key: is.key, x: rowMenu.x, y: rowMenu.y })}
           // 登録外のプロジェクトには課題を足さない（足した課題を出す先がないため）
           onAddChild={projects.some(p => p.key === projectOf(rowMenu.keys[0])) ? is => { setAdding({ projectKey: is.projectKey, initial: { parentKey: is.key, milestoneId: is.milestoneId ?? null }, custom: customOfIssue(is) }); closeRowMenu() } : undefined}
           onDuplicate={projects.some(p => p.key === projectOf(rowMenu.keys[0])) ? is => {
@@ -928,9 +989,10 @@ export function useIssueEdit(o: EditOpts) {
           onFit={(is, sp) => { editIssues([{ key: is.key, start: sp.start, due: sp.due }], `${is.key} の予定を子の予定に合わせました`); closeRowMenu() }}
           onClose={closeRowMenu} />
       )}
-      {comments && commentIssue && (
-        <CommentsPop x={comments.x} y={comments.y} issue={commentIssue} onClose={() => setComments(null)}
-          onOpen={urlOf(comments.key) ? () => window.open(urlOf(comments.key)!) : undefined} />
+      {peek && peekIssue && (
+        <IssuePeek x={peek.x} y={peek.y} above={peek.above} issue={peekIssue} onClose={closePeek}
+          onEdit={dataFor(peek.key) && !lockOf(peek.key) ? () => setEditFor(peek.key) : undefined}
+          onOpen={urlOf(peek.key) ? () => window.open(urlOf(peek.key)!) : undefined} />
       )}
       {editFor && editData && rawByKey.get(editFor) && (
         <EditIssueDialog key={editFor} issueKey={editFor} data={editData} onClose={closeEdit}

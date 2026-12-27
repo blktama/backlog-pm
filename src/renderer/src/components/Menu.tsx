@@ -6,7 +6,7 @@ import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 're
  * anchor：メニューを開いたボタン。押したときはボタン側で開閉するので「外側」とみなさない。
  * above：y をメニューの下端にする（画面下の操作バーから上へ開く）
  */
-export function Menu({ x, y, width, anchor, above, onClose, children, className = 'colmenu' }: { x: number; y: number; width?: number; anchor?: HTMLElement; above?: boolean; onClose: () => void; children: ReactNode; className?: string }) {
+export function Menu({ x, y, width, anchor, above, onClose, children, className = 'colmenu', role = 'menu', label }: { x: number; y: number; width?: number; anchor?: HTMLElement; above?: boolean; onClose: () => void; children: ReactNode; className?: string; role?: 'menu' | 'dialog'; label?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useLayoutEffect(() => {
@@ -38,7 +38,7 @@ export function Menu({ x, y, width, anchor, above, onClose, children, className 
     }
   }, [onClose, anchor])
   return (
-    <div ref={ref} className={className} role="menu" style={{ position: 'fixed', left: pos.left, top: pos.top, width }}>
+    <div ref={ref} className={className} role={role} aria-label={label} style={{ position: 'fixed', left: pos.left, top: pos.top, width }}>
       {children}
     </div>
   )

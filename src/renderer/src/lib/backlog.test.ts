@@ -76,3 +76,11 @@ test('マイルストーン・更新・差分', () => {
   assert.deepEqual(merged.map(i => `${i.key}:${i.summary}`), ['KAN-12:新', 'KAN-1:詳細画面設計', 'KAN-99:詳細画面設計'])
   assert.equal(sinceDate(Date.UTC(2026, 11, 5, 3)), '2026-12-04')
 })
+
+test('詳細（description）は持ち、空なら持たない', () => {
+  const of = (description?: string | null) => toIssue({ ...RAW, description }, 'KAN', new Map(), autoMap([])).description
+  assert.equal(of('## 目的\r\n- https://example.com/'), '## 目的\r\n- https://example.com/')
+  assert.equal(of(''), undefined)
+  assert.equal(of(null), undefined)
+  assert.equal(of(undefined), undefined)
+})

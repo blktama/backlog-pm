@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
-import { assigneeCandidates, buildProposal, conflicts, planReschedule, proposalEdits, validatePredecessorChanges, workload, type Proposal, type World } from './ai/tools.ts'
+import { assigneeCandidates, brief, getIssues, buildProposal, conflicts, planReschedule, proposalEdits, validatePredecessorChanges, workload, type Proposal, type World } from './ai/tools.ts'
+import { effortSummary } from './ai/effort.ts'
+import { screenNote } from './ai/session.ts'
 import type { Issue } from './types.ts'
 
 const is = (key: string, o: Partial<Issue>): Issue => ({
@@ -145,4 +147,16 @@ test('先行課題の提案：既存の先行関係を含めた循環と、提�
   assert.ok(!('error' in reversed))
   assert.equal(validatePredecessorChanges(issues, reversed.rows), null)
   assert.match(validatePredecessorChanges(issues, reversed.rows.filter(r => r.key === 'A-1')) ?? '', /循環/)
+})
+
+test('AIに渡す内容に、課題の詳細（description）を入れない', () => {
+  const secret = '詳細の本文は送らない'
+  const list = issues.map(i => ({ ...i, description: secret }))
+  const w = world({ issues: list, cross: list })
+  const note = screenNote(w, list.map(i => i.key))
+  const effort = effortSummary(w, { group_by: ['assignee', 'month'] })
+  // 画面の説明と集計が、実際に課題を含んでいることも確かめる
+  assert.ok(note.includes(list[0].key) && !('error' in effort))
+  const out = JSON.stringify([brief(w, list[0]), getIssues(w, { keys: list.map(i => i.key) }), getIssues(w, {}), workload(w, {}), assigneeCandidates(w, { key: list[0].key }), planReschedule(w, { key: list[0].key }), effort, note])
+  assert.ok(!out.includes(secret) && !out.includes('description'))
 })

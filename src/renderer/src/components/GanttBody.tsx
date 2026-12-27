@@ -112,6 +112,8 @@ interface Props {
   /** 行のドラッグ中：持ち上げた行と、置き先（課題キーかマイルストーン行のID） */
   lifted?: ReadonlySet<string>
   dropOn?: string | null
+  /** 詳細・コメントを見る（行にマウスを乗せると件名の右にアイコン）。anchor は押したアイコン */
+  onQuickView?: (issue: Issue, anchor: HTMLElement) => void
   /** Backlogで開く（行にマウスを乗せると件名の右にアイコン） */
   onOpenIssue?: (issue: Issue) => void
   /** 課題の編集画面を開く（キー・件名・バーのダブルクリック） */
@@ -510,9 +512,22 @@ export const GanttBody = memo(function GanttBody(p: Props) {
         case 'name': return (
           <>
             {name}
-            {p.onOpenIssue && hoverRow === is.key && !p.lifted?.size && (
-              <i className="ti ti-external-link opn" role="button" tabIndex={0} title="Backlogで開く" onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); p.onOpenIssue!(is) }}
-                onKeyDown={e => { if (e.key === 'Enter') p.onOpenIssue!(is) }} />
+            {(p.onQuickView || p.onOpenIssue) && hoverRow === is.key && !p.lifted?.size && (
+              // 押しても行のドラッグや編集画面は始めない
+              <span className="ropn">
+                {p.onQuickView && (
+                  <i className="ti ti-file-text opn" role="button" tabIndex={0} title="詳細・コメントを見る（Space）" aria-label="詳細・コメントを見る"
+                    onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+                    onClick={e => { e.stopPropagation(); p.onQuickView!(is, e.currentTarget) }}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p.onQuickView!(is, e.currentTarget) } }} />
+                )}
+                {p.onOpenIssue && (
+                  <i className="ti ti-external-link opn" role="button" tabIndex={0} title="Backlogで開く" aria-label="Backlogで開く"
+                    onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+                    onClick={e => { e.stopPropagation(); p.onOpenIssue!(is) }}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p.onOpenIssue!(is) } }} />
+                )}
+              </span>
             )}
           </>
         )

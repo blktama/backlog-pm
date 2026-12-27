@@ -184,7 +184,7 @@ export function childSpan(parentKey: string, issues: Issue[]): { start: string; 
   return starts.length && dues.length ? { start: starts[0], due: dues[dues.length - 1] } : null
 }
 
-export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onUnlinkPred, onAddChild, onDuplicate, onFit, onComments, onClose }: {
+export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson, onPick, onUnlinkPred, onAddChild, onDuplicate, onFit, onDetail, onClose }: {
   x: number; y: number; targets: Issue[]; data: PickData
   /** Backlogで開ける（1件で、スペースが分かる） */
   canOpen: boolean
@@ -203,8 +203,8 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
   onDuplicate?: (issue: Issue) => void
   /** 親の予定を子の予定（最小開始〜最大期限）に合わせる */
   onFit?: (parent: Issue, span: { start: string; due: string }) => void
-  /** 最近のコメントを出す */
-  onComments?: (issue: Issue) => void
+  /** 詳細・コメントを出す */
+  onDetail?: (issue: Issue) => void
   onClose: () => void
 }) {
   const [sub, setSub] = useState<{ kind: SubKind; x: number; y: number; focus: boolean } | null>(null)
@@ -258,7 +258,7 @@ export function RowMenu({ x, y, targets, data, canOpen, onOpen, onEdit, onPerson
       <div onMouseEnter={leave}>
         <MenuItem icon="edit" disabled={!one} onClick={plain(onEdit)}>編集…</MenuItem>
         <MenuItem icon="external-link" disabled={!canOpen} onClick={plain(onOpen)}>Backlogで開く</MenuItem>
-        {onComments && <MenuItem icon="message-circle" disabled={!one} onClick={plain(() => onComments(one!))}>最近のコメント…</MenuItem>}
+        {onDetail && <MenuItem icon="file-text" disabled={!one} onClick={plain(() => onDetail(one!))}>詳細・コメント…</MenuItem>}
         {onAddChild && canHaveChild && <MenuItem icon="subtask" onClick={plain(() => onAddChild(one!))}>子課題を追加…</MenuItem>}
         {onDuplicate && one && <MenuItem icon="copy" onClick={plain(() => onDuplicate(one))}>複製して追加…</MenuItem>}
         {onFit && span && (
