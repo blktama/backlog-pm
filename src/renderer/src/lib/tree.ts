@@ -23,7 +23,7 @@ export interface Filters {
   keyword?: string | null
   /** 入力もれ（どれかに当たる）：予定日なし・実績開始日なし・実績終了日なし */
   missing?: Missing[] | null
-  /** リストの属性（大区分など）。属性ID→選んだ値（''＝未設定）。属性ごとはAND、値はOR */
+  /** カスタム属性。属性ID→選んだ値（''＝未設定）。属性ごとはAND、値はOR */
   attrs?: Record<string, string[]> | null
 }
 

@@ -4,7 +4,10 @@ import assert from 'node:assert/strict'
 import { toDay } from './date.ts'
 import { buildRows, collapsibleIds, comparator, effectiveFilters, matches, NO_FILTERS, type Filters, type Row } from './tree.ts'
 import { DEMO_FIELDS, DEMO_ISSUES as ALL_ISSUES, DEMO_MILESTONES as ALL_MS, DEMO_TODAY } from '../demo/data.ts'
-import { groupersOf, listFields } from './grouping.ts'
+import { filterFields, filterValues, groupersOf, listFields } from './grouping.ts'
+
+import { filterAttrs } from './backlog.ts'
+import { likeMatch } from './names.ts'
 
 // デモデータのうち、モックと見比べる基幹刷新（KAN）だけ
 const DEMO_ISSUES = ALL_ISSUES.filter(i => i.projectKey === 'KAN')
@@ -184,4 +187,37 @@ test('マイルストーン行は閉じていても配下課題と件数を持�
   assert.ok(msClosed.count > 0)
   assert.equal(msClosed.count, msOpen.count)
   assert.equal(msClosed.issues.length, msClosed.count)
+})
+
+test('文字列の属性を担当者・状態・リストの属性と組み合わせる（#466）', () => {
+  const defs = [{ id: 46, typeId: 1, name: 'リーダー／窓口' }, { id: 47, typeId: 2, name: '詳細' }, ...DEMO_FIELDS.KAN]
+  const issues = [
+    ['　廣田  ', '鈴木 一郎', '処理中', '受注管理'],
+    ['廣田', '田中 翔', '処理中', '受注管理'],
+    ['廣田／佐藤', '鈴木 一郎', '処理中', '受注管理'],
+    ['廣田 一郎', '鈴木 一郎', '処理中', '受注管理'],
+    ['廣田', '鈴木 一郎', '完了', '受注管理'],
+    ['廣田', '鈴木 一郎', '処理中', '在庫管理'],
+    ['　 ', '鈴木 一郎', '処理中', '受注管理'],
+    [null, '鈴木 一郎', '処理中', '受注管理'],
+    ['廣田/佐藤', '鈴木 一郎', '処理中', '受注管理']
+  ].map(([value, assignee, status, area], n) => ({
+    ...DEMO_ISSUES[0], key: `KAN-${n + 1}`, assignee, status: status!,
+    attrs: filterAttrs({ customFields: [{ id: 46, value }, { id: 7, value: { name: area } }] })
+  }))
+  const fields = filterFields(defs)
+  const leader = fields.find(f => f.id === 46)
+  assert.equal(leader?.name, 'リーダー／窓口')
+  assert.equal(fields.some(f => f.id === 47), false)
+  const values = filterValues(leader, 46, issues, [])
+  assert.deepEqual(new Set(values), new Set(['廣田', '廣田／佐藤', '廣田/佐藤', '廣田 一郎']))
+  assert.deepEqual(values.filter(v => likeMatch(v, '廣田/佐藤')).sort(), ['廣田/佐藤', '廣田／佐藤'])
+  const hits = (selected: string[]) => issues.filter(issue => matches(issue, {
+    ...NO_FILTERS, assignees: ['鈴木 一郎'], statuses: ['処理中'], attrs: { 7: ['受注管理'], 46: selected }
+  }, today, opt.me)).map(i => i.key)
+  assert.deepEqual(hits(['廣田']), ['KAN-1'])
+  assert.deepEqual(hits(['廣田', '廣田／佐藤']), ['KAN-1', 'KAN-3'])
+  assert.deepEqual(hits(['']), ['KAN-7', 'KAN-8'])
+  assert.deepEqual(hits(['廣田', '']), ['KAN-1', 'KAN-7', 'KAN-8'])
+  assert.ok(filterValues(leader, 46, issues, ['以前の値']).includes('以前の値'))
 })

@@ -11,7 +11,7 @@ import type { FilterId } from '../store/ui.ts'
 import type { Meta } from '../store/data.ts'
 import type { BCustomField } from '../lib/backlog.ts'
 import { likeMatch } from '../lib/names.ts'
-import type { ListField } from '../lib/grouping.ts'
+import { filterValues, type ListField } from '../lib/grouping.ts'
 import { badNumber, customDraftForm, missingRequired, type CustomValue } from '../lib/issueform.ts'
 import { CustomFields } from './IssueDialog.tsx'
 import { usePickLoad } from './PersonPanel.tsx'
@@ -587,10 +587,10 @@ export function MilestoneDialog({ projectName, initial, issueCount = 0, onSubmit
 }
 
 /** 条件の項目 */
-/** f:<属性ID> はリストの属性（大区分など） */
+/** f:<属性ID> はカスタム属性 */
 /** 条件のチップ（ガント・大線表の条件の行） */
 const ALL_STATUS: StatusName[] = ['未対応', '処理中', '処理済み', '完了']
-export function condChips(f: Filters, names: Map<string, string>, msNames: Map<number, string>, lists: ListField[] = []): { id: FilterId; label: string; value: string }[] {
+export function condChips(f: Filters, names: Map<string, string>, msNames: Map<number, string>, fields: ListField[] = []): { id: FilterId; label: string; value: string }[] {
   const out: { id: FilterId; label: string; value: string }[] = []
   if (f.assignees) out.push({ id: 'assignee', label: '担当者', value: f.assignees.map(a => names.get(a) ?? a).join(', ') })
   if (f.statuses) {
@@ -602,7 +602,7 @@ export function condChips(f: Filters, names: Map<string, string>, msNames: Map<n
   if (f.types) out.push({ id: 'type', label: '種別', value: f.types.join(', ') })
   for (const [id, vs] of Object.entries(f.attrs ?? {})) {
     if (!vs?.length) continue
-    out.push({ id: `f:${Number(id)}`, label: lists.find(x => String(x.id) === id)?.name ?? '（消えた属性）', value: vs.map(v => v || '未設定').join(', ') })
+    out.push({ id: `f:${Number(id)}`, label: fields.find(x => String(x.id) === id)?.name ?? '（消えた属性）', value: vs.map(v => v || '未設定').join(', ') })
   }
   if (f.keyword?.trim()) out.push({ id: 'keyword', label: 'キーワード', value: f.keyword.trim() })
   if (f.missing?.length) out.push({ id: 'missing', label: '入力もれ', value: f.missing.map(m => MISSING_LABEL[m]?.replace(/なし$/, '') ?? m).join(', ') })
@@ -613,10 +613,10 @@ export function condChips(f: Filters, names: Map<string, string>, msNames: Map<n
 export type CondKind = 'assignee' | 'status' | 'milestone' | 'type' | 'keyword' | 'missing' | 'sort' | `f:${number}`
 
 /** 「＋条件」のメニュー（モック cond-add）。項目にマウスを乗せると横に選択肢（チェックで複数） */
-export function CondMenu({ x, y, anchor, initial, filters, me, data, types, lists = [], issues = [], noSort = false, onChange, onClose }: {
+export function CondMenu({ x, y, anchor, initial, filters, me, data, types, fields = [], issues = [], noSort = false, onChange, onClose }: {
   x: number; y: number; anchor?: HTMLElement; initial?: CondKind; filters: Filters; me: string; data: PickData; types: string[]
-  /** 条件にできるリストの属性（大区分など） */
-  lists?: ListField[]
+  /** 条件にできるカスタム属性 */
+  fields?: ListField[]
   /** 選択肢にない値（消した選択肢など）も選べるよう、今の課題 */
   issues?: Issue[]
   /** 並べ替えを出さない（大線表） */
@@ -717,11 +717,10 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, list
         </>
       )
     } else if (k.startsWith('f:')) {
-      const id = k.slice(2), f = lists.find(x => String(x.id) === id)
+      const id = k.slice(2), f = fields.find(x => String(x.id) === id)
       const cur = filters.attrs?.[id] ?? []
-      // 選択肢の順。選択肢にない値（消した選択肢など）は後ろに
-      const extra = [...new Set(issues.flatMap(i => { const v = i.attrs?.[Number(id)]; return v && !f?.items.includes(v) ? [v] : [] }))].sort((a, b) => a.localeCompare(b, 'ja'))
-      const vals = [...(f?.items ?? []), ...extra]
+      const vals = filterValues(f, Number(id), issues, cur)
+      const shown = vals.filter(hit)
       const pick = (v: string) => {
         const next = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v]
         const rest = { ...(filters.attrs ?? {}) }
@@ -733,7 +732,8 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, list
         <>
           <div className="t">{f?.name ?? '属性'}（どれかに当たる）</div>
           {search(vals.length, f?.name ?? '値')}
-          {vals.filter(hit).map(v => ck(cur.includes(v), v, () => pick(v), v))}
+          {shown.map(v => ck(cur.includes(v), v, () => pick(v), v))}
+          {none(shown.length)}
           {ck(cur.includes(''), <span className="dim">未設定</span>, () => pick(''), '')}
         </>
       )
@@ -773,7 +773,7 @@ export function CondMenu({ x, y, anchor, initial, filters, me, data, types, list
         {item('status', 'circle-dashed', '状態')}
         {item('milestone', 'flag', 'マイルストーン')}
         {item('type', 'tag', '種別')}
-        {lists.map(f => item(`f:${f.id}`, 'list-details', f.name))}
+        {fields.map(f => item(`f:${f.id}`, 'list-details', f.name))}
         {item('keyword', 'search', 'キーワード')}
         {item('missing', 'calendar-off', '入力もれ')}
         <div className="sep" />

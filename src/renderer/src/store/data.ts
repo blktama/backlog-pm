@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { toDay, toIso, localToday } from '../lib/date.ts'
 import type { Issue, Milestone, Project, StatusName } from '../lib/types.ts'
 import {
-  fieldTexts, mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
+  fieldTexts, filterAttrs, mergeIssues, PROJECT_COLORS, resolveMap, sinceDate, STD_STATUS, toIssue, toMilestones,
   type BCustomField, type BIssue, type BProject, type BUser, type BVersion, type FieldMap
 } from '../lib/backlog.ts'
 import { applied, applyEdit, before, draftForm, editForm, EditError, fieldsOf, mergeEdit, parseHours, PRIORITY_ID, withActuals, type Draft, type Edit, type ProjectMeta, type StatusDef, type TypeDef } from '../lib/edit.ts'
@@ -1102,6 +1102,7 @@ function demoApply(i: Issue, v: IssueFields, defs: BCustomField[]): Issue {
       : (d.typeId === 5 || d.typeId === 8) ? (c ? { id: Number(c), name: d.items?.find(x => String(x.id) === c)?.name ?? '' } : null) : c || null
   }
   demoExtra.set(i.key, { custom, categoryIds: v.categoryIds })
+  const customFields = { customFields: defs.map(d => ({ id: d.id, name: d.name, value: custom[d.id] })) }
   const h = (s: string) => parseHours(s) ?? null
   const prio = (Object.keys(PRIORITY_ID) as (keyof typeof PRIORITY_ID)[]).find(k => PRIORITY_ID[k] === v.priorityId) ?? '中'
   const as = val(map?.actualStart), ae = val(map?.actualEnd), pr = val(map?.predecessors)
@@ -1116,13 +1117,8 @@ function demoApply(i: Issue, v: IssueFields, defs: BCustomField[]): Issue {
     actualStart: typeof as === 'string' ? as || null : i.actualStart, actualEnd: typeof ae === 'string' ? ae || null : i.actualEnd,
     predecessors: typeof pr === 'string' ? pr.split(',').map(s => s.trim()).filter(Boolean) : i.predecessors,
     // 列に出す値も作り直す
-    cf: fieldTexts({ customFields: defs.map(d => ({ id: d.id, name: d.name, value: custom[d.id] })) }),
-    // 1つだけ選ぶリストの値（まとめ方に使う）を作り直す
-    attrs: (() => {
-      const a: Record<number, string> = {}
-      for (const d of defs) { const c = custom[d.id] as { name?: string } | null; if ((d.typeId === 5 || d.typeId === 8) && c?.name) a[d.id] = c.name }
-      return Object.keys(a).length ? a : undefined
-    })()
+    cf: fieldTexts(customFields),
+    attrs: filterAttrs(customFields)
   }
 }
 

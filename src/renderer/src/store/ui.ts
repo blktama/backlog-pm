@@ -60,7 +60,7 @@ export function withoutAttr(attrs: Record<string, string[]> | null | undefined, 
   const rest = Object.fromEntries(Object.entries(attrs).filter(([k, v]) => k !== id && v?.length))
   return Object.keys(rest).length ? rest : null
 }
-/** 条件の種類。f:<属性ID> はリストの属性（大区分など）の条件 */
+/** 条件の種類。f:<属性ID> はカスタム属性の条件 */
 export type FilterId = 'assignee' | 'status' | 'sort' | 'milestone' | 'type' | 'keyword' | 'missing' | `f:${number}`
 /** 条件を1つ外す */
 export function withoutFilter(f: Filters, id: FilterId): Filters {

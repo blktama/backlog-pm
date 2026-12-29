@@ -120,7 +120,7 @@ export function toIssue(raw: BIssue, projectKey: string, idToKey: Map<number, st
     issueType: raw.issueType?.name ?? null,
     categories: (raw.category ?? []).map(c => c.name),
     priority: raw.priority ? PRIORITY[raw.priority.id] ?? null : null,
-    attrs: listAttrs(raw),
+    attrs: filterAttrs(raw),
     cf: fieldTexts(raw)
   }
 }
@@ -150,10 +150,15 @@ function fieldText(v: unknown, other?: string | null): string {
   return parts.join('、')
 }
 
-/** 1つだけ選ぶリスト（単一リスト・ラジオ）の値：項目の名前。複数選ぶもの（配列）は入れない */
-function listAttrs(raw: BIssue): Record<number, string> | undefined {
+/** 属性IDごとの絞り込み用の値。文字列は前後の空白を除き、単一選択は項目名を使う */
+export function filterAttrs(raw: Pick<BIssue, 'customFields'>): Record<number, string> | undefined {
   const out: Record<number, string> = {}
   for (const f of raw.customFields ?? []) {
+    if (typeof f.value === 'string') {
+      const value = f.value.trim()
+      if (value) out[f.id] = value
+      continue
+    }
     const v = f.value as { name?: unknown } | null
     if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.name === 'string') out[f.id] = v.name
   }

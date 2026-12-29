@@ -17,9 +17,27 @@ export interface Grouper {
   rank: (v: string) => number
 }
 
+type FieldDef = { id: number; typeId: number; name: string; items?: { name: string }[] }
+
 /** 単一リスト（5）とラジオ（8）だけ。複数選ぶものはまとめられないので出さない */
-export const listFields = (fields: { id: number; typeId: number; name: string; items?: { name: string }[] }[]): ListField[] =>
+export const listFields = (fields: FieldDef[]): ListField[] =>
   fields.filter(f => f.typeId === 5 || f.typeId === 8).map(f => ({ id: f.id, name: f.name, items: (f.items ?? []).map(x => x.name) }))
+
+/** 絞り込みには、課題から候補を拾う文字列型も使える */
+export const filterFields = (fields: FieldDef[]): ListField[] =>
+  [...listFields(fields), ...fields.filter(f => f.typeId === 1).map(({ id, name }) => ({ id, name, items: [] }))]
+
+/** 選択肢の順に出し、課題だけにある値と選択中の値を後ろに足す */
+export function filterValues(field: ListField | undefined, id: number, issues: Issue[], selected: string[]): string[] {
+  const items = field?.items ?? []
+  const extra = new Set(selected)
+  for (const issue of issues) {
+    const value = issue.attrs?.[id]
+    if (value) extra.add(value)
+  }
+  const additional = [...extra].filter(value => value && !items.includes(value)).sort((a, b) => a.localeCompare(b, 'ja'))
+  return [...items, ...additional]
+}
 
 export function groupOptions(fields: ListField[]): GroupOption[] {
   return [

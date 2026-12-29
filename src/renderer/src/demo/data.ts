@@ -126,9 +126,12 @@ const AREA: Record<string, [string, string, string?]> = {
 export const DEMO_ISSUES: Issue[] = ROWS.map(([key, summary, assignee, status, ms, start, due, o = {}]) => ({
   description: o.description,
   ...(AREA[key] ? {
-    attrs: { 7: AREA[key][0], 8: AREA[key][1], ...(AREA[key][2] ? { 9: AREA[key][2] } : {}) } as Record<number, string>,
     cf: { 大区分: AREA[key][0], 中区分: AREA[key][1], ...(AREA[key][2] ? { 小区分: AREA[key][2] } : {}) } as Record<string, string>
   } : {}),
+  attrs: {
+    ...(AREA[key] ? { 7: AREA[key][0], 8: AREA[key][1], ...(AREA[key][2] ? { 9: AREA[key][2] } : {}) } : {}),
+    ...(o.predecessors?.length ? { 3: o.predecessors.join(',') } : {})
+  } as Record<number, string>,
   key, projectKey: key.split('-')[0], summary, assignee, status, milestoneId: ms, start, due,
   parentKey: o.parentKey ?? null, actualStart: o.actualStart ?? null, actualEnd: o.actualEnd ?? null,
   estimatedHours: o.estimatedHours ?? null, actualHours: o.actualHours ?? null, predecessors: o.predecessors ?? [],

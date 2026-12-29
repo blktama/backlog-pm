@@ -53,7 +53,7 @@ export interface Issue {
   issueType: string | null
   categories: string[]
   priority: Priority | null
-  /** 1つだけ選ぶリスト型のカスタム属性の値（属性のID→選んだ項目の名前）。まとめ方に使う */
+  /** 絞り込み用のカスタム属性の値（属性ID→文字列または単一選択の項目名） */
   attrs?: Record<number, string>
   /** カスタム属性の表示用の値（属性の名前→文字。列に出す） */
   cf?: Record<string, string>

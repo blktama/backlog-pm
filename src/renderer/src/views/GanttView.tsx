@@ -27,7 +27,7 @@ import { CHECK_W, COL_DEFS, colDef, customCol, isCustomCol, NAME_MAX, NAME_MIN, 
 import type { Issue } from '../lib/types.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useIssueEdit, useShownIssues } from './useIssueEdit.tsx'
-import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
+import { filterFields, groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
 import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { ExcelDialog, ExportMenu, baseName } from '../components/Export.tsx'
 import { sheetRange, sheetRows } from '../lib/report.ts'
@@ -103,6 +103,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
   // まとめ方（そのプロジェクトのリスト型の属性から選ぶ。使えなくなった属性は外す）
   const fieldDefs = useData(s => s.load[projectKey]?.fields)
   const lists = useMemo(() => listFields(fieldDefs ?? []), [fieldDefs])
+  const conditionFields = useMemo(() => filterFields(fieldDefs ?? []), [fieldDefs])
   const groupOpts = useMemo(() => groupOptions(lists), [lists])
   const groupers = useMemo(() => groupersOf(prefs.group, lists, milestones, disp), [prefs.group, lists, milestones, disp])
   const groupKeys = useMemo(() => groupers.map(g => g.key), [groupers])
@@ -560,7 +561,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
       sub: 'ガント',
       color: project.color,
       meta: [project.host ?? '', fetchedText(ld?.fetchedAt), `Backlog PM ${__APP_VERSION__} で出力`].filter(Boolean),
-      cond: condChips(filters, names, msNames, lists).map(c => `${c.label}：${c.value}`),
+      cond: condChips(filters, names, msNames, conditionFields).map(c => `${c.label}：${c.value}`),
       note: `表示：${ZOOM_LABEL[zoom]}`
     }, body, view.left)
   }
@@ -673,7 +674,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
             <span style={{ width: 1, height: 16, background: 'var(--line)', margin: '0 4px' }} />
           </>
         )}
-        {condChips(filters, names, msNames, lists).map(c => (
+        {condChips(filters, names, msNames, conditionFields).map(c => (
           <span key={c.id} className={`chip ${cond?.initial === c.id ? 'on' : ''}`} role="button" tabIndex={0} title="条件を変える" onClick={e => pickData && openCond(e.currentTarget, c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() } }}>
             {c.label} <b>{c.value}</b>
             <i className="ti ti-x" title="条件を外す" onClick={e => { e.stopPropagation(); ui.removeFilter(c.id) }} />
@@ -865,7 +866,7 @@ export function GanttView({ projectKey }: { projectKey: string }) {
         }} />
       )}
       {cond && pickData && (
-        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={ui.filters} me={me} data={pickData} types={types} lists={lists} issues={issues}
+        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={ui.filters} me={me} data={pickData} types={types} fields={conditionFields} issues={issues}
           onChange={p => ui.setFilters(p)} onClose={closeCond} />
       )}
       {saveV && (

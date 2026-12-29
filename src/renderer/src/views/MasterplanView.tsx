@@ -19,7 +19,7 @@ import { snapshotHtml } from '../lib/snapshot.ts'
 import { fetchedText } from '../lib/backlog.ts'
 import { buildPlanXlsx, type PlanSheetRow } from '../lib/planExcel.ts'
 import type { Project } from '../lib/types.ts'
-import { groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
+import { filterFields, groupOptions, groupersOf, listFields } from '../lib/grouping.ts'
 import { GroupMenu, groupLabel } from '../components/GroupMenu.tsx'
 import { useJump } from '../store/jump.ts'
 import { useMilestoneEdit } from './useMilestoneEdit.tsx'
@@ -72,6 +72,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const savedGroup = useUi(s => (projectKey ? s.gantt[projectKey]?.group : undefined))
   const fieldDefs = useData(s => (projectKey ? s.load[projectKey]?.fields : undefined))
   const lists = useMemo(() => listFields(fieldDefs ?? []), [fieldDefs])
+  const conditionFields = useMemo(() => filterFields(fieldDefs ?? []), [fieldDefs])
   const groupOpts = useMemo(() => groupOptions(lists), [lists])
   const groupers = useMemo(
     () => (projectKey ? groupersOf(savedGroup, lists, milestones.filter(m => m.projectKey === projectKey), issues.filter(i => i.projectKey === projectKey)) : []),
@@ -95,7 +96,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
   const setFilters = (f: Filters) => { if (projectKey) setPlan({ filters: { ...prefs.filters, [projectKey]: f } }) }
   const names = useMemo(() => shortNames(pIssues.flatMap(i => (i.assignee ? [i.assignee] : []))), [pIssues])
   const msNames = useMemo(() => new Map(pMilestones.map(m => [m.id, m.name])), [pMilestones])
-  const condList = one ? condChips(filters, names, msNames, lists) : []
+  const condList = one ? condChips(filters, names, msNames, conditionFields) : []
   const filtering = condList.length > 0
   const types = useMemo(() => [...new Set(pIssues.flatMap(i => (i.issueType ? [i.issueType] : [])))], [pIssues])
   const pickData: PickData | null = useMemo(
@@ -673,7 +674,7 @@ export function MasterplanView({ projectKey }: { projectKey?: string }) {
         )
       })()}
       {cond && pickData && (
-        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={rawFilters} me={me} data={pickData} types={types} lists={lists} issues={pIssues} noSort
+        <CondMenu x={cond.x} y={cond.y} anchor={cond.anchor} initial={cond.initial} filters={rawFilters} me={me} data={pickData} types={types} fields={conditionFields} issues={pIssues} noSort
           onChange={p => setFilters({ ...rawFilters, ...p })} onClose={() => setCond(null)} />
       )}
       {broken.length > 0 && !(one && broken.length === 1) && (
